@@ -6,6 +6,7 @@ const { Server } = require('socket.io');
 const { google } = require('googleapis');
 const { Room } = require('./room');
 const { attachHandlers } = require('./handlers');
+const { createGiphySearch } = require('./gifs');
 
 const app = express();
 const server = http.createServer(app);
@@ -16,10 +17,15 @@ const youtube = google.youtube({ version: 'v3', auth: key });
 // Chỉ công khai thư mục public, mã server không bị tải về
 app.use(express.static(path.join(__dirname, 'public')));
 
-attachHandlers({ io, room: new Room(), youtube, hasKey: Boolean(key) });
+const password = process.env.ROOM_PASSWORD || '';
+const giphyKey = process.env.GIPHY_API_KEY;
+const gifSearch = giphyKey ? createGiphySearch(giphyKey) : null;
+
+attachHandlers({ io, room: new Room(), youtube, hasKey: Boolean(key), password, gifSearch });
 
 const port = process.env.PORT || 10000;
 server.listen(port, () => {
     console.log(`Listen With Me đang chạy: http://localhost:${port}`);
+    if (!password) console.warn('Chưa đặt ROOM_PASSWORD: ai có link cũng vào được.');
     if (!key) console.warn('Chưa có YOUTUBE_API_KEY: không tìm kiếm được, chỉ thêm bài bằng link.');
 });

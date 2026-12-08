@@ -9,6 +9,12 @@ Nghe nhạc YouTube chung theo thời gian thực.
 - Kéo thả đổi thứ tự, đưa lên đầu, trộn bài, hiện người thêm
 - Chat, thông báo khi có người vào / rời / thêm / bỏ qua bài
 - Giao diện tối và sáng, dùng được trên điện thoại
+- Lịch sử 100 tin nhắn gần nhất cho người vào sau
+- Thả cảm xúc bay trên video
+- Gửi GIF bằng link GIPHY / Tenor; tìm GIF nếu có `GIPHY_API_KEY`
+- Mật khẩu phòng (`ROOM_PASSWORD`)
+- Lưu tạm kết quả tìm kiếm 6 giờ
+- Chế độ nghe nhạc: thu nhỏ video, tắt hiệu ứng nền
 
 ## Chạy
 ```
@@ -28,4 +34,4 @@ npm test
 - `room.js`: logic hàng đợi và phát nhạc
 - `public/`: giao diện
 
-Hàng đợi lưu trong bộ nhớ, khởi động lại server sẽ mất.
+Hàng đợi, lịch sử chat và kết quả lưu tạm nằm trong bộ nhớ, khởi động lại server sẽ mất.

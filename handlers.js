@@ -1,5 +1,11 @@
 // Xử lý sự kiện socket. Nhận io và youtube từ ngoài vào để kiểm thử được.
+const crypto = require('crypto');
 const { parseVideoId, isVideoId } = require('./public/youtube-id');
+const { parseGifUrl } = require('./gifs');
+const { createCache } = require('./cache');
+
+const REACTIONS = ['❤️', '🔥', '😂', '👏', '😮', '😢'];
+const HISTORY_SIZE = 100;
 
 const clean = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
@@ -17,16 +23,35 @@ function searchErrorCode(error, hasKey) {
     return /quota|rateLimit/i.test(reason) ? 'QuotaExceeded' : 'SearchFailed';
 }
 
-function attachHandlers({ io, room, youtube, hasKey }) {
-    const users = new Map();        // socket.id -> tên
+const digest = text => crypto.createHash('sha256').update(text).digest();
+
+// Cho phép tối đa `limit` lần trong mỗi `windowMs`
+function limiter(limit, windowMs) {
+    let times = [];
+    const recent = () => (times = times.filter(t => Date.now() - t < windowMs));
+    return {
+        full: () => recent().length >= limit,
+        hit: () => recent().push(Date.now())
+    };
+}
+
+function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = null }) {
+    const users = new Map();        // socket.id -> { name, clientId }
     const titles = new Map();       // videoId -> tiêu đề, đỡ gọi API lại
+    const history = [];             // tin nhắn gần đây cho người vào sau
+    const searchCache = createCache();
+    const gifCache = createCache({ ttl: 30 * 60 * 1000 });
+    const wrongPasswords = limiter(30, 60 * 1000);      // chặn dò mật khẩu
 
     const joined = () => io.to('room');
     const notice = text => joined().emit('notice', text);
-    const sendUsers = () => joined().emit('users', [...users.values()]);
+    const sendUsers = () => joined().emit('users', [...users.values()].map(u => u.name));
     const sendQueue = () => joined().emit('queue', room.queueState());
     const sendPlayback = () => joined().emit('playback', room.playback());
     const sendAll = () => { sendPlayback(); sendQueue(); };
+
+    // Không gửi clientId của người khác ra ngoài, chỉ báo tin nào là của mình
+    const forViewer = ({ owner, ...message }, clientId) => ({ ...message, mine: owner === clientId });
 
     function remember(id, title) {
         titles.set(id, title);
@@ -50,25 +75,49 @@ function attachHandlers({ io, room, youtube, hasKey }) {
         }
     }
 
+    async function searchYouTube(q) {
+        const res = await youtube.search.list({ part: 'snippet', q, maxResults: 8, type: 'video' });
+        return res.data.items.map(v => {
+            const title = decodeEntities(v.snippet.title);
+            remember(v.id.videoId, title);
+            return { id: v.id.videoId, title, channel: decodeEntities(v.snippet.channelTitle || '') };
+        });
+    }
+
     io.on('connection', socket => {
-        let chatTimes = [];
+        const chatLimit = limiter(5, 3000);
+        const reactLimit = limiter(8, 3000);
+        const gifLimit = limiter(10, 30000);
+
+        socket.emit('config', { needPassword: Boolean(password), gifSearch: Boolean(gifSearch) });
 
         // Chỉ người đã vào phòng mới được điều khiển
         const on = (event, handler) => socket.on(event, async (payload) => {
-            const name = users.get(socket.id);
-            if (!name) return;
-            try { await handler(payload ?? {}, name); }
+            const user = users.get(socket.id);
+            if (!user) return;
+            try { await handler(payload ?? {}, user.name, user); }
             catch (e) { console.error(`Lỗi sự kiện ${event}:`, e); }
         });
 
         socket.on('join', raw => {
-            const name = clean(raw, 24) || 'Khách';
             const isNew = !users.has(socket.id);
-            users.set(socket.id, name);
+            if (password && isNew) {
+                if (wrongPasswords.full()) return socket.emit('joinError', 'Sai quá nhiều lần, thử lại sau 1 phút');
+                const given = typeof raw?.password === 'string' ? raw.password : '';
+                if (!crypto.timingSafeEqual(digest(given), digest(password))) {
+                    wrongPasswords.hit();
+                    return socket.emit('joinError', 'Sai mật khẩu phòng');
+                }
+            }
+            const name = clean(raw?.name, 24) || 'Khách';
+            const clientId = clean(raw?.clientId, 64) || socket.id;
+            users.set(socket.id, { name, clientId });
             socket.join('room');
+            socket.emit('joined');
             sendUsers();
             socket.emit('playback', room.playback());
             socket.emit('queue', room.queueState());
+            socket.emit('history', history.map(m => forViewer(m, clientId)));
             if (isNew) socket.to('room').emit('notice', `${name} vừa vào phòng`);
         });
 
@@ -77,15 +126,24 @@ function attachHandlers({ io, room, youtube, hasKey }) {
             if (!q) return;
             try {
                 if (!hasKey) throw new Error('missing key');
-                const res = await youtube.search.list({ part: 'snippet', q, maxResults: 8, type: 'video' });
-                const items = res.data.items.map(v => {
-                    const title = decodeEntities(v.snippet.title);
-                    remember(v.id.videoId, title);
-                    return { id: v.id.videoId, title, channel: decodeEntities(v.snippet.channelTitle || '') };
-                });
+                const items = await searchCache(q, () => searchYouTube(q));
+                items.forEach(v => remember(v.id, v.title));
                 socket.emit('searchResults', { q, items });
             } catch (e) {
                 socket.emit('searchResults', { q, error: searchErrorCode(e, hasKey) });
+            }
+        });
+
+        on('gifSearch', async raw => {
+            const q = clean(raw, 50);
+            if (!q || !gifSearch) return;
+            if (gifLimit.full()) return socket.emit('problem', 'Bạn tìm GIF nhanh quá, chờ chút nhé');
+            gifLimit.hit();
+            try {
+                socket.emit('gifResults', { q, items: await gifCache(q, () => gifSearch(q)) });
+            } catch (e) {
+                console.error('Lỗi tìm GIF:', e.message);
+                socket.emit('gifResults', { q, error: true });
             }
         });
 
@@ -156,26 +214,32 @@ function attachHandlers({ io, room, youtube, hasKey }) {
             sendQueue();
         });
 
-        on('chat', (raw, name) => {
-            const message = clean(raw, 500);
-            const now = Date.now();
-            chatTimes = chatTimes.filter(t => now - t < 3000);
-            if (!message) return;
-            if (chatTimes.length >= 5) return socket.emit('problem', 'Bạn gửi nhanh quá, chờ chút nhé');
-            chatTimes.push(now);
-            for (const [id] of users) {
-                io.to(id).emit('chat', { name, message, time: now, mine: id === socket.id });
-            }
+        on('chat', (raw, name, { clientId }) => {
+            const text = clean(raw, 500);
+            if (!text) return;
+            if (chatLimit.full()) return socket.emit('problem', 'Bạn gửi nhanh quá, chờ chút nhé');
+            chatLimit.hit();
+            const gif = parseGifUrl(text);
+            const entry = { name, owner: clientId, time: Date.now(), ...(gif ? { gif } : { message: text }) };
+            history.push(entry);
+            if (history.length > HISTORY_SIZE) history.shift();
+            for (const [id, user] of users) io.to(id).emit('chat', forViewer(entry, user.clientId));
+        });
+
+        on('react', (emoji, name) => {
+            if (!REACTIONS.includes(emoji) || reactLimit.full()) return;
+            reactLimit.hit();
+            joined().emit('reaction', { emoji, name });
         });
 
         socket.on('disconnect', () => {
-            const name = users.get(socket.id);
-            if (!name) return;
+            const user = users.get(socket.id);
+            if (!user) return;
             users.delete(socket.id);
             sendUsers();
-            notice(`${name} đã rời phòng`);
+            notice(`${user.name} đã rời phòng`);
         });
     });
 }
 
-module.exports = { attachHandlers, decodeEntities, searchErrorCode };
+module.exports = { attachHandlers, decodeEntities, searchErrorCode, REACTIONS };
