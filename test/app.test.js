@@ -1,0 +1,265 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { Room } = require('../room');
+const { attachHandlers, decodeEntities } = require('../handlers');
+const { parseVideoId } = require('../public/youtube-id');
+const { parseGifUrl, createGiphySearch } = require('../gifs');
+
+const song = n => ({ id: `video00000${n}`, title: `Bài ${n}` });
+const ids = room => [room.current, ...room.queue].map(v => v.title);
+
+function roomWith(count) {
+    const room = new Room();
+    for (let i = 1; i <= count; i++) room.add(song(i), 'An');
+    return room;
+}
+
+test('bài đầu tự phát, bài sau chỉ xếp hàng', () => {
+    assert.deepStrictEqual(ids(roomWith(3)), ['Bài 1', 'Bài 2', 'Bài 3']);
+});
+
+test('nhiều máy cùng báo hết bài chỉ chuyển một bài', () => {
+    const room = roomWith(3);
+    const turn = room.turn;
+    assert.strictEqual(room.next(turn), true);
+    assert.strictEqual(room.next(turn), false);
+    assert.strictEqual(room.next(turn), false);
+    assert.strictEqual(room.current.title, 'Bài 2');
+});
+
+test('lặp: bài phát xong xuống cuối, hết vòng vẫn phát tiếp', () => {
+    const room = roomWith(3);
+    room.next(room.turn);
+    assert.deepStrictEqual(ids(room), ['Bài 2', 'Bài 3', 'Bài 1']);
+    for (let i = 0; i < 20; i++) room.next(room.turn);
+    assert.strictEqual(room.queue.length, 2);
+    assert.strictEqual(room.playing, true);
+});
+
+test('lặp với một bài: phát lại bằng lượt mới', () => {
+    const room = roomWith(1);
+    const turn = room.turn;
+    room.next(turn);
+    assert.strictEqual(room.current.title, 'Bài 1');
+    assert.strictEqual(room.turn, turn + 1);
+});
+
+test('tắt lặp: hết danh sách thì dừng', () => {
+    const room = roomWith(1);
+    room.setLoop(false);
+    room.next(room.turn);
+    assert.strictEqual(room.current, null);
+    assert.strictEqual(room.playing, false);
+});
+
+test('xoá bài đang phát thì không quay lại vòng lặp', () => {
+    const room = roomWith(2);
+    room.dropCurrent(room.turn);
+    assert.deepStrictEqual(ids(room), ['Bài 2']);
+});
+
+test('di chuyển, xoá, trộn hàng đợi', () => {
+    const room = roomWith(4);
+    room.move(room.queue[2].uid, 0);
+    assert.deepStrictEqual(room.queue.map(v => v.title), ['Bài 4', 'Bài 2', 'Bài 3']);
+    room.remove(room.queue[1].uid);
+    assert.deepStrictEqual(room.queue.map(v => v.title), ['Bài 4', 'Bài 3']);
+    room.shuffle(() => 0);
+    assert.deepStrictEqual(room.queue.map(v => v.title).sort(), ['Bài 3', 'Bài 4']);
+    assert.strictEqual(room.move(999, 0), false);
+    assert.strictEqual(room.move(room.queue[0].uid, 'x'), false);
+});
+
+test('thời gian phát chạy khi đang phát, đứng yên khi dừng', () => {
+    let now = 0;
+    const room = new Room(() => now);
+    room.add(song(1), 'An');
+    now = 5000;
+    assert.strictEqual(room.position(), 5);
+    room.setPlayback(room.turn, false, 7);
+    now = 60000;
+    assert.strictEqual(room.position(), 7);
+    assert.strictEqual(room.setPlayback(room.turn, true, NaN), false);
+    assert.strictEqual(room.setPlayback(room.turn - 1, true, 1), false);
+});
+
+test('đọc được các kiểu link YouTube', () => {
+    const id = 'dQw4w9WgXcQ';
+    for (const url of [
+        `https://youtu.be/${id}`,
+        `https://youtu.be/${id}?si=abc`,
+        `youtu.be/${id}`,
+        `https://www.youtube.com/watch?v=${id}&list=xyz`,
+        `https://m.youtube.com/watch?app=desktop&v=${id}`,
+        `https://music.youtube.com/watch?v=${id}`,
+        `https://www.youtube.com/shorts/${id}`,
+        `https://www.youtube.com/live/${id}`
+    ]) assert.strictEqual(parseVideoId(url), id, url);
+
+    for (const bad of ['sơn tùng', `https://example.com/watch?v=${id}`, 'https://youtu.be/ngắn', null])
+        assert.strictEqual(parseVideoId(bad), null);
+});
+
+test('giải mã tiêu đề', () => {
+    assert.strictEqual(decodeEntities('Tom &amp; Jerry&#39;s &quot;a&quot;'), 'Tom & Jerry\'s "a"');
+});
+
+// socket.io giả để kiểm tra phần xử lý sự kiện
+function fakeServer() {
+    const log = [];
+    let onConnection;
+    const io = {
+        on: (_, fn) => { onConnection = fn; },
+        to: target => ({ emit: (event, data) => log.push({ target, event, data }) })
+    };
+    const connect = id => {
+        const handlers = {};
+        onConnection({
+            id,
+            join() {},
+            on: (event, fn) => { handlers[event] = fn; },
+            emit: (event, data) => log.push({ target: id, event, data }),
+            to: io.to
+        });
+        return (event, data) => handlers[event](data);
+    };
+    return { io, log, connect };
+}
+
+test('chưa vào phòng thì không điều khiển được; dữ liệu lỗi không làm sập', async () => {
+    const { io, log, connect } = fakeServer();
+    const room = new Room();
+    attachHandlers({ io, room, youtube: {}, hasKey: false });
+    const send = connect('a');
+
+    await send('add', 'dQw4w9WgXcQ');
+    assert.strictEqual(room.current, null);
+
+    send('join', null);
+    for (const event of ['add', 'skip', 'ended', 'play', 'pause', 'move', 'remove', 'chat', 'search', 'loop'])
+        await send(event, null);
+    assert.strictEqual(room.current, null);
+
+    await send('add', 'https://youtu.be/dQw4w9WgXcQ');
+    assert.strictEqual(room.current.id, 'dQw4w9WgXcQ');
+    assert.strictEqual(room.current.addedBy, 'Khách');
+
+    await send('search', 'abc');
+    assert.strictEqual(log.findLast(e => e.event === 'searchResults').data.error, 'NoKey');
+});
+
+test('tên trong chat do server quyết định và chống spam', async () => {
+    const { io, log, connect } = fakeServer();
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false });
+    const send = connect('a');
+    send('join', { name: 'An', clientId: 'an' });
+    for (let i = 0; i < 8; i++) await send('chat', `tin ${i}`);
+    const chats = log.filter(e => e.event === 'chat');
+    assert.strictEqual(chats.length, 5);
+    assert.strictEqual(chats[0].data.name, 'An');
+});
+
+const last = (log, event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
+
+test('mật khẩu phòng: sai thì không vào, không điều khiển được', async () => {
+    const { io, log, connect } = fakeServer();
+    const room = new Room();
+    attachHandlers({ io, room, youtube: {}, hasKey: false, password: 'bimat' });
+    const send = connect('a');
+    assert.strictEqual(last(log, 'config').needPassword, true);
+
+    for (const bad of [null, { name: 'X' }, { name: 'X', password: 'sai' }, { name: 'X', password: ['bimat'] }])
+        send('join', bad);
+    await send('add', 'dQw4w9WgXcQ');
+    assert.strictEqual(room.current, null);
+    assert.strictEqual(last(log, 'joined'), undefined);
+    assert.strictEqual(log.some(e => e.event === 'history'), false);
+
+    send('join', { name: 'An', password: 'bimat' });
+    await send('add', 'dQw4w9WgXcQ');
+    assert.strictEqual(room.current.addedBy, 'An');
+});
+
+test('dò mật khẩu quá nhiều bị chặn', () => {
+    const { io, log, connect } = fakeServer();
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false, password: 'bimat' });
+    const send = connect('a');
+    for (let i = 0; i < 30; i++) send('join', { password: `sai${i}` });
+    send('join', { password: 'bimat' });
+    assert.match(last(log, 'joinError'), /quá nhiều/);
+});
+
+test('người vào sau thấy lịch sử, không lộ clientId của người khác', async () => {
+    const { io, log, connect } = fakeServer();
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false });
+    const an = connect('a');
+    an('join', { name: 'An', clientId: 'id-an' });
+    await an('chat', 'chào');
+    await an('chat', 'https://media.giphy.com/media/abc123/giphy.gif');
+
+    const binh = connect('b');
+    binh('join', { name: 'Bình', clientId: 'id-binh' });
+    const history = last(log, 'history', 'b');
+    assert.deepStrictEqual(history.map(m => [m.message, m.gif, m.mine]), [
+        ['chào', undefined, false],
+        [undefined, 'https://media.giphy.com/media/abc123/giphy.gif', false]
+    ]);
+    assert.strictEqual(JSON.stringify(history).includes('id-an'), false);
+
+    an('join', { name: 'An', clientId: 'id-an' });
+    assert.strictEqual(last(log, 'history', 'a')[0].mine, true);
+});
+
+test('chỉ nhận cảm xúc trong danh sách và có giới hạn', async () => {
+    const { io, log, connect } = fakeServer();
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false });
+    const send = connect('a');
+    send('join', { name: 'An' });
+    await send('react', '<script>');
+    for (let i = 0; i < 20; i++) await send('react', '🔥');
+    assert.strictEqual(log.filter(e => e.event === 'reaction').length, 8);
+});
+
+test('chỉ nhận GIF từ GIPHY và Tenor', () => {
+    assert.strictEqual(parseGifUrl('https://giphy.com/gifs/cat-dance-abc123'),
+        'https://media.giphy.com/media/abc123/giphy.gif');
+    assert.ok(parseGifUrl('https://media1.giphy.com/media/abc/200w.gif?cid=1'));
+    assert.ok(parseGifUrl('https://media.tenor.com/abc/cat.gif'));
+    for (const bad of ['http://media.giphy.com/a.gif', 'https://evil.com/a.gif',
+        'https://media.giphy.com.evil.com/a.gif', 'xem https://media.giphy.com/a.gif', 'javascript:alert(1)', null])
+        assert.strictEqual(parseGifUrl(bad), null, String(bad));
+});
+
+test('tìm GIF lọc link lạ', async () => {
+    const search = createGiphySearch('khoa-gia', async () => ({
+        ok: true,
+        json: async () => ({ data: [
+            { images: { fixed_width: { url: 'https://media2.giphy.com/media/a/200w.gif' } } },
+            { images: { fixed_width: { url: 'https://evil.com/a.gif' } } },
+            {}
+        ] })
+    }));
+    assert.deepStrictEqual(await search('mèo'), ['https://media2.giphy.com/media/a/200w.gif']);
+});
+
+test('tìm cùng một từ khoá chỉ gọi YouTube một lần, lỗi thì không lưu', async () => {
+    const { io, log, connect } = fakeServer();
+    let calls = 0;
+    let fail = true;
+    const youtube = { search: { list: async () => {
+        calls++;
+        if (fail) throw new Error('mạng lỗi');
+        return { data: { items: [{ id: { videoId: 'dQw4w9WgXcQ' }, snippet: { title: 'A &amp; B' } }] } };
+    } } };
+    attachHandlers({ io, room: new Room(), youtube, hasKey: true });
+    const send = connect('a');
+    send('join', { name: 'An' });
+
+    await send('search', 'Sơn Tùng');
+    assert.strictEqual(last(log, 'searchResults').error, 'SearchFailed');
+    fail = false;
+    await Promise.all([send('search', 'Sơn Tùng'), send('search', 'sơn   tùng')]);
+    await send('search', 'SƠN TÙNG');
+    assert.strictEqual(calls, 2);
+    assert.strictEqual(last(log, 'searchResults').items[0].title, 'A & B');
+});
