@@ -1,0 +1,245 @@
+// Xử lý sự kiện socket. Nhận io và youtube từ ngoài vào để kiểm thử được.
+const crypto = require('crypto');
+const { parseVideoId, isVideoId } = require('./public/youtube-id');
+const { parseGifUrl } = require('./gifs');
+const { createCache } = require('./cache');
+
+const REACTIONS = ['❤️', '🔥', '😂', '👏', '😮', '😢'];
+const HISTORY_SIZE = 100;
+
+const clean = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+// API tìm kiếm của YouTube trả tiêu đề dạng mã HTML (&#39; &amp; ...)
+const decodeEntities = text => text.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (all, code) => {
+    if (code[0] !== '#') return ENTITIES[code.toLowerCase()] ?? all;
+    const n = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : Number(code.slice(1));
+    return n <= 0x10ffff ? String.fromCodePoint(n) : all;
+});
+
+function searchErrorCode(error, hasKey) {
+    if (!hasKey) return 'NoKey';
+    const reason = error?.errors?.[0]?.reason || error?.response?.data?.error?.errors?.[0]?.reason || '';
+    return /quota|rateLimit/i.test(reason) ? 'QuotaExceeded' : 'SearchFailed';
+}
+
+const digest = text => crypto.createHash('sha256').update(text).digest();
+
+// Cho phép tối đa `limit` lần trong mỗi `windowMs`
+function limiter(limit, windowMs) {
+    let times = [];
+    const recent = () => (times = times.filter(t => Date.now() - t < windowMs));
+    return {
+        full: () => recent().length >= limit,
+        hit: () => recent().push(Date.now())
+    };
+}
+
+function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = null }) {
+    const users = new Map();        // socket.id -> { name, clientId }
+    const titles = new Map();       // videoId -> tiêu đề, đỡ gọi API lại
+    const history = [];             // tin nhắn gần đây cho người vào sau
+    const searchCache = createCache();
+    const gifCache = createCache({ ttl: 30 * 60 * 1000 });
+    const wrongPasswords = limiter(30, 60 * 1000);      // chặn dò mật khẩu
+
+    const joined = () => io.to('room');
+    const notice = text => joined().emit('notice', text);
+    const sendUsers = () => joined().emit('users', [...users.values()].map(u => u.name));
+    const sendQueue = () => joined().emit('queue', room.queueState());
+    const sendPlayback = () => joined().emit('playback', room.playback());
+    const sendAll = () => { sendPlayback(); sendQueue(); };
+
+    // Không gửi clientId của người khác ra ngoài, chỉ báo tin nào là của mình
+    const forViewer = ({ owner, ...message }, clientId) => ({ ...message, mine: owner === clientId });
+
+    function remember(id, title) {
+        titles.set(id, title);
+        if (titles.size > 500) titles.delete(titles.keys().next().value);
+    }
+
+    // null = video không tồn tại
+    async function lookupTitle(id) {
+        if (titles.has(id)) return titles.get(id);
+        const fallback = `Video YouTube (${id})`;
+        if (!hasKey) return fallback;
+        try {
+            const res = await youtube.videos.list({ part: 'snippet', id });
+            const video = res.data.items?.[0];
+            if (!video) return null;
+            remember(id, video.snippet.title);
+            return video.snippet.title;
+        } catch (e) {
+            console.error('Không lấy được tiêu đề:', e.message);
+            return fallback;    // hết hạn mức vẫn thêm được bằng link
+        }
+    }
+
+    async function searchYouTube(q) {
+        const res = await youtube.search.list({ part: 'snippet', q, maxResults: 8, type: 'video' });
+        return res.data.items.map(v => {
+            const title = decodeEntities(v.snippet.title);
+            remember(v.id.videoId, title);
+            return { id: v.id.videoId, title, channel: decodeEntities(v.snippet.channelTitle || '') };
+        });
+    }
+
+    io.on('connection', socket => {
+        const chatLimit = limiter(5, 3000);
+        const reactLimit = limiter(8, 3000);
+        const gifLimit = limiter(10, 30000);
+
+        socket.emit('config', { needPassword: Boolean(password), gifSearch: Boolean(gifSearch) });
+
+        // Chỉ người đã vào phòng mới được điều khiển
+        const on = (event, handler) => socket.on(event, async (payload) => {
+            const user = users.get(socket.id);
+            if (!user) return;
+            try { await handler(payload ?? {}, user.name, user); }
+            catch (e) { console.error(`Lỗi sự kiện ${event}:`, e); }
+        });
+
+        socket.on('join', raw => {
+            const isNew = !users.has(socket.id);
+            if (password && isNew) {
+                if (wrongPasswords.full()) return socket.emit('joinError', 'Sai quá nhiều lần, thử lại sau 1 phút');
+                const given = typeof raw?.password === 'string' ? raw.password : '';
+                if (!crypto.timingSafeEqual(digest(given), digest(password))) {
+                    wrongPasswords.hit();
+                    return socket.emit('joinError', 'Sai mật khẩu phòng');
+                }
+            }
+            const name = clean(raw?.name, 24) || 'Khách';
+            const clientId = clean(raw?.clientId, 64) || socket.id;
+            users.set(socket.id, { name, clientId });
+            socket.join('room');
+            socket.emit('joined');
+            sendUsers();
+            socket.emit('playback', room.playback());
+            socket.emit('queue', room.queueState());
+            socket.emit('history', history.map(m => forViewer(m, clientId)));
+            if (isNew) socket.to('room').emit('notice', `${name} vừa vào phòng`);
+        });
+
+        on('search', async raw => {
+            const q = clean(raw, 100);
+            if (!q) return;
+            try {
+                if (!hasKey) throw new Error('missing key');
+                const items = await searchCache(q, () => searchYouTube(q));
+                items.forEach(v => remember(v.id, v.title));
+                socket.emit('searchResults', { q, items });
+            } catch (e) {
+                socket.emit('searchResults', { q, error: searchErrorCode(e, hasKey) });
+            }
+        });
+
+        on('gifSearch', async raw => {
+            const q = clean(raw, 50);
+            if (!q || !gifSearch) return;
+            if (gifLimit.full()) return socket.emit('problem', 'Bạn tìm GIF nhanh quá, chờ chút nhé');
+            gifLimit.hit();
+            try {
+                socket.emit('gifResults', { q, items: await gifCache(q, () => gifSearch(q)) });
+            } catch (e) {
+                console.error('Lỗi tìm GIF:', e.message);
+                socket.emit('gifResults', { q, error: true });
+            }
+        });
+
+        on('add', async (raw, name) => {
+            const id = isVideoId(raw) ? raw : parseVideoId(raw);
+            if (!id) return socket.emit('problem', 'Link YouTube không hợp lệ');
+            const title = await lookupTitle(id);
+            if (title === null) return socket.emit('problem', 'Không tìm thấy video này');
+            const result = room.add({ id, title }, name);
+            if (!result) return socket.emit('problem', 'Hàng đợi đã đầy');
+            notice(`${name} đã thêm "${title}"`);
+            if (result.started) sendPlayback();
+            sendQueue();
+        });
+
+        on('skip', ({ turn }, name) => {
+            const title = room.current?.title;
+            if (!room.next(turn)) return;
+            notice(`${name} đã bỏ qua "${title}"`);
+            sendAll();
+        });
+
+        on('ended', ({ turn }) => {
+            if (room.next(turn)) sendAll();
+        });
+
+        on('dropCurrent', ({ turn }, name) => {
+            const title = room.current?.title;
+            if (!room.dropCurrent(turn)) return;
+            notice(`${name} đã xoá "${title}"`);
+            sendAll();
+        });
+
+        on('unplayable', ({ turn }) => {
+            const title = room.current?.title;
+            if (!room.dropCurrent(turn)) return;
+            notice(`Không phát được "${title}" nên đã bỏ khỏi danh sách`);
+            sendAll();
+        });
+
+        for (const [event, playing] of [['play', true], ['pause', false]]) {
+            on(event, ({ turn, time }) => {
+                if (room.setPlayback(turn, playing, time)) socket.to('room').emit('playback', room.playback());
+            });
+        }
+
+        on('remove', (uid, name) => {
+            const item = room.remove(uid);
+            if (!item) return;
+            notice(`${name} đã xoá "${item.title}"`);
+            sendQueue();
+        });
+
+        on('move', ({ uid, to }) => {
+            if (room.move(uid, to)) sendQueue();
+        });
+
+        on('shuffle', (_, name) => {
+            if (room.queue.length < 2) return;
+            room.shuffle();
+            notice(`${name} đã trộn hàng đợi`);
+            sendQueue();
+        });
+
+        on('loop', (value, name) => {
+            room.setLoop(value === true);
+            notice(`${name} đã ${room.loop ? 'bật' : 'tắt'} lặp danh sách`);
+            sendQueue();
+        });
+
+        on('chat', (raw, name, { clientId }) => {
+            const text = clean(raw, 500);
+            if (!text) return;
+            if (chatLimit.full()) return socket.emit('problem', 'Bạn gửi nhanh quá, chờ chút nhé');
+            chatLimit.hit();
+            const gif = parseGifUrl(text);
+            const entry = { name, owner: clientId, time: Date.now(), ...(gif ? { gif } : { message: text }) };
+            history.push(entry);
+            if (history.length > HISTORY_SIZE) history.shift();
+            for (const [id, user] of users) io.to(id).emit('chat', forViewer(entry, user.clientId));
+        });
+
+        on('react', (emoji, name) => {
+            if (!REACTIONS.includes(emoji) || reactLimit.full()) return;
+            reactLimit.hit();
+            joined().emit('reaction', { emoji, name });
+        });
+
+        socket.on('disconnect', () => {
+            const user = users.get(socket.id);
+            if (!user) return;
+            users.delete(socket.id);
+            sendUsers();
+            notice(`${user.name} đã rời phòng`);
+        });
+    });
+}
+
+module.exports = { attachHandlers, decodeEntities, searchErrorCode, REACTIONS };
