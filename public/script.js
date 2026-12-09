@@ -27,11 +27,48 @@ function iconButton(name, label, onClick, extra = "") {
     return button;
 }
 
-function avatar(name) {
+// "" = chữ cái đầu tên theo màu riêng; còn lại là thú cưng emoji
+const AVATARS = [
+    { value: "", label: "Chữ cái" },
+    { value: "🐰", label: "Thỏ" },
+    { value: "🐴", label: "Ngựa" }
+];
+const AVATAR_CLASS = { "🐰": "bunny", "🐴": "pony" };
+let myAvatar = AVATARS.some(a => a.value === localStorage.getItem("avatar")) ? localStorage.getItem("avatar") : "";
+
+function avatar(name, emoji = "") {
+    if (AVATAR_CLASS[emoji]) return el("div", { className: `avatar pet ${AVATAR_CLASS[emoji]}`, title: name }, emoji);
     const hue = [...name].reduce((sum, c) => sum + c.codePointAt(0) * 37, 0) % 360;
     const node = el("div", { className: "avatar", title: name }, [...name][0].toUpperCase());
     node.style.background = `hsl(${hue} 55% 52%)`;
     return node;
+}
+
+function renderAvatarChoice() {
+    const name = $("nameInput").value.trim() || "?";
+    $("avatarPicker").replaceChildren(...AVATARS.map(({ value, label }) => {
+        const button = el("button", {
+            type: "button",
+            className: "avatar-option",
+            title: label,
+            onclick: () => setMyAvatar(value)
+        }, avatar(name, value), el("span", {}, label));
+        button.setAttribute("role", "radio");
+        button.setAttribute("aria-checked", value === myAvatar);
+        return button;
+    }));
+    // Ảnh lớn trên thẻ vào phòng: thú cưng đã chọn, hoặc tai nghe như cũ
+    $("joinAvatar").className = myAvatar ? `avatar big pet ${AVATAR_CLASS[myAvatar]}` : "avatar big";
+    $("joinAvatar").replaceChildren(myAvatar || icon("headphones"));
+    $("myAvatarBtn").replaceChildren(avatar(myName || name, myAvatar));
+}
+
+function setMyAvatar(value) {
+    myAvatar = value;
+    localStorage.setItem("avatar", value);
+    renderAvatarChoice();
+    if (!$("join").hidden) return;
+    socket.emit("avatar", value);
 }
 
 function toast(text, type = "") {
@@ -47,9 +84,16 @@ const clientId = sessionStorage.getItem("clientId") || Math.random().toString(36
 sessionStorage.setItem("clientId", clientId);
 let password = sessionStorage.getItem("roomPassword") || "";
 
-const join = () => socket.emit("join", { name: myName, password, clientId });
+const join = () => socket.emit("join", { name: myName, password, clientId, avatar: myAvatar });
 
 $("nameInput").value = localStorage.getItem("name") || "";
+$("nameInput").oninput = renderAvatarChoice;
+renderAvatarChoice();
+// Nút trên thanh đầu trang: bấm để đổi lần lượt chữ cái → thỏ → ngựa
+$("myAvatarBtn").onclick = () => {
+    const i = AVATARS.findIndex(a => a.value === myAvatar);
+    setMyAvatar(AVATARS[(i + 1) % AVATARS.length].value);
+};
 $("passInput").value = password;
 $("joinForm").onsubmit = e => {
     e.preventDefault();
@@ -69,6 +113,7 @@ socket.on("config", ({ needPassword, gifSearch }) => {
 socket.on("joined", () => {
     sessionStorage.setItem("roomPassword", password);
     $("join").hidden = true;
+    renderAvatarChoice();
 });
 socket.on("joinError", text => {
     myName = "";
@@ -168,7 +213,14 @@ function renderNow() {
     $("nowBy").textContent = current ? `Thêm bởi ${current.addedBy}` : "—";
     $("skipBtn").disabled = $("dropBtn").disabled = !current;
     $("backdrop").style.backgroundImage = current ? `url("${thumb(current.id)}")` : "";
-    document.title = current ? `♪ ${current.title}` : "Listen With Me";
+    baseTitle = current ? `♪ ${current.title}` : "Listen With Me";
+    updateTitle();
+}
+
+// Tiêu đề tab: thêm số tin chưa đọc phía trước, như "(3) ♪ Tên bài"
+let baseTitle = "Listen With Me";
+function updateTitle() {
+    document.title = unread ? `(${unread > 99 ? "99+" : unread}) ${baseTitle}` : baseTitle;
 }
 
 $("skipBtn").onclick = () => remote && socket.emit("skip", { turn: remote.turn });
@@ -304,7 +356,13 @@ function setUnread(n) {
     unread = n;
     $("unread").textContent = n > 99 ? "99+" : n;
     $("unread").hidden = n === 0;
+    updateTitle();
 }
+
+// Đang ở tab khác rồi quay lại khung chat thì coi như đã đọc
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && chatOpen()) setUnread(0);
+});
 
 function addToChat(node) {
     const box = $("messages");
@@ -336,12 +394,12 @@ function gifImage(url) {
     return img;
 }
 
-function renderMessage({ name, message, gif, time, mine }) {
+function renderMessage({ name, message, gif, time, mine, avatar: emoji }) {
     const bubble = el("div", { className: `msg ${mine ? "me" : ""}` },
         el("b", {}, name),
         gif ? gifImage(gif) : message,
         el("time", {}, new Date(time).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })));
-    addToChat(mine ? bubble : el("div", { className: "msg-row" }, avatar(name || "?"), bubble));
+    addToChat(mine ? bubble : el("div", { className: "msg-row" }, avatar(name || "?", emoji), bubble));
 }
 
 socket.on("history", list => {
@@ -353,7 +411,7 @@ socket.on("history", list => {
 socket.on("chat", data => {
     renderMessage(data);
     if (data.mine) scrollChat();
-    else if (!chatOpen()) setUnread(unread + 1);
+    else if (!chatOpen() || document.hidden) setUnread(unread + 1);
 });
 
 // ---------- GIF ----------
@@ -418,11 +476,11 @@ socket.on("notice", text => {
 });
 socket.on("problem", text => toast(text, "error"));
 
-socket.on("users", names => {
-    $("userCount").textContent = `${names.length} online`;
-    $("online").title = names.join(", ");
-    const shown = names.slice(0, 5).map(avatar);
-    if (names.length > 5) shown.push(el("div", { className: "avatar" }, `+${names.length - 5}`));
+socket.on("users", list => {
+    $("userCount").textContent = `${list.length} online`;
+    $("online").title = list.map(u => u.name).join(", ");
+    const shown = list.slice(0, 5).map(u => avatar(u.name, u.avatar));
+    if (list.length > 5) shown.push(el("div", { className: "avatar" }, `+${list.length - 5}`));
     $("avatars").replaceChildren(...shown);
 });
 

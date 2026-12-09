@@ -115,6 +115,44 @@ header { display: flex; justify-content: space-between; align-items: center; gap
 .avatars .avatar + .avatar { margin-left: -8px; }
 .avatar.big { width: 72px; height: 72px; font-size: 28px; margin: 0 auto; border: 0; }
 
+/* Avatar thú cưng: nền pastel, emoji to hơn chữ cái */
+.avatar.pet { font-size: 17px; line-height: 1; font-weight: 400; }
+.avatar.bunny { background: linear-gradient(135deg, #ffd6e8, #ffb3d1); }
+.avatar.pony { background: linear-gradient(135deg, #ffe4c2, #f7c28f); }
+.avatar.big.pet { font-size: 42px; }
+.join-card .avatar.big.bunny { background: linear-gradient(135deg, #ffd6e8, #ff9ec7); }
+.join-card .avatar.big.pony { background: linear-gradient(135deg, #ffe9cc, #f5b874); }
+.avatar.pet:hover { animation: wiggle 0.5s ease-in-out; }
+@keyframes wiggle {
+    25% { transform: rotate(-10deg) scale(1.08); }
+    75% { transform: rotate(10deg) scale(1.08); }
+}
+
+.avatar-picker { display: flex; justify-content: center; gap: 10px; }
+.avatar-option {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 10px;
+    border-radius: 14px;
+    border: 2px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.15s;
+}
+.avatar-option .avatar { width: 40px; height: 40px; border: 0; }
+.avatar-option .avatar.pet { font-size: 22px; }
+.avatar-option:hover { transform: translateY(-2px); }
+.avatar-option[aria-checked="true"] { border-color: var(--accent); color: var(--text); }
+
+.my-avatar { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; }
+.my-avatar .avatar { width: 34px; height: 34px; }
+.my-avatar:hover .avatar { transform: scale(1.08); }
+
 main { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 18px; align-items: start; }
 .stage { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 
@@ -318,5 +356,5 @@ input:focus { border-color: var(--accent); }
 }
 @media (prefers-reduced-motion: reduce) {
     *, *::before { transition: none !important; }
-    .eq span, .track.new, .messages > *, .join::before, .join-card .avatar.big { animation: none !important; }
+    .eq span, .track.new, .messages > *, .join::before, .join-card .avatar.big, .avatar.pet { animation: none !important; }
 }

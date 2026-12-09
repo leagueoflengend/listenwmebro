@@ -160,6 +160,21 @@ test('tên trong chat do server quyết định và chống spam', async () => {
     assert.strictEqual(chats[0].data.name, 'An');
 });
 
+test('avatar chỉ nhận thỏ hoặc ngựa, đổi được sau khi vào và hiện trong chat', async () => {
+    const { io, log, connect } = fakeServer();
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false });
+    const an = connect('a');
+    an('join', { name: 'An', clientId: 'an', avatar: '🐰' });
+    const binh = connect('b');
+    binh('join', { name: 'Bình', clientId: 'binh', avatar: '<img>' });
+    assert.deepStrictEqual(last(log, 'users'), [{ name: 'An', avatar: '🐰' }, { name: 'Bình', avatar: '' }]);
+
+    await binh('avatar', '🐴');
+    assert.deepStrictEqual(last(log, 'users')[1], { name: 'Bình', avatar: '🐴' });
+    await an('chat', 'chào');
+    assert.strictEqual(last(log, 'chat').avatar, '🐰');
+});
+
 const last = (log, event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
 
 test('mật khẩu phòng: sai thì không vào, không điều khiển được', async () => {

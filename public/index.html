@@ -18,6 +18,7 @@
             <div id="joinAvatar" class="avatar big"><i class="fas fa-headphones"></i></div>
             <h1>Listen With Me</h1>
             <p class="muted">Cùng nghe một bài, cùng một lúc.</p>
+            <div id="avatarPicker" class="avatar-picker" role="radiogroup" aria-label="Chọn avatar"></div>
             <input id="nameInput" maxlength="24" placeholder="Tên của bạn" autocomplete="nickname" required>
             <input id="passInput" type="password" maxlength="100" placeholder="Mật khẩu phòng" autocomplete="off" hidden>
             <div id="joinError" class="join-error" role="alert" hidden></div>
@@ -34,6 +35,7 @@
                     <div id="avatars" class="avatars"></div>
                     <span id="userCount" class="muted">0 online</span>
                 </div>
+                <button id="myAvatarBtn" class="my-avatar" type="button" title="Đổi avatar" aria-label="Đổi avatar"></button>
                 <button id="themeBtn" class="icon-btn" title="Đổi giao diện sáng / tối" aria-label="Đổi giao diện"><i class="fas fa-sun"></i></button>
             </div>
         </header>

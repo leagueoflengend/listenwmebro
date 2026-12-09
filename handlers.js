@@ -5,6 +5,8 @@ const { parseGifUrl } = require('./gifs');
 const { createCache } = require('./cache');
 
 const REACTIONS = ['❤️', '🔥', '😂', '👏', '😮', '😢'];
+const AVATARS = ['🐰', '🐴'];     // '' = avatar chữ cái mặc định
+const cleanAvatar = value => (AVATARS.includes(value) ? value : '');
 const HISTORY_SIZE = 100;
 
 const clean = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
@@ -46,7 +48,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
 
     const joined = () => io.to('room');
     const notice = text => joined().emit('notice', text);
-    const sendUsers = () => joined().emit('users', [...users.values()].map(u => u.name));
+    const sendUsers = () => joined().emit('users', [...users.values()].map(({ name, avatar }) => ({ name, avatar })));
     const persist = () => saveRoom(room.snapshot());
     const sendQueue = () => { joined().emit('queue', room.queueState()); persist(); };
     const sendPlayback = () => { joined().emit('playback', room.playback()); persist(); };
@@ -113,7 +115,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
             }
             const name = clean(raw?.name, 24) || 'Khách';
             const clientId = clean(raw?.clientId, 64) || socket.id;
-            users.set(socket.id, { name, clientId });
+            users.set(socket.id, { name, clientId, avatar: cleanAvatar(raw?.avatar) });
             socket.join('room');
             socket.emit('joined');
             sendUsers();
@@ -218,13 +220,21 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
             sendQueue();
         });
 
-        on('chat', (raw, name, { clientId }) => {
+        on('avatar', (raw, _, user) => {
+            const avatar = cleanAvatar(raw);
+            if (avatar === user.avatar) return;
+            user.avatar = avatar;
+            sendUsers();
+        });
+
+        on('chat', (raw, name, { clientId, avatar }) => {
             const text = clean(raw, 500);
             if (!text) return;
             if (chatLimit.full()) return socket.emit('problem', 'Bạn gửi nhanh quá, chờ chút nhé');
             chatLimit.hit();
             const gif = parseGifUrl(text);
-            const entry = { name, owner: clientId, time: Date.now(), ...(gif ? { gif } : { message: text }) };
+            const entry = { name, owner: clientId, time: Date.now(), ...(avatar ? { avatar } : {}),
+                ...(gif ? { gif } : { message: text }) };
             history.push(entry);
             if (history.length > HISTORY_SIZE) history.shift();
             saveMessage(entry);     // không chờ, để chat không bị chậm
@@ -247,4 +257,4 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
     });
 }
 
-module.exports = { attachHandlers, decodeEntities, searchErrorCode, REACTIONS, HISTORY_SIZE };
+module.exports = { attachHandlers, decodeEntities, searchErrorCode, REACTIONS, AVATARS, HISTORY_SIZE };
