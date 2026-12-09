@@ -28,6 +28,25 @@ class Room {
         return { queue: this.queue, loop: this.loop };
     }
 
+    // Những gì cần lưu để khôi phục sau khi server khởi động lại
+    snapshot() {
+        const { queue, current, loop, turn, nextUid } = this;
+        return { queue, current, loop, turn, nextUid, time: this.position() };
+    }
+
+    // Khôi phục ở trạng thái tạm dừng, để nhạc không tự chạy khi chưa ai nghe
+    restore(saved) {
+        if (!Array.isArray(saved?.queue)) return;
+        this.queue = saved.queue.slice(0, MAX_QUEUE);
+        this.current = saved.current || null;
+        this.loop = Boolean(saved.loop);
+        this.playing = false;
+        this.time = saved.time || 0;
+        this.updatedAt = this.now();
+        this.turn = (saved.turn || 0) + 1;     // lệnh còn sót từ lượt cũ bị bỏ qua
+        this.nextUid = saved.nextUid || 1;
+    }
+
     // Trả về { item, started } hoặc null nếu hàng đợi đã đầy.
     add({ id, title }, addedBy) {
         if (this.queue.length >= MAX_QUEUE) return null;

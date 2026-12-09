@@ -4,7 +4,7 @@ const { Room } = require('../room');
 const { attachHandlers, decodeEntities } = require('../handlers');
 const { parseVideoId } = require('../public/youtube-id');
 const { parseGifUrl, createGiphySearch } = require('../gifs');
-const { createChatStore } = require('../store');
+const { createStore } = require('../store');
 
 const song = n => ({ id: `video00000${n}`, title: `Bài ${n}` });
 const ids = room => [room.current, ...room.queue].map(v => v.title);
@@ -214,7 +214,10 @@ test('người vào sau thấy lịch sử, không lộ clientId của người 
 // Redis giả: chỉ hiểu các lệnh store.js dùng
 function fakeRedis() {
     const list = [];
-    const run = ([command, , a]) => {
+    const values = {};
+    const run = ([command, key, a]) => {
+        if (command === 'SET') values[key] = a;
+        if (command === 'GET') return { result: values[key] ?? null };
         if (command === 'RPUSH') list.push(a);
         if (command === 'LTRIM') list.splice(0, Math.max(0, list.length + a));
         return { result: command === 'LRANGE' ? list.slice(a) : 'OK' };
@@ -228,7 +231,7 @@ function fakeRedis() {
 test('khởi động lại server vẫn còn lịch sử chat, chỉ giữ số tin giới hạn', async () => {
     const fetchImpl = fakeRedis();
     const options = { url: 'https://redis.example/', token: 't', size: 2, fetchImpl };
-    const store = createChatStore(options);
+    const store = createStore(options);
     let saving;
     const first = fakeServer();
     attachHandlers({ io: first.io, room: new Room(), youtube: {}, hasKey: false,
@@ -240,15 +243,58 @@ test('khởi động lại server vẫn còn lịch sử chat, chỉ giữ số 
 
     const second = fakeServer();
     attachHandlers({ io: second.io, room: new Room(), youtube: {}, hasKey: false,
-        savedMessages: await createChatStore(options).load() });
+        savedMessages: await createStore(options).load() });
     second.connect('b')('join', { name: 'An', clientId: 'id-an' });
     assert.deepStrictEqual(last(second.log, 'history').map(m => [m.message, m.mine]),
         [['hai', true], ['ba', true]]);
 });
 
+test('khởi động lại server vẫn còn hàng đợi, bài đang phát tạm dừng đúng chỗ', async () => {
+    const options = { url: 'https://redis.example', token: 't', size: 2, fetchImpl: fakeRedis() };
+    const store = createStore(options);
+    let saving;
+    let now = 0;
+    const before = new Room(() => now);
+    const { io, connect } = fakeServer();
+    attachHandlers({ io, room: before, youtube: {}, hasKey: false,
+        saveRoom: snapshot => { saving = store.saveRoom(snapshot); } });
+    const an = connect('a');
+    an('join', { name: 'An' });
+    await an('add', 'dQw4w9WgXcQ');
+    await an('add', 'aaaaaaaaaaa');
+    await an('loop', false);
+    now = 9000;
+    await an('pause', { turn: before.turn, time: 42 });
+    await saving;
+
+    const after = new Room();
+    after.restore(await createStore(options).loadRoom());
+    assert.deepStrictEqual(ids(after), ids(before));
+    assert.deepStrictEqual([after.loop, after.playing, after.position()], [false, false, 42]);
+    assert.strictEqual(after.next(before.turn), false);
+    const added = after.add(song(3), 'An');
+    assert.strictEqual(new Set([after.current, ...after.queue].map(v => v.uid)).size, 3, String(added.item.uid));
+});
+
+test('chưa có gì được lưu thì phòng bắt đầu trống', () => {
+    const room = new Room();
+    room.restore(null);
+    assert.deepStrictEqual([room.current, room.queue, room.loop], [null, [], true]);
+});
+
+test('không đọc được hàng đợi thì không ghi đè lên bản đã lưu', async t => {
+    t.mock.method(console, 'error', () => {});
+    let calls = 0;
+    const store = createStore({ url: 'https://redis.example', token: 't', size: 2,
+        fetchImpl: async () => { calls++; throw new Error('mất mạng'); } });
+    assert.strictEqual(await store.loadRoom(), null);
+    await store.saveRoom(new Room().snapshot());
+    assert.strictEqual(calls, 1);
+});
+
 test('Upstash lỗi thì server vẫn chạy', async t => {
     t.mock.method(console, 'error', () => {});
-    const store = createChatStore({ url: 'https://redis.example', token: 't', size: 2,
+    const store = createStore({ url: 'https://redis.example', token: 't', size: 2,
         fetchImpl: async () => { throw new Error('mất mạng'); } });
     assert.deepStrictEqual(await store.load(), []);
     await store.save({ message: 'a' });

@@ -1,11 +1,14 @@
-// Lưu lịch sử chat vào Upstash Redis (REST API) để server khởi động lại không mất.
-// Lỗi mạng chỉ ghi log, chat vẫn chạy bằng bộ nhớ.
+// Lưu lịch sử chat và hàng đợi vào Upstash Redis (REST API) để server khởi động lại không mất.
+// Lỗi mạng chỉ ghi log, phòng vẫn chạy bằng bộ nhớ.
 
 const KEY = 'listenwmebro:chat';
+const ROOM_KEY = 'listenwmebro:room';
 
-function createChatStore({ url, token, size, fetchImpl = fetch }) {
+function createStore({ url, token, size, fetchImpl = fetch }) {
     const base = url.replace(/\/+$/, '');
-    let queue = Promise.resolve();      // ghi lần lượt để giữ đúng thứ tự tin
+    let queue = Promise.resolve();      // ghi lần lượt để giữ đúng thứ tự
+    let pendingRoom = null;             // chỉ cần ghi trạng thái phòng mới nhất
+    let roomLoaded = true;
 
     async function call(path, body) {
         const res = await fetchImpl(base + path, {
@@ -22,6 +25,30 @@ function createChatStore({ url, token, size, fetchImpl = fetch }) {
     }
 
     return {
+        async loadRoom() {
+            try {
+                const { result } = await call('', ['GET', ROOM_KEY]);
+                return result ? JSON.parse(result) : null;
+            } catch (e) {
+                roomLoaded = false;     // không đọc được thì không ghi đè danh sách đã lưu
+                console.error('Không tải được hàng đợi, lần chạy này sẽ không lưu hàng đợi:', e.message);
+                return null;
+            }
+        },
+        saveRoom(snapshot) {
+            if (!roomLoaded) return queue;
+            const waiting = pendingRoom !== null;
+            pendingRoom = JSON.stringify(snapshot);
+            if (waiting) return queue;
+            queue = queue
+                .then(() => {
+                    const body = ['SET', ROOM_KEY, pendingRoom];
+                    pendingRoom = null;
+                    return call('', body);
+                })
+                .catch(e => console.error('Không lưu được hàng đợi:', e.message));
+            return queue;
+        },
         async load() {
             try {
                 const { result } = await call('', ['LRANGE', KEY, -size, -1]);
@@ -47,4 +74,4 @@ function createChatStore({ url, token, size, fetchImpl = fetch }) {
     };
 }
 
-module.exports = { createChatStore };
+module.exports = { createStore };

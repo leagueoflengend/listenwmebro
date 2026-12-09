@@ -36,7 +36,7 @@ function limiter(limit, windowMs) {
 }
 
 function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = null,
-    savedMessages = [], saveMessage = () => {} }) {
+    savedMessages = [], saveMessage = () => {}, saveRoom = () => {} }) {
     const users = new Map();        // socket.id -> { name, clientId }
     const titles = new Map();       // videoId -> tiêu đề, đỡ gọi API lại
     const history = savedMessages.slice(-HISTORY_SIZE);     // tin nhắn gần đây cho người vào sau
@@ -47,8 +47,9 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
     const joined = () => io.to('room');
     const notice = text => joined().emit('notice', text);
     const sendUsers = () => joined().emit('users', [...users.values()].map(u => u.name));
-    const sendQueue = () => joined().emit('queue', room.queueState());
-    const sendPlayback = () => joined().emit('playback', room.playback());
+    const persist = () => saveRoom(room.snapshot());
+    const sendQueue = () => { joined().emit('queue', room.queueState()); persist(); };
+    const sendPlayback = () => { joined().emit('playback', room.playback()); persist(); };
     const sendAll = () => { sendPlayback(); sendQueue(); };
 
     // Không gửi clientId của người khác ra ngoài, chỉ báo tin nào là của mình
@@ -187,7 +188,9 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
 
         for (const [event, playing] of [['play', true], ['pause', false]]) {
             on(event, ({ turn, time }) => {
-                if (room.setPlayback(turn, playing, time)) socket.to('room').emit('playback', room.playback());
+                if (!room.setPlayback(turn, playing, time)) return;
+                socket.to('room').emit('playback', room.playback());
+                persist();
             });
         }
 
