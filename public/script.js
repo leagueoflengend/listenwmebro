@@ -140,6 +140,7 @@ function onPlayerState(e) {
     const send = playing => {
         remote = { ...remote, playing, time };
         receivedAt = Date.now();
+        renderPlaying();
         socket.emit(playing ? "play" : "pause", { turn: loadedTurn, time });
     };
     if (e.data === YT.PlayerState.PLAYING && (!remote.playing || Math.abs(time - expectedTime()) > 2)) send(true);
@@ -151,8 +152,13 @@ socket.on("playback", state => {
     remote = state;
     receivedAt = Date.now();
     if (changedSong) renderNow();
+    renderPlaying();
     syncPlayer();
 });
+
+function renderPlaying() {
+    document.querySelector(".now").classList.toggle("playing", Boolean(remote.current && remote.playing));
+}
 
 function renderNow() {
     const current = remote.current;
@@ -176,8 +182,12 @@ socket.on("queue", state => {
     if (!dragging) renderQueue();
 });
 
+let shownUids = new Set();  // để chỉ bài mới thêm mới có hiệu ứng trượt vào
+
 function renderQueue() {
     const { queue, loop } = queueState;
+    const previous = shownUids;
+    shownUids = new Set(queue.map(v => v.uid));
     $("queueCount").textContent = queue.length;
     $("loopBtn").setAttribute("aria-pressed", loop);
     $("loopHint").textContent = loop ? "Đang lặp: phát xong sẽ xuống cuối" : "Phát xong sẽ rời danh sách";
@@ -189,7 +199,7 @@ function renderQueue() {
     }
     $("queue").replaceChildren(...queue.map((v, i) => {
         const handle = el("span", { className: "handle", title: "Kéo để đổi thứ tự" }, icon("grip-vertical"));
-        const row = el("li", { className: "track" },
+        const row = el("li", { className: previous.has(v.uid) ? "track" : "track new" },
             handle,
             el("img", { src: thumb(v.id), alt: "" }),
             el("div", { className: "track-info" },
@@ -327,10 +337,11 @@ function gifImage(url) {
 }
 
 function renderMessage({ name, message, gif, time, mine }) {
-    addToChat(el("div", { className: `msg ${mine ? "me" : ""}` },
+    const bubble = el("div", { className: `msg ${mine ? "me" : ""}` },
         el("b", {}, name),
         gif ? gifImage(gif) : message,
-        el("time", {}, new Date(time).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }))));
+        el("time", {}, new Date(time).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })));
+    addToChat(mine ? bubble : el("div", { className: "msg-row" }, avatar(name || "?"), bubble));
 }
 
 socket.on("history", list => {
