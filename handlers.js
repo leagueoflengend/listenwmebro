@@ -35,10 +35,11 @@ function limiter(limit, windowMs) {
     };
 }
 
-function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = null }) {
+function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = null,
+    savedMessages = [], saveMessage = () => {} }) {
     const users = new Map();        // socket.id -> { name, clientId }
     const titles = new Map();       // videoId -> tiêu đề, đỡ gọi API lại
-    const history = [];             // tin nhắn gần đây cho người vào sau
+    const history = savedMessages.slice(-HISTORY_SIZE);     // tin nhắn gần đây cho người vào sau
     const searchCache = createCache();
     const gifCache = createCache({ ttl: 30 * 60 * 1000 });
     const wrongPasswords = limiter(30, 60 * 1000);      // chặn dò mật khẩu
@@ -223,6 +224,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
             const entry = { name, owner: clientId, time: Date.now(), ...(gif ? { gif } : { message: text }) };
             history.push(entry);
             if (history.length > HISTORY_SIZE) history.shift();
+            saveMessage(entry);     // không chờ, để chat không bị chậm
             for (const [id, user] of users) io.to(id).emit('chat', forViewer(entry, user.clientId));
         });
 
@@ -242,4 +244,4 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
     });
 }
 
-module.exports = { attachHandlers, decodeEntities, searchErrorCode, REACTIONS };
+module.exports = { attachHandlers, decodeEntities, searchErrorCode, REACTIONS, HISTORY_SIZE };

@@ -5,7 +5,8 @@ const http = require('http');
 const { Server } = require('socket.io');
 const { google } = require('googleapis');
 const { Room } = require('./room');
-const { attachHandlers } = require('./handlers');
+const { attachHandlers, HISTORY_SIZE } = require('./handlers');
+const { createChatStore } = require('./store');
 const { createGiphySearch } = require('./gifs');
 
 const app = express();
@@ -21,11 +22,26 @@ const password = process.env.ROOM_PASSWORD || '';
 const giphyKey = process.env.GIPHY_API_KEY;
 const gifSearch = giphyKey ? createGiphySearch(giphyKey) : null;
 
-attachHandlers({ io, room: new Room(), youtube, hasKey: Boolean(key), password, gifSearch });
+const { UPSTASH_REDIS_REST_URL: redisUrl, UPSTASH_REDIS_REST_TOKEN: redisToken } = process.env;
+const store = redisUrl && redisToken
+    ? createChatStore({ url: redisUrl, token: redisToken, size: HISTORY_SIZE })
+    : null;
 
-const port = process.env.PORT || 10000;
-server.listen(port, () => {
-    console.log(`Listen With Me đang chạy: http://localhost:${port}`);
-    if (!password) console.warn('Chưa đặt ROOM_PASSWORD: ai có link cũng vào được.');
-    if (!key) console.warn('Chưa có YOUTUBE_API_KEY: không tìm kiếm được, chỉ thêm bài bằng link.');
-});
+async function start() {
+    // Tải tin cũ xong mới nhận kết nối, để người vào sớm không thấy chat trống
+    attachHandlers({
+        io, room: new Room(), youtube, hasKey: Boolean(key), password, gifSearch,
+        savedMessages: store ? await store.load() : [],
+        saveMessage: store?.save
+    });
+
+    const port = process.env.PORT || 10000;
+    server.listen(port, () => {
+        console.log(`Listen With Me đang chạy: http://localhost:${port}`);
+        if (!password) console.warn('Chưa đặt ROOM_PASSWORD: ai có link cũng vào được.');
+        if (!key) console.warn('Chưa có YOUTUBE_API_KEY: không tìm kiếm được, chỉ thêm bài bằng link.');
+        if (!store) console.warn('Chưa cấu hình Upstash: khởi động lại sẽ mất lịch sử chat.');
+    });
+}
+
+start();

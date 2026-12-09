@@ -4,6 +4,7 @@ const { Room } = require('../room');
 const { attachHandlers, decodeEntities } = require('../handlers');
 const { parseVideoId } = require('../public/youtube-id');
 const { parseGifUrl, createGiphySearch } = require('../gifs');
+const { createChatStore } = require('../store');
 
 const song = n => ({ id: `video00000${n}`, title: `Bài ${n}` });
 const ids = room => [room.current, ...room.queue].map(v => v.title);
@@ -208,6 +209,49 @@ test('người vào sau thấy lịch sử, không lộ clientId của người 
 
     an('join', { name: 'An', clientId: 'id-an' });
     assert.strictEqual(last(log, 'history', 'a')[0].mine, true);
+});
+
+// Redis giả: chỉ hiểu các lệnh store.js dùng
+function fakeRedis() {
+    const list = [];
+    const run = ([command, , a]) => {
+        if (command === 'RPUSH') list.push(a);
+        if (command === 'LTRIM') list.splice(0, Math.max(0, list.length + a));
+        return { result: command === 'LRANGE' ? list.slice(a) : 'OK' };
+    };
+    return async (url, { body }) => {
+        const commands = JSON.parse(body);
+        return { ok: true, json: async () => url.endsWith('/pipeline') ? commands.map(run) : run(commands) };
+    };
+}
+
+test('khởi động lại server vẫn còn lịch sử chat, chỉ giữ số tin giới hạn', async () => {
+    const fetchImpl = fakeRedis();
+    const options = { url: 'https://redis.example/', token: 't', size: 2, fetchImpl };
+    const store = createChatStore(options);
+    let saving;
+    const first = fakeServer();
+    attachHandlers({ io: first.io, room: new Room(), youtube: {}, hasKey: false,
+        saveMessage: entry => { saving = store.save(entry); } });
+    const an = first.connect('a');
+    an('join', { name: 'An', clientId: 'id-an' });
+    for (const text of ['một', 'hai', 'ba']) await an('chat', text);
+    await saving;
+
+    const second = fakeServer();
+    attachHandlers({ io: second.io, room: new Room(), youtube: {}, hasKey: false,
+        savedMessages: await createChatStore(options).load() });
+    second.connect('b')('join', { name: 'An', clientId: 'id-an' });
+    assert.deepStrictEqual(last(second.log, 'history').map(m => [m.message, m.mine]),
+        [['hai', true], ['ba', true]]);
+});
+
+test('Upstash lỗi thì server vẫn chạy', async t => {
+    t.mock.method(console, 'error', () => {});
+    const store = createChatStore({ url: 'https://redis.example', token: 't', size: 2,
+        fetchImpl: async () => { throw new Error('mất mạng'); } });
+    assert.deepStrictEqual(await store.load(), []);
+    await store.save({ message: 'a' });
 });
 
 test('chỉ nhận cảm xúc trong danh sách và có giới hạn', async () => {

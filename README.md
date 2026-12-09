@@ -34,4 +34,6 @@ npm test
 - `room.js`: logic hàng đợi và phát nhạc
 - `public/`: giao diện
 
-Hàng đợi, lịch sử chat và kết quả lưu tạm nằm trong bộ nhớ, khởi động lại server sẽ mất.
+Hàng đợi và kết quả lưu tạm nằm trong bộ nhớ, khởi động lại server sẽ mất.
+
+Lịch sử chat được giữ lại nếu đặt `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` (lấy tại console.upstash.com). Không đặt thì chat cũng chỉ nằm trong bộ nhớ.
