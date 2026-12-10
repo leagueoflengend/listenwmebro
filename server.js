@@ -15,6 +15,17 @@ const io = new Server(server);
 const key = process.env.YOUTUBE_API_KEY;
 const youtube = google.youtube({ version: 'v3', auth: key });
 
+// Bảo trì: đặt MAINTENANCE=1 thì mọi người chỉ thấy trang thông báo
+if (process.env.MAINTENANCE === '1') {
+    const fs = require('fs');
+    const escape = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    const message = process.env.MAINTENANCE_MESSAGE || 'Phòng nghe nhạc đang được nâng cấp, quay lại sau ít phút nhé!';
+    const page = fs.readFileSync(path.join(__dirname, 'maintenance.html'), 'utf8')
+        .replace('{{MESSAGE}}', escape(message));
+    app.use((req, res) => res.status(503).set('Retry-After', '600').type('html').send(page));
+    // Chặn cả tab đang mở sẵn, không cho kết nối lại vào phòng
+    io.use((socket, next) => next(new Error('Đang bảo trì')));
+}
 // Chỉ công khai thư mục public, mã server không bị tải về
 app.use(express.static(path.join(__dirname, 'public')));
 
