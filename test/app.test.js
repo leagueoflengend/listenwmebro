@@ -506,3 +506,32 @@ test('chỉ admin mới có quyền xoá tin nhắn', () => {
     assert.strictEqual(last(log, 'messageDeleted'), msg.id);
     assert.strictEqual(replaced.length, 0);
 });
+
+test('admin ghim tin nhắn, dọn chat và config có loveSince', () => {
+    const { io, log, connect } = fakeServer();
+    let replaced = null;
+    attachHandlers({
+        io, room: new Room(), hasKey: false,
+        adminPassword: 'adm', loveSince: '2024-02-14',
+        replaceMessages: list => { replaced = [...list]; }
+    });
+    const user = connect('u');
+    const admin = connect('a');
+    assert.strictEqual(last(log, 'config').loveSince, '2024-02-14');
+
+    user('join', { name: 'Em' });
+    admin('join', { name: 'Anh', adminPassword: 'adm' });
+
+    user('chat', 'Tối nay 9h nghe tiếp nhé');
+    const msg = log.filter(e => e.event === 'chat').pop().data;
+
+    user('pinMessage', msg.id);
+    assert.strictEqual(last(log, 'problem'), 'Chỉ Admin mới có quyền ghim tin nhắn');
+
+    admin('pinMessage', msg.id);
+    assert.strictEqual(last(log, 'pinnedMessage').text, 'Tối nay 9h nghe tiếp nhé');
+
+    admin('clearChat');
+    assert.deepStrictEqual(replaced, []);
+    assert.strictEqual(last(log, 'pinnedMessage'), null);
+});

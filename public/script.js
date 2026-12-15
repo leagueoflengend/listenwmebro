@@ -160,15 +160,25 @@ $("joinForm").onsubmit = e => {
     join();
 };
 
-socket.on("config", ({ needPassword, hasAdmin, gifSearch }) => {
+socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch }) => {
     $("passInput").hidden = !needPassword;
     $("passInput").required = needPassword;
     $("adminToggle").hidden = !hasAdmin;
     $("adminInput").hidden = !(hasAdmin && adminPassword);
+    if (loveSince) {
+        const start = Date.parse(loveSince);
+        if (Number.isFinite(start)) {
+            const days = Math.max(1, Math.floor((Date.now() - start) / 86400000) + 1);
+            $("loveBadge").textContent = `💕 ${days} ngày`;
+            $("loveBadge").hidden = false;
+        }
+    }
     setupGifPanel(gifSearch);
 });
 socket.on("joined", data => {
     isAdmin = Boolean(data?.isAdmin);
+    $("clearChatBtn").hidden = !isAdmin;
+    $("unpinBtn").hidden = !isAdmin;
     sessionStorage.setItem("roomPassword", password);
     if (isAdmin) sessionStorage.setItem("adminPassword", adminPassword);
     else sessionStorage.removeItem("adminPassword");
@@ -178,6 +188,8 @@ socket.on("joined", data => {
 socket.on("joinError", text => {
     myName = "";
     isAdmin = false;
+    $("clearChatBtn").hidden = true;
+    $("unpinBtn").hidden = true;
     sessionStorage.removeItem("roomPassword");
     sessionStorage.removeItem("adminPassword");
     $("join").hidden = false;
@@ -264,7 +276,9 @@ socket.on("playback", state => {
 });
 
 function renderPlaying() {
-    document.querySelector(".now").classList.toggle("playing", Boolean(remote.current && remote.playing));
+    const active = Boolean(remote.current && remote.playing);
+    document.querySelector(".now").classList.toggle("playing", active);
+    $("playPauseBtn").replaceChildren(icon(active ? "pause" : "play"));
 }
 
 function updateFavButton() {
@@ -310,7 +324,7 @@ function renderNow() {
     $("nowNote").hidden = !current?.note;
     $("nowNote").textContent = current?.note ? `💌 ${current.note}` : "";
     $("vinylCover").src = current ? thumb(current.id) : "";
-    $("skipBtn").disabled = $("dropBtn").disabled = !current;
+    $("skipBtn").disabled = $("dropBtn").disabled = $("playPauseBtn").disabled = $("rewindBtn").disabled = $("forwardBtn").disabled = !current;
     updateFavButton();
     updateProgress();
     $("backdrop").style.backgroundImage = current ? `url("${thumb(current.id)}")` : "";
@@ -329,6 +343,41 @@ $("dropBtn").onclick = () => remote && socket.emit("dropCurrent", { turn: remote
 $("loopBtn").onclick = () => socket.emit("loop", !queueState.loop);
 $("shuffleBtn").onclick = () => socket.emit("shuffle");
 $("favBtn").onclick = () => remote?.current && socket.emit("toggleFavorite", { id: remote.current.id, title: remote.current.title });
+
+$("playPauseBtn").onclick = () => {
+    if (!remote?.current || !playerReady) return;
+    const nextPlaying = !remote.playing;
+    const time = player.getCurrentTime?.() ?? expectedTime();
+    ignoreUntil = Date.now() + 1500;
+    if (nextPlaying) player.playVideo();
+    else player.pauseVideo();
+    remote = { ...remote, playing: nextPlaying, time };
+    receivedAt = Date.now();
+    renderPlaying();
+    socket.emit(nextPlaying ? "play" : "pause", { turn: remote.turn, time });
+};
+
+$("rewindBtn").onclick = () => {
+    if (!remote?.current || !playerReady) return;
+    const cur = player.getCurrentTime?.() ?? expectedTime();
+    seekToTimestamp(Math.max(0, cur - 10));
+};
+
+$("forwardBtn").onclick = () => {
+    if (!remote?.current || !playerReady) return;
+    const cur = player.getCurrentTime?.() ?? expectedTime();
+    const dur = player.getDuration?.() || Infinity;
+    seekToTimestamp(Math.min(dur, cur + 10));
+};
+
+$("progressTrack").onclick = e => {
+    if (!remote?.current || !playerReady) return;
+    const dur = player.getDuration?.() || 0;
+    if (!dur) return;
+    const rect = $("progressTrack").getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    seekToTimestamp(ratio * dur);
+};
 
 // ---------- Hàng đợi ----------
 socket.on("queue", state => {
@@ -596,6 +645,13 @@ function renderMessage(data) {
         onclick: () => setReply(data)
     }, "↩️");
 
+    const pinBtn = isAdmin && id ? el("button", {
+        type: "button",
+        className: "msg-act",
+        title: "Ghim tin nhắn (Admin)",
+        onclick: () => socket.emit("pinMessage", id)
+    }, "📌") : null;
+
     const deleteBtn = isAdmin && id ? el("button", {
         type: "button",
         className: "msg-act danger",
@@ -605,11 +661,32 @@ function renderMessage(data) {
 
     if (id) bubble.ondblclick = () => socket.emit("likeMessage", id);
 
-    const actions = el("div", { className: `msg-actions ${likeCount ? "has-likes" : ""}` }, likeBtn, replyBtn, deleteBtn);
+    const actions = el("div", { className: `msg-actions ${likeCount ? "has-likes" : ""}` }, likeBtn, replyBtn, pinBtn, deleteBtn);
     const wrap = el("div", { className: `msg-wrap ${mine ? "me" : ""}` }, bubble, actions);
     if (id) wrap.dataset.msgId = id;
     addToChat(mine ? wrap : el("div", { className: "msg-row" }, avatar(name || "?", emoji), wrap));
 }
+
+socket.on("pinnedMessage", pin => {
+    $("pinnedBar").hidden = !pin;
+    $("pinnedText").textContent = pin ? `📌 ${pin.name}: ${pin.text}` : "";
+});
+
+$("unpinBtn").onclick = () => socket.emit("pinMessage", null);
+$("clearChatBtn").onclick = () => {
+    if (confirm("Xoá toàn bộ lịch sử chat của phòng?")) socket.emit("clearChat");
+};
+
+$("inviteBtn").onclick = async () => {
+    const link = location.href;
+    const text = password ? `${link}\nMật khẩu phòng: ${password}` : link;
+    try {
+        await navigator.clipboard.writeText(text);
+        toast("Đã copy link mời vào phòng 🔗");
+    } catch {
+        toast("Không copy được tự động, hãy copy trên thanh địa chỉ", "error");
+    }
+};
 
 socket.on("messageDeleted", id => {
     const wrap = document.querySelector(`[data-msg-id="${CSS.escape(id)}"]`);

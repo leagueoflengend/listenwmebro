@@ -31,7 +31,10 @@
 
     <div class="app">
         <header>
-            <div class="brand"><i class="fas fa-headphones"></i> Listen With Me</div>
+            <div class="brand-wrap">
+                <div class="brand"><i class="fas fa-headphones"></i> Listen With Me</div>
+                <span id="loveBadge" class="love-badge" hidden></span>
+            </div>
             <div class="header-right">
                 <div id="offline" class="offline" hidden>Đang kết nối lại…</div>
                 <div class="online" id="online">
@@ -44,6 +47,7 @@
                     <button id="statusBtn" class="icon-btn" type="button" title="Trạng thái tâm trạng" aria-label="Trạng thái tâm trạng" aria-expanded="false"><i class="fas fa-face-smile"></i></button>
                     <div id="statusMenu" class="card popover" hidden></div>
                 </div>
+                <button id="inviteBtn" class="icon-btn" type="button" title="Copy link mời vào phòng" aria-label="Copy link mời"><i class="fas fa-share-nodes"></i></button>
                 <button id="soundBtn" class="icon-btn" type="button" title="Âm thanh thông báo" aria-label="Âm thanh thông báo" aria-pressed="true"><i class="fas fa-bell"></i></button>
                 <button id="ambienceBtn" class="icon-btn" type="button" title="Hiệu ứng nền (Tuyết / Mưa / Sao)" aria-label="Hiệu ứng nền" aria-pressed="false"><i class="fas fa-wand-magic-sparkles"></i></button>
                 <button id="themeBtn" class="icon-btn" title="Đổi giao diện sáng / tối" aria-label="Đổi giao diện"><i class="fas fa-sun"></i></button>
@@ -55,9 +59,14 @@
                 <div class="card player-wrap">
                     <div id="player"></div>
                     <div id="vinylStage" class="vinyl-stage" aria-hidden="true">
-                        <div class="vinyl-disc">
-                            <img id="vinylCover" src="" alt="">
-                            <span class="vinyl-hole"></span>
+                        <div class="vinyl-glow"></div>
+                        <div class="vinyl-turntable">
+                            <div class="vinyl-disc">
+                                <div class="vinyl-sheen"></div>
+                                <img id="vinylCover" src="" alt="">
+                                <span class="vinyl-hole"></span>
+                            </div>
+                            <div class="vinyl-tonearm"></div>
                         </div>
                     </div>
                     <div id="idle" class="idle">
@@ -72,28 +81,43 @@
                     <button id="nudgeBtn" class="btn ghost small nudge-btn" type="button" title="Gửi một cái ôm & rung nhẹ màn hình">🫂 Gửi ôm</button>
                 </div>
 
-                <div class="card now">
-                    <div class="eq" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-                    <div class="now-info">
-                        <div id="nowTitle" class="now-title">Đang chờ bài hát</div>
-                        <div id="nowBy" class="muted small">—</div>
-                        <div id="nowNote" class="now-note" hidden></div>
-                        <div id="nowProgress" class="now-progress" hidden>
-                            <span id="nowElapsed">0:00</span>
-                            <div class="progress-bar"><div id="nowBar" class="progress-fill"></div></div>
-                            <span id="nowDuration">0:00</span>
+                <div class="card now studio-now">
+                    <div class="now-top">
+                        <div class="eq" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+                        <div class="now-info">
+                            <div id="nowTitle" class="now-title">Đang chờ bài hát</div>
+                            <div id="nowBy" class="muted small">—</div>
+                            <div id="nowNote" class="now-note" hidden></div>
+                        </div>
+                        <div class="now-quick">
+                            <button id="favBtn" class="icon-btn" title="Lưu vào bài yêu thích" aria-label="Lưu vào bài yêu thích" aria-pressed="false" disabled><i class="fas fa-heart"></i></button>
+                            <div class="popover-wrap">
+                                <button id="sleepBtn" class="icon-btn" title="Hẹn giờ tắt nhạc" aria-label="Hẹn giờ tắt nhạc" aria-pressed="false"><i class="fas fa-moon"></i><span id="sleepBadge" class="mini-badge" hidden></span></button>
+                                <div id="sleepMenu" class="card popover" hidden></div>
+                            </div>
+                            <button id="compactBtn" class="icon-btn" title="Chế độ Đĩa than (thu nhỏ video)" aria-label="Chế độ Đĩa than" aria-pressed="false"><i class="fas fa-compact-disc"></i></button>
                         </div>
                     </div>
-                    <div class="controls">
-                        <button id="favBtn" class="icon-btn" title="Lưu vào bài yêu thích" aria-label="Lưu vào bài yêu thích" aria-pressed="false" disabled><i class="fas fa-heart"></i></button>
-                        <div class="popover-wrap">
-                            <button id="sleepBtn" class="icon-btn" title="Hẹn giờ tắt nhạc" aria-label="Hẹn giờ tắt nhạc" aria-pressed="false"><i class="fas fa-moon"></i><span id="sleepBadge" class="mini-badge" hidden></span></button>
-                            <div id="sleepMenu" class="card popover" hidden></div>
+
+                    <div id="nowProgress" class="now-progress" hidden>
+                        <span id="nowElapsed">0:00</span>
+                        <div id="progressTrack" class="progress-bar" role="slider" aria-label="Tua bài hát" tabindex="0">
+                            <div id="nowBar" class="progress-fill"><span class="progress-thumb"></span></div>
                         </div>
-                        <button id="compactBtn" class="icon-btn" title="Chế độ nghe nhạc (thu nhỏ video)" aria-label="Chế độ nghe nhạc" aria-pressed="false"><i class="fas fa-headphones"></i></button>
+                        <span id="nowDuration">0:00</span>
+                    </div>
+
+                    <div class="controls studio-controls">
                         <button id="loopBtn" class="icon-btn" title="Lặp danh sách" aria-label="Lặp danh sách" aria-pressed="true"><i class="fas fa-repeat"></i></button>
-                        <button id="skipBtn" class="icon-btn solid" title="Bài tiếp theo" aria-label="Bài tiếp theo" disabled><i class="fas fa-forward-step"></i></button>
-                        <button id="dropBtn" class="icon-btn danger" title="Xoá bài đang phát" aria-label="Xoá bài đang phát" disabled><i class="fas fa-trash"></i></button>
+                        <div class="transport">
+                            <button id="rewindBtn" class="icon-btn" title="Tua lùi 10 giây" aria-label="Tua lùi 10 giây" disabled><i class="fas fa-rotate-left"></i></button>
+                            <button id="playPauseBtn" class="icon-btn play-hero" title="Phát / Tạm dừng" aria-label="Phát hoặc tạm dừng" disabled><i class="fas fa-play"></i></button>
+                            <button id="forwardBtn" class="icon-btn" title="Tua tới 10 giây" aria-label="Tua tới 10 giây" disabled><i class="fas fa-rotate-right"></i></button>
+                        </div>
+                        <div class="controls-right">
+                            <button id="skipBtn" class="icon-btn solid" title="Bài tiếp theo" aria-label="Bài tiếp theo" disabled><i class="fas fa-forward-step"></i></button>
+                            <button id="dropBtn" class="icon-btn danger" title="Xoá bài đang phát" aria-label="Xoá bài đang phát" disabled><i class="fas fa-trash"></i></button>
+                        </div>
                     </div>
                 </div>
 
@@ -139,6 +163,10 @@
                 </div>
 
                 <div id="tab-chat" class="tab-body" hidden>
+                    <div id="pinnedBar" class="pinned-bar" hidden>
+                        <span id="pinnedText" class="small"></span>
+                        <button id="unpinBtn" type="button" class="icon-btn reply-close" title="Bỏ ghim" aria-label="Bỏ ghim" hidden><i class="fas fa-xmark"></i></button>
+                    </div>
                     <div id="messages" class="messages" aria-live="polite"></div>
                     <div id="typing" class="typing muted small" hidden></div>
                     <div id="replyBar" class="reply-bar" hidden>
@@ -156,6 +184,7 @@
                     <form id="chatForm" class="chat-bar">
                         <button id="gifBtn" type="button" class="icon-btn gif-btn" aria-label="Gửi GIF" aria-pressed="false">GIF</button>
                         <input id="chatInput" maxlength="500" placeholder="Nhắn gì đó…" autocomplete="off">
+                        <button id="clearChatBtn" type="button" class="icon-btn danger" title="Dọn sạch chat (Admin)" aria-label="Dọn sạch chat" hidden><i class="fas fa-broom"></i></button>
                         <button class="icon-btn solid" aria-label="Gửi"><i class="fas fa-paper-plane"></i></button>
                     </form>
                 </div>

@@ -38,12 +38,13 @@ function limiter(limit, windowMs) {
     };
 }
 
-function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', gifSearch = null,
+function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', loveSince = '', gifSearch = null,
     savedMessages = [], savedFavorites = [], saveMessage = () => {}, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {} }) {
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin }
     const titles = new Map();       // videoId -> tiêu đề, đỡ gọi API lại
     const history = savedMessages.slice(-HISTORY_SIZE);     // tin nhắn gần đây cho người vào sau
     let favorites = Array.isArray(savedFavorites) ? savedFavorites.slice(0, MAX_FAVORITES) : [];
+    let pinnedMessage = null;
     const searchCache = createCache();
     const gifCache = createCache({ ttl: 30 * 60 * 1000 });
     const wrongPasswords = limiter(30, 60 * 1000);      // chặn dò mật khẩu
@@ -129,6 +130,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         socket.emit('config', {
             needPassword: Boolean(password),
             hasAdmin: Boolean(adminPassword),
+            loveSince: clean(loveSince, 20),
             gifSearch: Boolean(gifSearch)
         });
 
@@ -171,6 +173,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('recent', room.recent);
             socket.emit('favorites', favorites);
             socket.emit('sleepTimer', sleepTimer);
+            socket.emit('pinnedMessage', pinnedMessage);
             socket.emit('history', history.map(m => forViewer(m, clientId)));
             if (isNew) socket.to('room').emit('notice', `${name} vừa vào phòng`);
         });
@@ -436,6 +439,39 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             history.splice(idx, 1);
             replaceMessages(history);
             joined().emit('messageDeleted', id);
+            if (pinnedMessage?.id === id) {
+                pinnedMessage = null;
+                joined().emit('pinnedMessage', null);
+            }
+        });
+
+        on('pinMessage', (messageId, name, user) => {
+            if (!user.isAdmin) return socket.emit('problem', 'Chỉ Admin mới có quyền ghim tin nhắn');
+            if (!messageId) {
+                pinnedMessage = null;
+                joined().emit('pinnedMessage', null);
+                return;
+            }
+            const id = clean(messageId, 64);
+            const entry = history.find(m => m.id === id);
+            if (!entry) return;
+            pinnedMessage = {
+                id: entry.id,
+                name: entry.name,
+                text: entry.gif ? '[GIF]' : (entry.message || '').slice(0, 120)
+            };
+            joined().emit('pinnedMessage', pinnedMessage);
+            notice(`${name} đã ghim một tin nhắn 📌`);
+        });
+
+        on('clearChat', (_, name, user) => {
+            if (!user.isAdmin) return socket.emit('problem', 'Chỉ Admin mới có quyền dọn chat');
+            history.length = 0;
+            pinnedMessage = null;
+            replaceMessages([]);
+            joined().emit('history', []);
+            joined().emit('pinnedMessage', null);
+            notice(`${name} đã dọn sạch lịch sử chat 🧹`);
         });
 
         on('react', (emoji, name) => {
