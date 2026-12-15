@@ -36,9 +36,22 @@ function iconButton(name, label, onClick, extra = "") {
 const AVATARS = [
     { value: "", label: "Chữ cái" },
     { value: "🐰", label: "Thỏ" },
-    { value: "🐴", label: "Ngựa" }
+    { value: "🐴", label: "Ngựa" },
+    { value: "🐱", label: "Mèo" },
+    { value: "🐶", label: "Cún" },
+    { value: "🐻", label: "Gấu" },
+    { value: "🦊", label: "Cáo" },
+    { value: "🐼", label: "Gấu trúc" }
 ];
-const AVATAR_CLASS = { "🐰": "bunny", "🐴": "pony" };
+const AVATAR_CLASS = {
+    "🐰": "bunny",
+    "🐴": "pony",
+    "🐱": "cat",
+    "🐶": "dog",
+    "🐻": "bear",
+    "🦊": "fox",
+    "🐼": "panda"
+};
 let myAvatar = AVATARS.some(a => a.value === localStorage.getItem("avatar")) ? localStorage.getItem("avatar") : "";
 let myStatus = localStorage.getItem("status") || "";
 let soundOn = localStorage.getItem("sound") !== "0";
@@ -244,6 +257,33 @@ function updateFavButton() {
     $("favBtn").setAttribute("aria-pressed", isFav);
 }
 
+function formatClock(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return "0:00";
+    const s = Math.floor(sec);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
+}
+
+function updateProgress() {
+    if (!playerReady || !remote?.current) {
+        $("nowProgress").hidden = true;
+        return;
+    }
+    const dur = player.getDuration?.() || 0;
+    const cur = player.getCurrentTime?.() ?? expectedTime();
+    if (!dur) {
+        $("nowProgress").hidden = true;
+        return;
+    }
+    $("nowProgress").hidden = false;
+    $("nowElapsed").textContent = formatClock(cur);
+    $("nowDuration").textContent = formatClock(dur);
+    $("nowBar").style.width = `${Math.min(100, Math.max(0, (cur / dur) * 100))}%`;
+}
+setInterval(updateProgress, 500);
+
 function renderNow() {
     const current = remote.current;
     $("idle").hidden = Boolean(current);
@@ -252,8 +292,10 @@ function renderNow() {
     $("nowBy").textContent = current ? `Thêm bởi ${current.addedBy}` : "—";
     $("nowNote").hidden = !current?.note;
     $("nowNote").textContent = current?.note ? `💌 ${current.note}` : "";
+    $("vinylCover").src = current ? thumb(current.id) : "";
     $("skipBtn").disabled = $("dropBtn").disabled = !current;
     updateFavButton();
+    updateProgress();
     $("backdrop").style.backgroundImage = current ? `url("${thumb(current.id)}")` : "";
     baseTitle = current ? `♪ ${current.title}` : "Listen With Me";
     updateTitle();
@@ -366,7 +408,7 @@ $("searchForm").onsubmit = e => {
     const q = $("searchInput").value.trim().slice(0, 100);
     if (!q) return;
     const raw = $("searchInput").value.trim();
-    if (YouTubeId.parseVideoId(raw)) {
+    if (YouTubeId.parseVideoId(raw) || YouTubeId.parsePlaylistId(raw)) {
         emitAdd(raw);
         $("searchInput").value = "";
         closeResults();
@@ -479,12 +521,48 @@ function gifImage(url) {
     return img;
 }
 
+function parseTimestamp(str) {
+    const parts = str.split(":").map(Number);
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return 0;
+}
+
+function seekToTimestamp(seconds) {
+    if (!remote?.current || !playerReady) return;
+    ignoreUntil = Date.now() + 1500;
+    player.seekTo(seconds, true);
+    remote = { ...remote, time: seconds };
+    receivedAt = Date.now();
+    socket.emit(remote.playing ? "play" : "pause", { turn: remote.turn, time: seconds });
+    updateProgress();
+}
+
+function renderMessageText(text) {
+    const nodes = [];
+    const re = /\b(\d{1,2}:[0-5]\d(?::[0-5]\d)?)\b/g;
+    let lastIndex = 0;
+    for (const match of text.matchAll(re)) {
+        if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
+        const sec = parseTimestamp(match[1]);
+        nodes.push(el("button", {
+            type: "button",
+            className: "ts-link",
+            title: "Tua cả phòng tới đoạn này",
+            onclick: () => seekToTimestamp(sec)
+        }, match[1]));
+        lastIndex = match.index + match[0].length;
+    }
+    if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
+    return nodes;
+}
+
 function renderMessage(data) {
     const { id, name, message, gif, time, mine, avatar: emoji, replyTo: rep, likeCount = 0, likedByMe = false, likedBy = [] } = data;
     const bubble = el("div", { className: `msg ${mine ? "me" : ""}` },
         el("b", {}, name),
         rep ? el("div", { className: "reply-quote" }, el("strong", {}, `${rep.name}: `), rep.text) : null,
-        gif ? gifImage(gif) : message,
+        ...(gif ? [gifImage(gif)] : renderMessageText(message || "")),
         el("time", {}, new Date(time).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })));
 
     const likeBtn = el("button", {
@@ -629,6 +707,10 @@ socket.on("users", list => {
     const shown = list.slice(0, 5).map(u => avatar(u.status ? `${u.name} · ${u.status}` : u.name, u.avatar));
     if (list.length > 5) shown.push(el("div", { className: "avatar" }, `+${list.length - 5}`));
     $("avatars").replaceChildren(...shown);
+    $("moodChips").replaceChildren(...list
+        .filter(u => u.status)
+        .slice(0, 3)
+        .map(u => el("span", { className: "mood-chip" }, `${u.avatar || u.name}: ${u.status}`)));
 });
 
 document.querySelectorAll(".tab").forEach(tab => {
@@ -647,6 +729,7 @@ document.querySelectorAll(".tab").forEach(tab => {
 // ---------- Yêu thích & Vừa nghe ----------
 function renderSaved() {
     $("savedCount").textContent = favorites.length;
+    $("gachaBtn").disabled = favorites.length === 0;
     updateFavButton();
     $("favorites").replaceChildren(...(favorites.length
         ? favorites.map(v => el("li", { className: "track" },
@@ -670,6 +753,16 @@ function renderSaved() {
 
 socket.on("favorites", list => { favorites = list || []; renderSaved(); });
 socket.on("recent", list => { recent = list || []; renderSaved(); });
+
+$("gachaBtn").onclick = () => {
+    if (!favorites.length) return toast("Chưa có bài đã thích để bốc ngẫu nhiên", "error");
+    const pool = favorites.length > 1 && remote?.current
+        ? favorites.filter(f => f.id !== remote.current.id)
+        : favorites;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    emitAdd(pick.id);
+    toast(`🎲 Bốc trúng: ${pick.title}`);
+};
 
 // ---------- Hẹn giờ ngủ ----------
 const SLEEP_OPTIONS = [
@@ -818,8 +911,12 @@ function drawAmbience() {
         ambienceRaf = null;
         return;
     }
-    const w = canvas.width = window.innerWidth;
-    const h = canvas.height = window.innerHeight;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+    }
     if (!particles.length) initParticles(ambienceMode, w, h);
 
     ctx.clearRect(0, 0, w, h);

@@ -1,11 +1,11 @@
 // Xử lý sự kiện socket. Nhận io và youtube từ ngoài vào để kiểm thử được.
 const crypto = require('crypto');
-const { parseVideoId, isVideoId } = require('./public/youtube-id');
+const { parseVideoId, parsePlaylistId, isVideoId } = require('./public/youtube-id');
 const { parseGifUrl } = require('./gifs');
 const { createCache } = require('./cache');
 
 const REACTIONS = ['❤️', '🔥', '😂', '👏', '😮', '😢'];
-const AVATARS = ['🐰', '🐴'];     // '' = avatar chữ cái mặc định
+const AVATARS = ['🐰', '🐴', '🐱', '🐶', '🐻', '🦊', '🐼'];     // '' = avatar chữ cái mặc định
 const cleanAvatar = value => (AVATARS.includes(value) ? value : '');
 const HISTORY_SIZE = 100;
 const MAX_FAVORITES = 100;
@@ -38,9 +38,9 @@ function limiter(limit, windowMs) {
     };
 }
 
-function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = null,
-    savedMessages = [], savedFavorites = [], saveMessage = () => {}, saveRoom = () => {}, saveFavorites = () => {} }) {
-    const users = new Map();        // socket.id -> { name, clientId, avatar, status }
+function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', gifSearch = null,
+    savedMessages = [], savedFavorites = [], saveMessage = () => {}, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {} }) {
+    const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin }
     const titles = new Map();       // videoId -> tiêu đề, đỡ gọi API lại
     const history = savedMessages.slice(-HISTORY_SIZE);     // tin nhắn gần đây cho người vào sau
     let favorites = Array.isArray(savedFavorites) ? savedFavorites.slice(0, MAX_FAVORITES) : [];
@@ -53,7 +53,9 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
 
     const joined = () => io.to('room');
     const notice = text => joined().emit('notice', text);
-    const sendUsers = () => joined().emit('users', [...users.values()].map(({ name, avatar, status }) => ({ name, avatar, ...(status ? { status } : {}) })));
+    const sendUsers = () => joined().emit('users', [...users.values()].map(({ name, avatar, status, isAdmin }) => ({
+        name, avatar, ...(status ? { status } : {}), ...(isAdmin ? { isAdmin: true } : {})
+    })));
     const persist = () => saveRoom(room.snapshot());
     const sendQueue = () => { joined().emit('queue', room.queueState()); persist(); };
     const sendPlayback = () => { joined().emit('playback', room.playback()); persist(); };
@@ -124,7 +126,11 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
         const gifLimit = limiter(10, 30000);
         const nudgeLimit = limiter(3, 10000);
 
-        socket.emit('config', { needPassword: Boolean(password), gifSearch: Boolean(gifSearch) });
+        socket.emit('config', {
+            needPassword: Boolean(password),
+            hasAdmin: Boolean(adminPassword),
+            gifSearch: Boolean(gifSearch)
+        });
 
         // Chỉ người đã vào phòng mới được điều khiển
         const on = (event, handler) => socket.on(event, async (payload) => {
@@ -144,11 +150,21 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
                     return socket.emit('joinError', 'Sai mật khẩu phòng');
                 }
             }
+            let isAdmin = false;
+            const givenAdmin = typeof raw?.adminPassword === 'string' ? raw.adminPassword : '';
+            if (adminPassword && givenAdmin) {
+                if (wrongPasswords.full()) return socket.emit('joinError', 'Sai quá nhiều lần, thử lại sau 1 phút');
+                if (!crypto.timingSafeEqual(digest(givenAdmin), digest(adminPassword))) {
+                    wrongPasswords.hit();
+                    return socket.emit('joinError', 'Sai mật khẩu Admin');
+                }
+                isAdmin = true;
+            }
             const name = clean(raw?.name, 24) || 'Khách';
             const clientId = clean(raw?.clientId, 64) || socket.id;
-            users.set(socket.id, { name, clientId, avatar: cleanAvatar(raw?.avatar), status: clean(raw?.status, 24) });
+            users.set(socket.id, { name, clientId, avatar: cleanAvatar(raw?.avatar), status: clean(raw?.status, 24), isAdmin });
             socket.join('room');
-            socket.emit('joined');
+            socket.emit('joined', { isAdmin });
             sendUsers();
             socket.emit('playback', room.playback());
             socket.emit('queue', room.queueState());
@@ -188,6 +204,37 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
         on('add', async (raw, name) => {
             const input = typeof raw === 'object' ? raw?.id : raw;
             const note = typeof raw === 'object' ? clean(raw?.note, 80) : '';
+            const playlistId = parsePlaylistId(input);
+            if (playlistId) {
+                if (!hasKey) return socket.emit('problem', 'Server chưa có khoá YouTube API để đọc playlist');
+                try {
+                    const res = await youtube.playlistItems.list({ part: 'snippet', playlistId, maxResults: 25 });
+                    const items = (res.data.items || [])
+                        .map(v => ({
+                            id: v.snippet?.resourceId?.videoId,
+                            title: v.snippet?.title
+                        }))
+                        .filter(v => isVideoId(v.id) && v.title && v.title !== 'Private video' && v.title !== 'Deleted video');
+                    if (!items.length) return socket.emit('problem', 'Playlist trống hoặc không công khai');
+                    let addedCount = 0;
+                    let anyStarted = false;
+                    for (const v of items) {
+                        remember(v.id, v.title);
+                        const result = room.add({ id: v.id, title: v.title, note }, name);
+                        if (!result) break;
+                        addedCount++;
+                        if (result.started) anyStarted = true;
+                    }
+                    if (!addedCount) return socket.emit('problem', 'Hàng đợi đã đầy');
+                    notice(`${name} đã thêm ${addedCount} bài từ playlist`);
+                    if (anyStarted) sendPlayback();
+                    sendQueue();
+                } catch (e) {
+                    console.error('Lỗi đọc playlist:', e.message);
+                    socket.emit('problem', 'Không đọc được playlist này');
+                }
+                return;
+            }
             const id = isVideoId(input) ? input : parseVideoId(input);
             if (!id) return socket.emit('problem', 'Link YouTube không hợp lệ');
             const title = await lookupTitle(id);
@@ -378,6 +425,17 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
                     likedBy: entry.likes.map(l => l.name)
                 });
             }
+        });
+
+        on('deleteMessage', (messageId, _, user) => {
+            if (!user.isAdmin) return socket.emit('problem', 'Chỉ Admin mới có quyền xoá tin nhắn');
+            const id = clean(messageId, 64);
+            if (!id) return;
+            const idx = history.findIndex(m => m.id === id);
+            if (idx === -1) return;
+            history.splice(idx, 1);
+            replaceMessages(history);
+            joined().emit('messageDeleted', id);
         });
 
         on('react', (emoji, name) => {

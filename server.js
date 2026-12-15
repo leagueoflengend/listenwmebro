@@ -30,6 +30,7 @@ if (process.env.MAINTENANCE === '1') {
 app.use(express.static(path.join(__dirname, 'public')));
 
 const password = process.env.ROOM_PASSWORD || '';
+const adminPassword = process.env.ADMIN_PASSWORD || '';
 const giphyKey = process.env.GIPHY_API_KEY;
 const gifSearch = giphyKey ? createGiphySearch(giphyKey) : null;
 
@@ -43,10 +44,11 @@ async function start() {
     const room = new Room();
     if (store) room.restore(await store.loadRoom());
     attachHandlers({
-        io, room, youtube, hasKey: Boolean(key), password, gifSearch,
+        io, room, youtube, hasKey: Boolean(key), password, adminPassword, gifSearch,
         savedMessages: store ? await store.load() : [],
         savedFavorites: store ? await store.loadFavorites() : [],
         saveMessage: store?.save,
+        replaceMessages: store?.replaceMessages,
         saveRoom: store?.saveRoom,
         saveFavorites: store?.saveFavorites
     });

@@ -24,7 +24,25 @@
         return id && ID.test(id) ? id : null;
     }
 
-    const api = { parseVideoId, isVideoId: v => typeof v === "string" && ID.test(v) };
+    const LIST = /^[A-Za-z0-9_-]{10,}$/;
+    function parsePlaylistId(input) {
+        if (typeof input !== "string") return null;
+        let text = input.trim();
+        if (!/^https?:\/\//i.test(text)) {
+            if (!/^((www|m|music)\.)?(youtube\.com|youtu\.be)\//i.test(text)) return null;
+            text = "https://" + text;
+        }
+        let url;
+        try { url = new URL(text); } catch { return null; }
+        const host = url.hostname.toLowerCase().replace(/^(www|m|music)\./, "");
+        if (host !== "youtube.com" && host !== "youtube-nocookie.com") return null;
+        const parts = url.pathname.split("/").filter(Boolean);
+        if (parts[0] !== "playlist") return null;
+        const list = url.searchParams.get("list");
+        return list && LIST.test(list) ? list : null;
+    }
+
+    const api = { parseVideoId, parsePlaylistId, isVideoId: v => typeof v === "string" && ID.test(v) };
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     else root.YouTubeId = api;
 })(this);

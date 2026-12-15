@@ -35,6 +35,7 @@
                 <div class="online" id="online">
                     <div id="avatars" class="avatars"></div>
                     <span id="userCount" class="muted">0 online</span>
+                    <div id="moodChips" class="mood-chips"></div>
                 </div>
                 <button id="myAvatarBtn" class="my-avatar" type="button" title="Đổi avatar" aria-label="Đổi avatar"></button>
                 <div class="popover-wrap">
@@ -51,6 +52,12 @@
             <section class="stage">
                 <div class="card player-wrap">
                     <div id="player"></div>
+                    <div id="vinylStage" class="vinyl-stage" aria-hidden="true">
+                        <div class="vinyl-disc">
+                            <img id="vinylCover" src="" alt="">
+                            <span class="vinyl-hole"></span>
+                        </div>
+                    </div>
                     <div id="idle" class="idle">
                         <i class="fas fa-music"></i>
                         <p>Chưa có bài nào. Tìm một bài để mở màn nhé!</p>
@@ -69,6 +76,11 @@
                         <div id="nowTitle" class="now-title">Đang chờ bài hát</div>
                         <div id="nowBy" class="muted small">—</div>
                         <div id="nowNote" class="now-note" hidden></div>
+                        <div id="nowProgress" class="now-progress" hidden>
+                            <span id="nowElapsed">0:00</span>
+                            <div class="progress-bar"><div id="nowBar" class="progress-fill"></div></div>
+                            <span id="nowDuration">0:00</span>
+                        </div>
                     </div>
                     <div class="controls">
                         <button id="favBtn" class="icon-btn" title="Lưu vào bài yêu thích" aria-label="Lưu vào bài yêu thích" aria-pressed="false" disabled><i class="fas fa-heart"></i></button>
@@ -86,7 +98,7 @@
                 <div class="search">
                     <form id="searchForm" class="card search-bar">
                         <i class="fas fa-magnifying-glass muted"></i>
-                        <input id="searchInput" placeholder="Tìm tên bài hoặc dán link YouTube" autocomplete="off">
+                        <input id="searchInput" placeholder="Tìm tên bài, dán link hoặc playlist YouTube" autocomplete="off">
                         <button id="noteToggleBtn" class="icon-btn" type="button" title="Thêm lời nhắn kèm bài" aria-label="Thêm lời nhắn kèm bài" aria-pressed="false"><i class="fas fa-envelope-open-text"></i></button>
                         <button class="btn primary" type="submit">Thêm</button>
                     </form>
@@ -112,7 +124,10 @@
 
                 <div id="tab-saved" class="tab-body saved-body" hidden>
                     <div class="saved-section">
-                        <div class="saved-head"><i class="fas fa-heart" style="color:var(--danger)"></i> Bài đã thích</div>
+                        <div class="saved-head saved-head-row">
+                            <span><i class="fas fa-heart" style="color:var(--danger)"></i> Bài đã thích</span>
+                            <button id="gachaBtn" class="btn ghost small" type="button" title="Chọn ngẫu nhiên 1 bài đã thích">🎲 Ngẫu nhiên</button>
+                        </div>
                         <ul id="favorites" class="queue saved-list"></ul>
                     </div>
                     <div class="saved-section">

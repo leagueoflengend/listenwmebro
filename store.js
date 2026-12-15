@@ -72,6 +72,15 @@ function createStore({ url, token, size, fetchImpl = fetch }) {
                 .catch(e => console.error('Không lưu được tin nhắn:', e.message));
             return queue;
         },
+        replaceMessages(list) {
+            const trimmed = list.slice(-size).map(e => JSON.stringify(e));
+            const cmds = [['DEL', KEY]];
+            if (trimmed.length) cmds.push(['RPUSH', KEY, ...trimmed]);
+            queue = queue
+                .then(() => call('/pipeline', cmds))
+                .catch(e => console.error('Không cập nhật được lịch sử chat:', e.message));
+            return queue;
+        },
         async loadFavorites() {
             try {
                 const { result } = await call('', ['GET', FAVORITES_KEY]);

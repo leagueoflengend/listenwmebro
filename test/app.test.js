@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { Room } = require('../room');
 const { attachHandlers, decodeEntities } = require('../handlers');
-const { parseVideoId } = require('../public/youtube-id');
+const { parseVideoId, parsePlaylistId } = require('../public/youtube-id');
 const { parseGifUrl, createGiphySearch } = require('../gifs');
 const { createStore } = require('../store');
 
@@ -448,4 +448,36 @@ test('trạng thái tâm trạng, gửi ôm, đang gõ, trả lời và thả ti
     const unliked = log.filter(e => e.event === 'messageLiked' && e.target === 'b').pop().data;
     assert.strictEqual(unliked.likeCount, 0);
     assert.strictEqual(unliked.likedByMe, false);
+});
+
+test('đọc link playlist YouTube và thêm nhiều bài vào hàng đợi', async () => {
+    assert.strictEqual(parsePlaylistId('https://www.youtube.com/playlist?list=PL1234567890abcdef'), 'PL1234567890abcdef');
+    assert.strictEqual(parsePlaylistId('https://music.youtube.com/playlist?list=OLAK5uy_abc12345'), 'OLAK5uy_abc12345');
+    assert.strictEqual(parsePlaylistId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1234567890abcdef'), null);
+
+    const { io, log, connect } = fakeServer();
+    const room = new Room();
+    const youtube = {
+        playlistItems: {
+            list: async () => ({
+                data: {
+                    items: [
+                        { snippet: { title: 'Bài 1', resourceId: { videoId: 'dQw4w9WgXcQ' } } },
+                        { snippet: { title: 'Private video', resourceId: { videoId: '9bZkp7q19f0' } } },
+                        { snippet: { title: 'Bài 2', resourceId: { videoId: '9bZkp7q19f0' } } }
+                    ]
+                }
+            })
+        }
+    };
+    attachHandlers({ io, room, youtube, hasKey: true });
+    const send = connect('a');
+    send('join', { name: 'An', avatar: '🐱' });
+    assert.strictEqual(last(log, 'users')[0].avatar, '🐱');
+
+    await send('add', { id: 'https://www.youtube.com/playlist?list=PL1234567890abcdef', note: 'List chill' });
+    assert.strictEqual(room.current.id, 'dQw4w9WgXcQ');
+    assert.strictEqual(room.current.note, 'List chill');
+    assert.strictEqual(room.queue.length, 1);
+    assert.strictEqual(room.queue[0].id, '9bZkp7q19f0');
 });
