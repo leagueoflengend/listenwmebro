@@ -738,10 +738,42 @@ function setupGifPanel(searchOn) {
     $("gifCredit").hidden = !searchOn;
 }
 
+function toggleEmojiPanel(open) {
+    $("emojiPanel").hidden = !open;
+    $("emojiBtn").setAttribute("aria-pressed", open);
+    if (open) toggleGifPanel(false);
+}
+
+const CHAT_EMOJIS = [
+    "❤️", "🩷", "🥰", "😘", "😍", "🤗", "🫂", "🥺",
+    "🥹", "😂", "🤣", "😊", "😉", "😋", "😴", "😭",
+    "🔥", "✨", "🎉", "🥳", "👏", "🫶", "🤞", "🙏",
+    "🎧", "🎵", "🎶", "☕", "🌙", "⭐", "🌸", "🍓"
+];
+
+$("emojiPanel").replaceChildren(...CHAT_EMOJIS.map(emoji => el("button", {
+    type: "button",
+    className: "emoji-item",
+    onclick: () => {
+        const input = $("chatInput");
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? input.value.length;
+        input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
+        input.focus();
+        input.setSelectionRange(start + emoji.length, start + emoji.length);
+        input.dispatchEvent(new Event("input"));
+    }
+}, emoji)));
+
+$("emojiBtn").onclick = () => toggleEmojiPanel($("emojiPanel").hidden);
+
 function toggleGifPanel(open) {
     $("gifPanel").hidden = !open;
     $("gifBtn").setAttribute("aria-pressed", open);
-    if (open) $("gifInput").focus();
+    if (open) {
+        toggleEmojiPanel(false);
+        $("gifInput").focus();
+    }
 }
 const gifNote = text => $("gifGrid").replaceChildren(el("p", { className: "muted small" }, text));
 
@@ -781,7 +813,7 @@ function spawnFloater(emoji, label) {
     while ($("floaters").children.length > 40) $("floaters").firstChild.remove();
 }
 
-$("reactions").replaceChildren(...["❤️", "🔥", "😂", "👏", "😮", "😢"].map(emoji =>
+$("reactions").replaceChildren(...["❤️", "🥰", "😘", "🤗", "🔥", "😂", "👏", "🥳", "😮", "🥹", "😢", "😴"].map(emoji =>
     el("button", { type: "button", className: "reaction", onclick: () => socket.emit("react", emoji) }, emoji)));
 
 $("nudgeBtn").onclick = () => socket.emit("nudge");

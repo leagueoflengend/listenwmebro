@@ -4,7 +4,7 @@ const { parseVideoId, parsePlaylistId, isVideoId } = require('./public/youtube-i
 const { parseGifUrl } = require('./gifs');
 const { createCache } = require('./cache');
 
-const REACTIONS = ['❤️', '🔥', '😂', '👏', '😮', '😢'];
+const REACTIONS = ['❤️', '🥰', '😘', '🤗', '🔥', '😂', '👏', '🥳', '😮', '🥹', '😢', '😴'];
 const AVATARS = ['🐰', '🐴', '🐱', '🐶', '🐻', '🦊', '🐼'];     // '' = avatar chữ cái mặc định
 const cleanAvatar = value => (AVATARS.includes(value) ? value : '');
 const HISTORY_SIZE = 100;
