@@ -56,6 +56,7 @@ let myAvatar = AVATARS.some(a => a.value === localStorage.getItem("avatar")) ? l
 let myStatus = localStorage.getItem("status") || "";
 let soundOn = localStorage.getItem("sound") !== "0";
 let ambienceMode = localStorage.getItem("ambience") || "off";
+let isAdmin = false;
 
 let audioCtx = null;
 function playChime() {
@@ -128,8 +129,9 @@ function toast(text, type = "") {
 const clientId = sessionStorage.getItem("clientId") || Math.random().toString(36).slice(2) + Date.now().toString(36);
 sessionStorage.setItem("clientId", clientId);
 let password = sessionStorage.getItem("roomPassword") || "";
+let adminPassword = sessionStorage.getItem("adminPassword") || "";
 
-const join = () => socket.emit("join", { name: myName, password, clientId, avatar: myAvatar, status: myStatus });
+const join = () => socket.emit("join", { name: myName, password, adminPassword, clientId, avatar: myAvatar, status: myStatus });
 
 $("nameInput").value = localStorage.getItem("name") || "";
 $("nameInput").oninput = renderAvatarChoice;
@@ -140,29 +142,44 @@ $("myAvatarBtn").onclick = () => {
     setMyAvatar(AVATARS[(i + 1) % AVATARS.length].value);
 };
 $("passInput").value = password;
+$("adminInput").value = adminPassword;
+$("adminToggle").onclick = () => {
+    const show = $("adminInput").hidden;
+    $("adminInput").hidden = !show;
+    if (show) $("adminInput").focus();
+    else $("adminInput").value = "";
+};
 $("joinForm").onsubmit = e => {
     e.preventDefault();
     myName = $("nameInput").value.trim();
     if (!myName) return;
     password = $("passInput").value;
+    adminPassword = $("adminInput").hidden ? "" : $("adminInput").value;
     localStorage.setItem("name", myName);
     $("joinError").hidden = true;
     join();
 };
 
-socket.on("config", ({ needPassword, gifSearch }) => {
+socket.on("config", ({ needPassword, hasAdmin, gifSearch }) => {
     $("passInput").hidden = !needPassword;
     $("passInput").required = needPassword;
+    $("adminToggle").hidden = !hasAdmin;
+    $("adminInput").hidden = !(hasAdmin && adminPassword);
     setupGifPanel(gifSearch);
 });
-socket.on("joined", () => {
+socket.on("joined", data => {
+    isAdmin = Boolean(data?.isAdmin);
     sessionStorage.setItem("roomPassword", password);
+    if (isAdmin) sessionStorage.setItem("adminPassword", adminPassword);
+    else sessionStorage.removeItem("adminPassword");
     $("join").hidden = true;
     renderAvatarChoice();
 });
 socket.on("joinError", text => {
     myName = "";
+    isAdmin = false;
     sessionStorage.removeItem("roomPassword");
+    sessionStorage.removeItem("adminPassword");
     $("join").hidden = false;
     $("joinError").textContent = text;
     $("joinError").hidden = false;
@@ -579,13 +596,26 @@ function renderMessage(data) {
         onclick: () => setReply(data)
     }, "↩️");
 
+    const deleteBtn = isAdmin && id ? el("button", {
+        type: "button",
+        className: "msg-act danger",
+        title: "Xoá tin nhắn (Admin)",
+        onclick: () => socket.emit("deleteMessage", id)
+    }, "🗑️") : null;
+
     if (id) bubble.ondblclick = () => socket.emit("likeMessage", id);
 
-    const actions = el("div", { className: `msg-actions ${likeCount ? "has-likes" : ""}` }, likeBtn, replyBtn);
+    const actions = el("div", { className: `msg-actions ${likeCount ? "has-likes" : ""}` }, likeBtn, replyBtn, deleteBtn);
     const wrap = el("div", { className: `msg-wrap ${mine ? "me" : ""}` }, bubble, actions);
     if (id) wrap.dataset.msgId = id;
     addToChat(mine ? wrap : el("div", { className: "msg-row" }, avatar(name || "?", emoji), wrap));
 }
+
+socket.on("messageDeleted", id => {
+    const wrap = document.querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
+    if (wrap) (wrap.closest(".msg-row") || wrap).remove();
+    if (replyTo?.id === id) setReply(null);
+});
 
 socket.on("messageLiked", ({ id, likeCount, likedByMe, likedBy }) => {
     const wrap = document.querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
@@ -703,7 +733,7 @@ socket.on("problem", text => toast(text, "error"));
 
 socket.on("users", list => {
     $("userCount").textContent = `${list.length} online`;
-    $("online").title = list.map(u => u.status ? `${u.name} (${u.status})` : u.name).join(", ");
+    $("online").title = list.map(u => `${u.isAdmin ? "👑 " : ""}${u.name}${u.status ? ` (${u.status})` : ""}`).join(", ");
     const shown = list.slice(0, 5).map(u => avatar(u.status ? `${u.name} · ${u.status}` : u.name, u.avatar));
     if (list.length > 5) shown.push(el("div", { className: "avatar" }, `+${list.length - 5}`));
     $("avatars").replaceChildren(...shown);

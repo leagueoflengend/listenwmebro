@@ -481,3 +481,28 @@ test('đọc link playlist YouTube và thêm nhiều bài vào hàng đợi', as
     assert.strictEqual(room.queue.length, 1);
     assert.strictEqual(room.queue[0].id, '9bZkp7q19f0');
 });
+
+test('chỉ admin mới có quyền xoá tin nhắn', () => {
+    const { io, log, connect } = fakeServer();
+    let replaced = null;
+    attachHandlers({ io, room: new Room(), hasKey: false, adminPassword: 'secret-admin', replaceMessages: list => { replaced = [...list]; } });
+    const user = connect('u');
+    const admin = connect('a');
+
+    user('join', { name: 'Bạn gái', adminPassword: 'wrong' });
+    assert.strictEqual(last(log, 'joinError'), 'Sai mật khẩu Admin');
+
+    user('join', { name: 'Bạn gái' });
+    admin('join', { name: 'Anh', adminPassword: 'secret-admin' });
+    assert.strictEqual(log.filter(e => e.event === 'joined' && e.target === 'a').pop().data.isAdmin, true);
+
+    user('chat', 'Tin nhắn cần xoá');
+    const msg = log.filter(e => e.event === 'chat').pop().data;
+
+    user('deleteMessage', msg.id);
+    assert.strictEqual(last(log, 'problem'), 'Chỉ Admin mới có quyền xoá tin nhắn');
+
+    admin('deleteMessage', msg.id);
+    assert.strictEqual(last(log, 'messageDeleted'), msg.id);
+    assert.strictEqual(replaced.length, 0);
+});
