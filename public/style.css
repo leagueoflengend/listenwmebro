@@ -371,18 +371,26 @@ input:focus { border-color: var(--accent); }
 .app { position: relative; z-index: 1; }
 :root.compact #ambience { opacity: 0.35; }
 
-.popover-wrap { position: relative; }
+.popover-wrap { position: relative; z-index: 50; }
 .popover {
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
-    min-width: 185px;
+    min-width: 195px;
     padding: 8px;
-    z-index: 40;
+    z-index: 100;
     display: flex;
     flex-direction: column;
     gap: 4px;
+    background: #1a1a26;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+    backdrop-filter: none;
 }
+:root.light .popover {
+    background: #ffffff;
+    box-shadow: 0 14px 36px rgba(20, 20, 50, 0.16);
+}
+header { position: relative; z-index: 50; }
 .popover-item {
     display: flex;
     align-items: center;
@@ -508,3 +516,9 @@ input:focus { border-color: var(--accent); }
 }
 .msg-act:hover { color: var(--text); }
 .msg-act.liked { color: var(--danger); background: rgba(242, 103, 122, 0.16); }
+
+@media (max-width: 520px) {
+    header { flex-wrap: wrap; gap: 8px; }
+    .header-right { gap: 4px; margin-left: auto; }
+    .header-right .icon-btn { width: 34px; height: 34px; }
+}
