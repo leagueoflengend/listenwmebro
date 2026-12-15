@@ -8,6 +8,7 @@ const REACTIONS = ['❤️', '🔥', '😂', '👏', '😮', '😢'];
 const AVATARS = ['🐰', '🐴'];     // '' = avatar chữ cái mặc định
 const cleanAvatar = value => (AVATARS.includes(value) ? value : '');
 const HISTORY_SIZE = 100;
+const MAX_FAVORITES = 100;
 
 const clean = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
@@ -38,24 +39,53 @@ function limiter(limit, windowMs) {
 }
 
 function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = null,
-    savedMessages = [], saveMessage = () => {}, saveRoom = () => {} }) {
-    const users = new Map();        // socket.id -> { name, clientId }
+    savedMessages = [], savedFavorites = [], saveMessage = () => {}, saveRoom = () => {}, saveFavorites = () => {} }) {
+    const users = new Map();        // socket.id -> { name, clientId, avatar, status }
     const titles = new Map();       // videoId -> tiêu đề, đỡ gọi API lại
     const history = savedMessages.slice(-HISTORY_SIZE);     // tin nhắn gần đây cho người vào sau
+    let favorites = Array.isArray(savedFavorites) ? savedFavorites.slice(0, MAX_FAVORITES) : [];
     const searchCache = createCache();
     const gifCache = createCache({ ttl: 30 * 60 * 1000 });
     const wrongPasswords = limiter(30, 60 * 1000);      // chặn dò mật khẩu
 
+    let sleepTimer = { mode: 'off', endsAt: null, by: '' };
+    let sleepTimeout = null;
+
     const joined = () => io.to('room');
     const notice = text => joined().emit('notice', text);
-    const sendUsers = () => joined().emit('users', [...users.values()].map(({ name, avatar }) => ({ name, avatar })));
+    const sendUsers = () => joined().emit('users', [...users.values()].map(({ name, avatar, status }) => ({ name, avatar, ...(status ? { status } : {}) })));
     const persist = () => saveRoom(room.snapshot());
     const sendQueue = () => { joined().emit('queue', room.queueState()); persist(); };
     const sendPlayback = () => { joined().emit('playback', room.playback()); persist(); };
     const sendAll = () => { sendPlayback(); sendQueue(); };
+    const sendRecent = () => joined().emit('recent', room.recent);
+    const sendFavorites = () => { joined().emit('favorites', favorites); saveFavorites(favorites); };
+    const sendSleepTimer = () => joined().emit('sleepTimer', sleepTimer);
+
+    const clearSleepTimer = () => {
+        if (sleepTimeout) clearTimeout(sleepTimeout);
+        sleepTimeout = null;
+        sleepTimer = { mode: 'off', endsAt: null, by: '' };
+    };
+
+    const triggerSleepPause = () => {
+        clearSleepTimer();
+        if (room.current && room.playing) {
+            room.setPlayback(room.turn, false, room.position());
+            sendPlayback();
+        }
+        sendSleepTimer();
+        notice('Đã tạm dừng nhạc theo hẹn giờ ngủ 🌙');
+    };
 
     // Không gửi clientId của người khác ra ngoài, chỉ báo tin nào là của mình
-    const forViewer = ({ owner, ...message }, clientId) => ({ ...message, mine: owner === clientId });
+    const forViewer = ({ owner, likes = [], ...message }, clientId) => ({
+        ...message,
+        mine: owner === clientId,
+        likeCount: likes.length,
+        likedByMe: likes.some(l => l.clientId === clientId),
+        likedBy: likes.map(l => l.name)
+    });
 
     function remember(id, title) {
         titles.set(id, title);
@@ -92,6 +122,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
         const chatLimit = limiter(5, 3000);
         const reactLimit = limiter(8, 3000);
         const gifLimit = limiter(10, 30000);
+        const nudgeLimit = limiter(3, 10000);
 
         socket.emit('config', { needPassword: Boolean(password), gifSearch: Boolean(gifSearch) });
 
@@ -115,12 +146,15 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
             }
             const name = clean(raw?.name, 24) || 'Khách';
             const clientId = clean(raw?.clientId, 64) || socket.id;
-            users.set(socket.id, { name, clientId, avatar: cleanAvatar(raw?.avatar) });
+            users.set(socket.id, { name, clientId, avatar: cleanAvatar(raw?.avatar), status: clean(raw?.status, 24) });
             socket.join('room');
             socket.emit('joined');
             sendUsers();
             socket.emit('playback', room.playback());
             socket.emit('queue', room.queueState());
+            socket.emit('recent', room.recent);
+            socket.emit('favorites', favorites);
+            socket.emit('sleepTimer', sleepTimer);
             socket.emit('history', history.map(m => forViewer(m, clientId)));
             if (isNew) socket.to('room').emit('notice', `${name} vừa vào phòng`);
         });
@@ -152,11 +186,13 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
         });
 
         on('add', async (raw, name) => {
-            const id = isVideoId(raw) ? raw : parseVideoId(raw);
+            const input = typeof raw === 'object' ? raw?.id : raw;
+            const note = typeof raw === 'object' ? clean(raw?.note, 80) : '';
+            const id = isVideoId(input) ? input : parseVideoId(input);
             if (!id) return socket.emit('problem', 'Link YouTube không hợp lệ');
             const title = await lookupTitle(id);
             if (title === null) return socket.emit('problem', 'Không tìm thấy video này');
-            const result = room.add({ id, title }, name);
+            const result = room.add({ id, title, note }, name);
             if (!result) return socket.emit('problem', 'Hàng đợi đã đầy');
             notice(`${name} đã thêm "${title}"`);
             if (result.started) sendPlayback();
@@ -168,10 +204,19 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
             if (!room.next(turn)) return;
             notice(`${name} đã bỏ qua "${title}"`);
             sendAll();
+            sendRecent();
         });
 
         on('ended', ({ turn }) => {
-            if (room.next(turn)) sendAll();
+            if (!room.next(turn)) return;
+            if (sleepTimer.mode === 'end') {
+                if (room.current) room.setPlayback(room.turn, false, 0);
+                clearSleepTimer();
+                sendSleepTimer();
+                notice('Đã tạm dừng nhạc theo hẹn giờ ngủ 🌙');
+            }
+            sendAll();
+            sendRecent();
         });
 
         on('dropCurrent', ({ turn }, name) => {
@@ -179,6 +224,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
             if (!room.dropCurrent(turn)) return;
             notice(`${name} đã xoá "${title}"`);
             sendAll();
+            sendRecent();
         });
 
         on('unplayable', ({ turn }) => {
@@ -186,6 +232,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
             if (!room.dropCurrent(turn)) return;
             notice(`Không phát được "${title}" nên đã bỏ khỏi danh sách`);
             sendAll();
+            sendRecent();
         });
 
         for (const [event, playing] of [['play', true], ['pause', false]]) {
@@ -227,18 +274,110 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
             sendUsers();
         });
 
+        on('status', (raw, _, user) => {
+            const status = clean(raw, 24);
+            if (status === user.status) return;
+            user.status = status;
+            sendUsers();
+        });
+
+        on('toggleFavorite', (raw, name) => {
+            const id = isVideoId(raw?.id) ? raw.id : room.current?.id;
+            const title = clean(raw?.title, 150) || room.current?.title;
+            if (!id || !title) return;
+            const existing = favorites.findIndex(v => v.id === id);
+            if (existing !== -1) {
+                const [removed] = favorites.splice(existing, 1);
+                notice(`${name} đã bỏ "${removed.title}" khỏi yêu thích`);
+            } else {
+                favorites = [{ id, title, addedBy: name }, ...favorites].slice(0, MAX_FAVORITES);
+                notice(`${name} đã lưu "${title}" vào yêu thích ❤️`);
+            }
+            sendFavorites();
+        });
+
+        on('sleepTimer', (raw, name) => {
+            const mode = raw?.mode;
+            if (mode === 'off' || raw?.minutes === 0) {
+                if (sleepTimer.mode === 'off') return;
+                clearSleepTimer();
+                sendSleepTimer();
+                notice(`${name} đã tắt hẹn giờ ngủ`);
+                return;
+            }
+            if (mode === 'end') {
+                clearSleepTimer();
+                sleepTimer = { mode: 'end', endsAt: null, by: name };
+                sendSleepTimer();
+                notice(`${name} hẹn tắt nhạc khi hết bài này 🌙`);
+                return;
+            }
+            const minutes = Number(raw?.minutes);
+            if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180) return;
+            clearSleepTimer();
+            sleepTimer = { mode: 'time', endsAt: Date.now() + minutes * 60 * 1000, by: name };
+            sleepTimeout = setTimeout(triggerSleepPause, minutes * 60 * 1000);
+            sleepTimeout.unref?.();
+            sendSleepTimer();
+            notice(`${name} hẹn tắt nhạc sau ${minutes} phút 🌙`);
+        });
+
+        on('typing', (raw, name) => {
+            socket.to('room').emit('typing', { name, typing: Boolean(raw) });
+        });
+
+        on('nudge', (_, name) => {
+            if (nudgeLimit.full()) return socket.emit('problem', 'Chọc nhẹ từ từ thôi nhé 😄');
+            nudgeLimit.hit();
+            joined().emit('nudge', { name });
+        });
+
         on('chat', (raw, name, { clientId, avatar }) => {
-            const text = clean(raw, 500);
+            const isObj = raw && typeof raw === 'object';
+            const text = clean(isObj ? raw.text : raw, 500);
             if (!text) return;
             if (chatLimit.full()) return socket.emit('problem', 'Bạn gửi nhanh quá, chờ chút nhé');
             chatLimit.hit();
             const gif = parseGifUrl(text);
-            const entry = { name, owner: clientId, time: Date.now(), ...(avatar ? { avatar } : {}),
-                ...(gif ? { gif } : { message: text }) };
+            let replyTo = null;
+            if (isObj && raw.replyTo && typeof raw.replyTo === 'object') {
+                const replyName = clean(raw.replyTo.name, 24);
+                const replyText = clean(raw.replyTo.text, 80);
+                if (replyName && replyText) replyTo = { id: clean(raw.replyTo.id, 64), name: replyName, text: replyText };
+            }
+            const entry = {
+                id: crypto.randomUUID(),
+                name,
+                owner: clientId,
+                time: Date.now(),
+                likes: [],
+                ...(avatar ? { avatar } : {}),
+                ...(replyTo ? { replyTo } : {}),
+                ...(gif ? { gif } : { message: text })
+            };
             history.push(entry);
             if (history.length > HISTORY_SIZE) history.shift();
             saveMessage(entry);     // không chờ, để chat không bị chậm
             for (const [id, user] of users) io.to(id).emit('chat', forViewer(entry, user.clientId));
+        });
+
+        on('likeMessage', (messageId, name, { clientId }) => {
+            const id = clean(messageId, 64);
+            if (!id) return;
+            const entry = history.find(m => m.id === id);
+            if (!entry) return;
+            if (!Array.isArray(entry.likes)) entry.likes = [];
+            const idx = entry.likes.findIndex(l => l.clientId === clientId);
+            if (idx !== -1) entry.likes.splice(idx, 1);
+            else entry.likes.push({ clientId, name });
+            for (const [sid, user] of users) {
+                io.to(sid).emit('messageLiked', {
+                    id: entry.id,
+                    likeCount: entry.likes.length,
+                    likedByMe: entry.likes.some(l => l.clientId === user.clientId),
+                    likedBy: entry.likes.map(l => l.name)
+                });
+            }
         });
 
         on('react', (emoji, name) => {
@@ -251,10 +390,11 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', gifSearch = 
             const user = users.get(socket.id);
             if (!user) return;
             users.delete(socket.id);
+            socket.to('room').emit('typing', { name: user.name, typing: false });
             sendUsers();
             notice(`${user.name} đã rời phòng`);
         });
     });
 }
 
-module.exports = { attachHandlers, decodeEntities, searchErrorCode, REACTIONS, AVATARS, HISTORY_SIZE };
+module.exports = { attachHandlers, decodeEntities, searchErrorCode, REACTIONS, AVATARS, HISTORY_SIZE, MAX_FAVORITES };

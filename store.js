@@ -3,6 +3,7 @@
 
 const KEY = 'listenwmebro:chat';
 const ROOM_KEY = 'listenwmebro:room';
+const FAVORITES_KEY = 'listenwmebro:favorites';
 
 function createStore({ url, token, size, fetchImpl = fetch }) {
     const base = url.replace(/\/+$/, '');
@@ -69,6 +70,22 @@ function createStore({ url, token, size, fetchImpl = fetch }) {
                     ['LTRIM', KEY, -size, -1]
                 ]))
                 .catch(e => console.error('Không lưu được tin nhắn:', e.message));
+            return queue;
+        },
+        async loadFavorites() {
+            try {
+                const { result } = await call('', ['GET', FAVORITES_KEY]);
+                const list = result ? JSON.parse(result) : [];
+                return Array.isArray(list) ? list : [];
+            } catch (e) {
+                console.error('Không tải được danh sách yêu thích:', e.message);
+                return [];
+            }
+        },
+        saveFavorites(list) {
+            queue = queue
+                .then(() => call('', ['SET', FAVORITES_KEY, JSON.stringify(list)]))
+                .catch(e => console.error('Không lưu được danh sách yêu thích:', e.message));
             return queue;
         }
     };

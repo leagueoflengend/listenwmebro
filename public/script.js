@@ -12,6 +12,11 @@ let ignoreUntil = 0;        // bỏ qua sự kiện do chính việc đồng b�
 let queueState = { queue: [], loop: true };
 let dragging = false;
 let unread = 0;
+let favorites = [];
+let recent = [];
+let sleepState = { mode: "off", endsAt: null };
+let replyTo = null;
+const typingUsers = new Set();
 
 // Tạo phần tử bằng textContent nên nội dung người dùng không chạy được mã
 function el(tag, props = {}, ...children) {
@@ -35,6 +40,33 @@ const AVATARS = [
 ];
 const AVATAR_CLASS = { "🐰": "bunny", "🐴": "pony" };
 let myAvatar = AVATARS.some(a => a.value === localStorage.getItem("avatar")) ? localStorage.getItem("avatar") : "";
+let myStatus = localStorage.getItem("status") || "";
+let soundOn = localStorage.getItem("sound") !== "0";
+let ambienceMode = localStorage.getItem("ambience") || "off";
+
+let audioCtx = null;
+function playChime() {
+    if (!soundOn) return;
+    try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        audioCtx ||= new Ctx();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const now = audioCtx.currentTime;
+        [[1046.5, 0], [1318.5, 0.09]].forEach(([freq, offset]) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "sine";
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0.001, now + offset);
+            gain.gain.exponentialRampToValueAtTime(0.045, now + offset + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.25);
+            osc.connect(gain).connect(audioCtx.destination);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.26);
+        });
+    } catch {}
+}
 
 function avatar(name, emoji = "") {
     if (AVATAR_CLASS[emoji]) return el("div", { className: `avatar pet ${AVATAR_CLASS[emoji]}`, title: name }, emoji);
@@ -84,7 +116,7 @@ const clientId = sessionStorage.getItem("clientId") || Math.random().toString(36
 sessionStorage.setItem("clientId", clientId);
 let password = sessionStorage.getItem("roomPassword") || "";
 
-const join = () => socket.emit("join", { name: myName, password, clientId, avatar: myAvatar });
+const join = () => socket.emit("join", { name: myName, password, clientId, avatar: myAvatar, status: myStatus });
 
 $("nameInput").value = localStorage.getItem("name") || "";
 $("nameInput").oninput = renderAvatarChoice;
@@ -205,13 +237,23 @@ function renderPlaying() {
     document.querySelector(".now").classList.toggle("playing", Boolean(remote.current && remote.playing));
 }
 
+function updateFavButton() {
+    const id = remote?.current?.id;
+    const isFav = Boolean(id && favorites.some(f => f.id === id));
+    $("favBtn").disabled = !id;
+    $("favBtn").setAttribute("aria-pressed", isFav);
+}
+
 function renderNow() {
     const current = remote.current;
     $("idle").hidden = Boolean(current);
     $("nowTitle").textContent = current ? current.title : "Đang chờ bài hát";
     $("nowTitle").title = current ? current.title : "";
     $("nowBy").textContent = current ? `Thêm bởi ${current.addedBy}` : "—";
+    $("nowNote").hidden = !current?.note;
+    $("nowNote").textContent = current?.note ? `💌 ${current.note}` : "";
     $("skipBtn").disabled = $("dropBtn").disabled = !current;
+    updateFavButton();
     $("backdrop").style.backgroundImage = current ? `url("${thumb(current.id)}")` : "";
     baseTitle = current ? `♪ ${current.title}` : "Listen With Me";
     updateTitle();
@@ -227,6 +269,7 @@ $("skipBtn").onclick = () => remote && socket.emit("skip", { turn: remote.turn }
 $("dropBtn").onclick = () => remote && socket.emit("dropCurrent", { turn: remote.turn });
 $("loopBtn").onclick = () => socket.emit("loop", !queueState.loop);
 $("shuffleBtn").onclick = () => socket.emit("shuffle");
+$("favBtn").onclick = () => remote?.current && socket.emit("toggleFavorite", { id: remote.current.id, title: remote.current.title });
 
 // ---------- Hàng đợi ----------
 socket.on("queue", state => {
@@ -256,6 +299,7 @@ function renderQueue() {
             el("img", { src: thumb(v.id), alt: "" }),
             el("div", { className: "track-info" },
                 el("div", { className: "track-title", title: v.title }, v.title),
+                v.note ? el("div", { className: "track-note", title: v.note }, `💌 ${v.note}`) : null,
                 el("div", { className: "muted small" }, v.addedBy)),
             i > 0 ? iconButton("arrow-up", "Phát tiếp theo", () => socket.emit("move", { uid: v.uid, to: 0 })) : null,
             iconButton("xmark", "Xoá khỏi hàng đợi", () => socket.emit("remove", v.uid), "danger"));
@@ -304,13 +348,26 @@ const showMessage = text => {
     $("results").hidden = false;
 };
 
+function emitAdd(idOrUrl) {
+    const note = $("noteInput").value.trim().slice(0, 80);
+    socket.emit("add", note ? { id: idOrUrl, note } : idOrUrl);
+    $("noteInput").value = "";
+}
+
+$("noteToggleBtn").onclick = () => {
+    const open = $("noteInput").hidden;
+    $("noteInput").hidden = !open;
+    $("noteToggleBtn").setAttribute("aria-pressed", open);
+    if (open) $("noteInput").focus();
+};
+
 $("searchForm").onsubmit = e => {
     e.preventDefault();
     const q = $("searchInput").value.trim().slice(0, 100);
     if (!q) return;
     const raw = $("searchInput").value.trim();
     if (YouTubeId.parseVideoId(raw)) {
-        socket.emit("add", raw);
+        emitAdd(raw);
         $("searchInput").value = "";
         closeResults();
     } else if (/^https?:\/\//i.test(raw)) {
@@ -336,7 +393,7 @@ socket.on("searchResults", ({ q, items, error }) => {
         type: "button",
         className: "result",
         onclick: () => {
-            socket.emit("add", v.id);
+            emitAdd(v.id);
             $("searchInput").value = "";
             closeResults();
         }
@@ -372,13 +429,41 @@ function addToChat(node) {
     if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
+function setReply(msg) {
+    replyTo = msg ? { id: msg.id, name: msg.name, text: msg.gif ? "[GIF]" : (msg.message || "").slice(0, 80) } : null;
+    $("replyBar").hidden = !replyTo;
+    $("replyText").textContent = replyTo ? `Trả lời ${replyTo.name}: ${replyTo.text}` : "";
+    if (replyTo) $("chatInput").focus();
+}
+$("cancelReply").onclick = () => setReply(null);
+
+let typingTimer = null;
+let lastTypingSent = 0;
+$("chatInput").addEventListener("input", () => {
+    const hasText = $("chatInput").value.trim().length > 0;
+    if (!hasText) {
+        clearTimeout(typingTimer);
+        socket.emit("typing", false);
+        return;
+    }
+    if (Date.now() - lastTypingSent > 1800) {
+        lastTypingSent = Date.now();
+        socket.emit("typing", true);
+    }
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => socket.emit("typing", false), 2500);
+});
+
 $("chatForm").onsubmit = e => {
     e.preventDefault();
     let message = $("chatInput").value.trim();
     if (!message) return;
     for (const [code, emoji] of [[":D", "😄"], [":)", "🙂"], ["<3", "❤️"]]) message = message.replaceAll(code, emoji);
-    socket.emit("chat", message);
+    clearTimeout(typingTimer);
+    socket.emit("typing", false);
+    socket.emit("chat", replyTo ? { text: message, replyTo } : message);
     $("chatInput").value = "";
+    setReply(null);
 };
 
 const scrollChat = () => { $("messages").scrollTop = $("messages").scrollHeight; };
@@ -394,13 +479,54 @@ function gifImage(url) {
     return img;
 }
 
-function renderMessage({ name, message, gif, time, mine, avatar: emoji }) {
+function renderMessage(data) {
+    const { id, name, message, gif, time, mine, avatar: emoji, replyTo: rep, likeCount = 0, likedByMe = false, likedBy = [] } = data;
     const bubble = el("div", { className: `msg ${mine ? "me" : ""}` },
         el("b", {}, name),
+        rep ? el("div", { className: "reply-quote" }, el("strong", {}, `${rep.name}: `), rep.text) : null,
         gif ? gifImage(gif) : message,
         el("time", {}, new Date(time).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })));
-    addToChat(mine ? bubble : el("div", { className: "msg-row" }, avatar(name || "?", emoji), bubble));
+
+    const likeBtn = el("button", {
+        type: "button",
+        className: `msg-act ${likedByMe ? "liked" : ""}`,
+        title: likedBy.length ? `Đã thích: ${likedBy.join(", ")}` : "Thả tim",
+        onclick: () => id && socket.emit("likeMessage", id)
+    }, likeCount ? `❤️ ${likeCount}` : "❤️");
+
+    const replyBtn = el("button", {
+        type: "button",
+        className: "msg-act",
+        title: "Trả lời",
+        onclick: () => setReply(data)
+    }, "↩️");
+
+    if (id) bubble.ondblclick = () => socket.emit("likeMessage", id);
+
+    const actions = el("div", { className: `msg-actions ${likeCount ? "has-likes" : ""}` }, likeBtn, replyBtn);
+    const wrap = el("div", { className: `msg-wrap ${mine ? "me" : ""}` }, bubble, actions);
+    if (id) wrap.dataset.msgId = id;
+    addToChat(mine ? wrap : el("div", { className: "msg-row" }, avatar(name || "?", emoji), wrap));
 }
+
+socket.on("messageLiked", ({ id, likeCount, likedByMe, likedBy }) => {
+    const wrap = document.querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
+    if (!wrap) return;
+    const actions = wrap.querySelector(".msg-actions");
+    const likeBtn = actions?.querySelector(".msg-act");
+    if (!likeBtn) return;
+    likeBtn.className = `msg-act ${likedByMe ? "liked" : ""}`;
+    likeBtn.textContent = likeCount ? `❤️ ${likeCount}` : "❤️";
+    likeBtn.title = likedBy.length ? `Đã thích: ${likedBy.join(", ")}` : "Thả tim";
+    actions.classList.toggle("has-likes", likeCount > 0);
+});
+
+socket.on("typing", ({ name, typing }) => {
+    if (typing) typingUsers.add(name);
+    else typingUsers.delete(name);
+    $("typing").hidden = typingUsers.size === 0;
+    $("typing").textContent = typingUsers.size ? `${[...typingUsers].join(", ")} đang nhắn…` : "";
+});
 
 socket.on("history", list => {
     $("messages").replaceChildren();
@@ -411,7 +537,10 @@ socket.on("history", list => {
 socket.on("chat", data => {
     renderMessage(data);
     if (data.mine) scrollChat();
-    else if (!chatOpen() || document.hidden) setUnread(unread + 1);
+    else {
+        if (!chatOpen() || document.hidden) setUnread(unread + 1);
+        if (document.hidden || !chatOpen()) playChime();
+    }
 });
 
 // ---------- GIF ----------
@@ -458,28 +587,46 @@ socket.on("gifResults", ({ q, items, error }) => {
         el("button", { type: "button", onclick: () => sendGif(url) }, el("img", { src: url, alt: "GIF", loading: "lazy" }))));
 });
 
-// ---------- Cảm xúc ----------
-$("reactions").replaceChildren(...["❤️", "🔥", "😂", "👏", "😮", "😢"].map(emoji =>
-    el("button", { type: "button", className: "reaction", onclick: () => socket.emit("react", emoji) }, emoji)));
-
-socket.on("reaction", ({ emoji, name }) => {
-    const node = el("div", { className: "floater" }, emoji, el("small", {}, name));
+// ---------- Cảm xúc & Gửi ôm ----------
+function spawnFloater(emoji, label) {
+    const node = el("div", { className: "floater" }, emoji, label ? el("small", {}, label) : null);
     node.style.left = `${8 + Math.random() * 78}%`;
     node.onanimationend = () => node.remove();
     $("floaters").append(node);
-    while ($("floaters").children.length > 30) $("floaters").firstChild.remove();
+    while ($("floaters").children.length > 40) $("floaters").firstChild.remove();
+}
+
+$("reactions").replaceChildren(...["❤️", "🔥", "😂", "👏", "😮", "😢"].map(emoji =>
+    el("button", { type: "button", className: "reaction", onclick: () => socket.emit("react", emoji) }, emoji)));
+
+$("nudgeBtn").onclick = () => socket.emit("nudge");
+
+socket.on("reaction", ({ emoji, name }) => spawnFloater(emoji, name));
+
+socket.on("nudge", ({ name }) => {
+    const app = document.querySelector(".app");
+    app.classList.remove("nudged");
+    void app.offsetWidth;
+    app.classList.add("nudged");
+    setTimeout(() => app.classList.remove("nudged"), 600);
+    ["🫂", "❤️", "💖", "✨", "🥰"].forEach((em, i) => {
+        setTimeout(() => spawnFloater(em, i === 0 ? name : ""), i * 70);
+    });
+    playChime();
+    toast(`${name} vừa gửi một cái ôm 🫂`);
 });
 
 socket.on("notice", text => {
     addToChat(el("div", { className: "system" }, text));
     toast(text);
+    if (text.includes("vừa vào phòng") && document.hidden) playChime();
 });
 socket.on("problem", text => toast(text, "error"));
 
 socket.on("users", list => {
     $("userCount").textContent = `${list.length} online`;
-    $("online").title = list.map(u => u.name).join(", ");
-    const shown = list.slice(0, 5).map(u => avatar(u.name, u.avatar));
+    $("online").title = list.map(u => u.status ? `${u.name} (${u.status})` : u.name).join(", ");
+    const shown = list.slice(0, 5).map(u => avatar(u.status ? `${u.name} · ${u.status}` : u.name, u.avatar));
     if (list.length > 5) shown.push(el("div", { className: "avatar" }, `+${list.length - 5}`));
     $("avatars").replaceChildren(...shown);
 });
@@ -488,6 +635,7 @@ document.querySelectorAll(".tab").forEach(tab => {
     tab.onclick = () => {
         document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t === tab));
         $("tab-queue").hidden = tab.dataset.tab !== "queue";
+        $("tab-saved").hidden = tab.dataset.tab !== "saved";
         $("tab-chat").hidden = tab.dataset.tab !== "chat";
         if (chatOpen()) {
             setUnread(0);
@@ -495,6 +643,236 @@ document.querySelectorAll(".tab").forEach(tab => {
         }
     };
 });
+
+// ---------- Yêu thích & Vừa nghe ----------
+function renderSaved() {
+    $("savedCount").textContent = favorites.length;
+    updateFavButton();
+    $("favorites").replaceChildren(...(favorites.length
+        ? favorites.map(v => el("li", { className: "track" },
+            el("img", { src: thumb(v.id), alt: "" }),
+            el("div", { className: "track-info" },
+                el("div", { className: "track-title", title: v.title }, v.title),
+                el("div", { className: "muted small" }, v.addedBy || "Đã lưu")),
+            iconButton("plus", "Thêm vào hàng đợi", () => emitAdd(v.id)),
+            iconButton("xmark", "Bỏ yêu thích", () => socket.emit("toggleFavorite", { id: v.id, title: v.title }), "danger")))
+        : [el("li", { className: "empty" }, "Chưa có bài yêu thích nào")]));
+
+    $("recent").replaceChildren(...(recent.length
+        ? recent.map(v => el("li", { className: "track" },
+            el("img", { src: thumb(v.id), alt: "" }),
+            el("div", { className: "track-info" },
+                el("div", { className: "track-title", title: v.title }, v.title),
+                el("div", { className: "muted small" }, v.addedBy || "")),
+            iconButton("plus", "Nghe lại", () => emitAdd(v.id))))
+        : [el("li", { className: "empty" }, "Chưa có bài vừa nghe")]));
+}
+
+socket.on("favorites", list => { favorites = list || []; renderSaved(); });
+socket.on("recent", list => { recent = list || []; renderSaved(); });
+
+// ---------- Hẹn giờ ngủ ----------
+const SLEEP_OPTIONS = [
+    { label: "Tắt hẹn giờ", payload: { mode: "off" } },
+    { label: "Hết bài này", payload: { mode: "end" } },
+    { label: "15 phút", payload: { minutes: 15 } },
+    { label: "30 phút", payload: { minutes: 30 } },
+    { label: "60 phút", payload: { minutes: 60 } }
+];
+
+function renderSleepMenu() {
+    $("sleepMenu").replaceChildren(...SLEEP_OPTIONS.map(opt => el("button", {
+        type: "button",
+        className: "popover-item",
+        onclick: () => {
+            socket.emit("sleepTimer", opt.payload);
+            $("sleepMenu").hidden = true;
+        }
+    }, opt.label)));
+}
+renderSleepMenu();
+
+$("sleepBtn").onclick = e => {
+    e.stopPropagation();
+    $("statusMenu").hidden = true;
+    $("sleepMenu").hidden = !$("sleepMenu").hidden;
+};
+
+let sleepTick = null;
+function updateSleepBadge() {
+    const active = sleepState.mode !== "off";
+    $("sleepBtn").setAttribute("aria-pressed", active);
+    $("sleepBadge").hidden = !active;
+    if (!active) return;
+    if (sleepState.mode === "end") {
+        $("sleepBadge").textContent = "1 bài";
+        return;
+    }
+    const mins = Math.max(1, Math.ceil((sleepState.endsAt - Date.now()) / 60000));
+    $("sleepBadge").textContent = `${mins}p`;
+}
+
+socket.on("sleepTimer", state => {
+    sleepState = state || { mode: "off", endsAt: null };
+    clearInterval(sleepTick);
+    updateSleepBadge();
+    if (sleepState.mode === "time") sleepTick = setInterval(updateSleepBadge, 15000);
+});
+
+// ---------- Trạng thái tâm trạng ----------
+const MOODS = ["🎧 Đang chill", "💻 Đang làm việc", "💭 Đang nhớ", "😴 Buồn ngủ", "☕ Nghỉ giải lao"];
+function applyStatus(val) {
+    myStatus = val;
+    localStorage.setItem("status", val);
+    $("statusBtn").setAttribute("aria-pressed", Boolean(val));
+    $("statusBtn").title = val ? `Trạng thái: ${val}` : "Trạng thái tâm trạng";
+    if ($("join").hidden) socket.emit("status", val);
+}
+
+function renderStatusMenu() {
+    const custom = el("input", {
+        className: "popover-input",
+        maxLength: 24,
+        placeholder: "Tự nhập (Enter)…",
+        value: MOODS.includes(myStatus) ? "" : myStatus
+    });
+    custom.onkeydown = e => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            applyStatus(custom.value.trim());
+            $("statusMenu").hidden = true;
+            renderStatusMenu();
+        }
+    };
+    $("statusMenu").replaceChildren(
+        ...MOODS.map(m => el("button", {
+            type: "button",
+            className: `popover-item ${myStatus === m ? "active" : ""}`,
+            onclick: () => {
+                applyStatus(myStatus === m ? "" : m);
+                $("statusMenu").hidden = true;
+                renderStatusMenu();
+            }
+        }, m)),
+        myStatus ? el("button", {
+            type: "button",
+            className: "popover-item",
+            onclick: () => {
+                applyStatus("");
+                $("statusMenu").hidden = true;
+                renderStatusMenu();
+            }
+        }, "Xoá trạng thái") : null,
+        custom
+    );
+}
+renderStatusMenu();
+applyStatus(myStatus);
+
+$("statusBtn").onclick = e => {
+    e.stopPropagation();
+    $("sleepMenu").hidden = true;
+    $("statusMenu").hidden = !$("statusMenu").hidden;
+};
+
+document.addEventListener("click", e => {
+    if (!e.target.closest(".popover-wrap")) {
+        $("sleepMenu").hidden = true;
+        $("statusMenu").hidden = true;
+    }
+});
+
+// ---------- Âm thanh thông báo ----------
+function setSound(on) {
+    soundOn = on;
+    localStorage.setItem("sound", on ? "1" : "0");
+    $("soundBtn").setAttribute("aria-pressed", on);
+    $("soundBtn").replaceChildren(icon(on ? "bell" : "bell-slash"));
+}
+$("soundBtn").onclick = () => { setSound(!soundOn); if (soundOn) playChime(); };
+setSound(soundOn);
+
+// ---------- Hiệu ứng nền (Tuyết / Mưa / Sao) ----------
+const AMBIENCES = ["off", "snow", "rain", "stars"];
+const AMBIENCE_LABELS = { off: "Tắt hiệu ứng nền", snow: "Hiệu ứng: Tuyết rơi ❄️", rain: "Hiệu ứng: Mưa nhẹ 🌧️", stars: "Hiệu ứng: Sao lấp lánh ✨" };
+let particles = [];
+let ambienceRaf = null;
+
+function initParticles(mode, w, h) {
+    const count = mode === "rain" ? 75 : mode === "snow" ? 55 : 65;
+    particles = Array.from({ length: count }, () => ({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: mode === "snow" ? 1.5 + Math.random() * 2.5 : mode === "stars" ? 0.8 + Math.random() * 1.8 : 1,
+        vy: mode === "rain" ? 5 + Math.random() * 5 : mode === "snow" ? 0.6 + Math.random() * 1.2 : 0,
+        vx: mode === "snow" ? (Math.random() - 0.5) * 0.6 : mode === "rain" ? -0.8 : 0,
+        phase: Math.random() * Math.PI * 2
+    }));
+}
+
+function drawAmbience() {
+    const canvas = $("ambience");
+    const ctx = canvas.getContext("2d");
+    if (ambienceMode === "off") {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ambienceRaf = null;
+        return;
+    }
+    const w = canvas.width = window.innerWidth;
+    const h = canvas.height = window.innerHeight;
+    if (!particles.length) initParticles(ambienceMode, w, h);
+
+    ctx.clearRect(0, 0, w, h);
+    const light = document.documentElement.classList.contains("light");
+    const color = light ? "101, 82, 224" : "255, 255, 255";
+
+    for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.y > h) { p.y = -8; p.x = Math.random() * w; }
+        if (p.x > w) p.x = 0;
+        if (p.x < 0) p.x = w;
+
+        if (ambienceMode === "rain") {
+            ctx.strokeStyle = `rgba(${color}, 0.28)`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(p.x - 2, p.y + 12);
+            ctx.stroke();
+        } else if (ambienceMode === "snow") {
+            ctx.fillStyle = `rgba(${color}, 0.55)`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fill();
+        } else {
+            p.phase += 0.03;
+            const alpha = 0.15 + 0.5 * (0.5 + 0.5 * Math.sin(p.phase));
+            ctx.fillStyle = `rgba(${color}, ${alpha})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+    ambienceRaf = requestAnimationFrame(drawAmbience);
+}
+
+function setAmbience(mode) {
+    ambienceMode = AMBIENCES.includes(mode) ? mode : "off";
+    localStorage.setItem("ambience", ambienceMode);
+    $("ambienceBtn").setAttribute("aria-pressed", ambienceMode !== "off");
+    $("ambienceBtn").title = AMBIENCE_LABELS[ambienceMode];
+    particles = [];
+    if (ambienceRaf) cancelAnimationFrame(ambienceRaf);
+    drawAmbience();
+}
+
+$("ambienceBtn").onclick = () => {
+    const next = AMBIENCES[(AMBIENCES.indexOf(ambienceMode) + 1) % AMBIENCES.length];
+    setAmbience(next);
+    toast(AMBIENCE_LABELS[next]);
+};
+setAmbience(ambienceMode);
 
 // ---------- Giao diện sáng / tối ----------
 function setTheme(light) {

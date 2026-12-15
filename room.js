@@ -2,6 +2,7 @@
 // Không phụ thuộc thư viện nào để dễ kiểm thử.
 
 const MAX_QUEUE = 200;
+const MAX_RECENT = 30;
 
 class Room {
     constructor(now = Date.now) {
@@ -14,6 +15,7 @@ class Room {
         this.updatedAt = now();
         this.turn = 0;           // mã lượt phát, tăng mỗi lần đổi bài
         this.nextUid = 1;
+        this.recent = [];        // các bài vừa phát gần đây
     }
 
     position() {
@@ -30,8 +32,8 @@ class Room {
 
     // Những gì cần lưu để khôi phục sau khi server khởi động lại
     snapshot() {
-        const { queue, current, loop, turn, nextUid } = this;
-        return { queue, current, loop, turn, nextUid, time: this.position() };
+        const { queue, current, loop, turn, nextUid, recent } = this;
+        return { queue, current, loop, turn, nextUid, recent, time: this.position() };
     }
 
     // Khôi phục ở trạng thái tạm dừng, để nhạc không tự chạy khi chưa ai nghe
@@ -45,12 +47,13 @@ class Room {
         this.updatedAt = this.now();
         this.turn = (saved.turn || 0) + 1;     // lệnh còn sót từ lượt cũ bị bỏ qua
         this.nextUid = saved.nextUid || 1;
+        this.recent = Array.isArray(saved.recent) ? saved.recent.slice(0, MAX_RECENT) : [];
     }
 
     // Trả về { item, started } hoặc null nếu hàng đợi đã đầy.
-    add({ id, title }, addedBy) {
+    add({ id, title, note = '' }, addedBy) {
         if (this.queue.length >= MAX_QUEUE) return null;
-        const item = { uid: this.nextUid++, id, title, addedBy };
+        const item = { uid: this.nextUid++, id, title, addedBy, ...(note ? { note } : {}) };
         this.queue.push(item);
         const started = !this.current;
         if (started) this._advance(false);
@@ -73,7 +76,13 @@ class Room {
     }
 
     _advance(recycle) {
-        if (recycle && this.current) this.queue.push(this.current);
+        if (this.current) {
+            this.recent = [
+                { id: this.current.id, title: this.current.title, addedBy: this.current.addedBy },
+                ...this.recent.filter(v => v.id !== this.current.id)
+            ].slice(0, MAX_RECENT);
+            if (recycle) this.queue.push(this.current);
+        }
         this.current = this.queue.shift() || null;
         this.playing = Boolean(this.current);
         this.time = 0;
@@ -116,4 +125,4 @@ class Room {
     }
 }
 
-module.exports = { Room, MAX_QUEUE };
+module.exports = { Room, MAX_QUEUE, MAX_RECENT };

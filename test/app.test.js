@@ -368,3 +368,84 @@ test('tìm cùng một từ khoá chỉ gọi YouTube một lần, lỗi thì kh
     assert.strictEqual(calls, 2);
     assert.strictEqual(last(log, 'searchResults').items[0].title, 'A & B');
 });
+
+test('lời nhắn kèm bài và lịch sử vừa nghe', async () => {
+    const { io, log, connect } = fakeServer();
+    const room = new Room();
+    attachHandlers({ io, room, hasKey: false });
+    const send = connect('a');
+    send('join', { name: 'An' });
+
+    await send('add', { id: 'dQw4w9WgXcQ', note: 'Tặng em bài này' });
+    await send('add', { id: '9bZkp7q19f0', note: 'Nghe cho vui' });
+    assert.strictEqual(room.current.note, 'Tặng em bài này');
+    assert.strictEqual(room.queue[0].note, 'Nghe cho vui');
+
+    send('skip', { turn: room.turn });
+    assert.strictEqual(last(log, 'recent')[0].id, 'dQw4w9WgXcQ');
+});
+
+test('lưu và bỏ bài yêu thích', () => {
+    const { io, log, connect } = fakeServer();
+    let saved = [];
+    attachHandlers({ io, room: new Room(), hasKey: false, saveFavorites: list => { saved = list; } });
+    const send = connect('a');
+    send('join', { name: 'An' });
+
+    send('toggleFavorite', { id: 'dQw4w9WgXcQ', title: 'Bài hát hay' });
+    assert.strictEqual(saved.length, 1);
+    assert.strictEqual(last(log, 'favorites')[0].id, 'dQw4w9WgXcQ');
+
+    send('toggleFavorite', { id: 'dQw4w9WgXcQ', title: 'Bài hát hay' });
+    assert.strictEqual(saved.length, 0);
+});
+
+test('hẹn giờ ngủ hết bài thì tự tạm dừng', () => {
+    const { io, log, connect } = fakeServer();
+    const room = new Room();
+    room.add({ id: 'dQw4w9WgXcQ', title: 'Bài 1' }, 'An');
+    room.add({ id: '9bZkp7q19f0', title: 'Bài 2' }, 'An');
+    attachHandlers({ io, room, hasKey: false });
+    const send = connect('a');
+    send('join', { name: 'An' });
+
+    send('sleepTimer', { mode: 'end' });
+    assert.strictEqual(last(log, 'sleepTimer').mode, 'end');
+    send('ended', { turn: room.turn });
+    assert.strictEqual(room.current.id, '9bZkp7q19f0');
+    assert.strictEqual(room.playing, false);
+    assert.strictEqual(last(log, 'sleepTimer').mode, 'off');
+});
+
+test('trạng thái tâm trạng, gửi ôm, đang gõ, trả lời và thả tim tin nhắn', () => {
+    const { io, log, connect } = fakeServer();
+    attachHandlers({ io, room: new Room(), hasKey: false });
+    const a = connect('a');
+    const b = connect('b');
+    a('join', { name: 'An', clientId: 'c1', status: '🎧 Đang chill' });
+    b('join', { name: 'Bình', clientId: 'c2' });
+
+    assert.strictEqual(last(log, 'users')[0].status, '🎧 Đang chill');
+    b('status', '💭 Đang nhớ');
+    assert.strictEqual(last(log, 'users')[1].status, '💭 Đang nhớ');
+
+    a('nudge');
+    assert.strictEqual(last(log, 'nudge').name, 'An');
+
+    a('typing', true);
+    assert.deepStrictEqual(last(log, 'typing'), { name: 'An', typing: true });
+
+    a('chat', { text: 'Hello em', replyTo: { id: '0', name: 'Bình', text: 'Hi anh' } });
+    const msg = log.filter(e => e.event === 'chat').pop().data;
+    assert.strictEqual(msg.replyTo.name, 'Bình');
+
+    b('likeMessage', msg.id);
+    const liked = log.filter(e => e.event === 'messageLiked' && e.target === 'b').pop().data;
+    assert.strictEqual(liked.likeCount, 1);
+    assert.strictEqual(liked.likedByMe, true);
+
+    b('likeMessage', msg.id);
+    const unliked = log.filter(e => e.event === 'messageLiked' && e.target === 'b').pop().data;
+    assert.strictEqual(unliked.likeCount, 0);
+    assert.strictEqual(unliked.likedByMe, false);
+});

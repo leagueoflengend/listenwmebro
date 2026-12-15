@@ -45,8 +45,10 @@ async function start() {
     attachHandlers({
         io, room, youtube, hasKey: Boolean(key), password, gifSearch,
         savedMessages: store ? await store.load() : [],
+        savedFavorites: store ? await store.loadFavorites() : [],
         saveMessage: store?.save,
-        saveRoom: store?.saveRoom
+        saveRoom: store?.saveRoom,
+        saveFavorites: store?.saveFavorites
     });
 
     const port = process.env.PORT || 10000;
