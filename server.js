@@ -51,7 +51,11 @@ async function start() {
         saveMessage: store?.save,
         replaceMessages: store?.replaceMessages,
         saveRoom: store?.saveRoom,
-        saveFavorites: store?.saveFavorites
+        saveFavorites: store?.saveFavorites,
+        savedAccounts: store ? await store.loadJson('accounts') : null,
+        savedGarden: store ? await store.loadJson('garden') : null,
+        saveAccounts: data => store?.saveJson('accounts', data),
+        saveGarden: data => store?.saveJson('garden', data)
     });
 
     const port = process.env.PORT || 10000;
@@ -59,7 +63,7 @@ async function start() {
         console.log(`Listen With Me đang chạy: http://localhost:${port}`);
         if (!password) console.warn('Chưa đặt ROOM_PASSWORD: ai có link cũng vào được.');
         if (!key) console.warn('Chưa có YOUTUBE_API_KEY: không tìm kiếm được, chỉ thêm bài bằng link.');
-        if (!store) console.warn('Chưa cấu hình Upstash: khởi động lại sẽ mất lịch sử chat và hàng đợi.');
+        if (!store) console.warn('Chưa cấu hình Upstash: khởi động lại sẽ mất lịch sử chat, hàng đợi, tài khoản và khu vườn.');
     });
 }
 

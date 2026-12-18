@@ -10,6 +10,7 @@ function createStore({ url, token, size, fetchImpl = fetch }) {
     let queue = Promise.resolve();      // ghi lần lượt để giữ đúng thứ tự
     let pendingRoom = null;             // chỉ cần ghi trạng thái phòng mới nhất
     let roomLoaded = true;
+    const blocked = new Set();          // khối JSON đọc lỗi thì không ghi
 
     async function call(path, body) {
         const res = await fetchImpl(base + path, {
@@ -95,6 +96,24 @@ function createStore({ url, token, size, fetchImpl = fetch }) {
             queue = queue
                 .then(() => call('', ['SET', FAVORITES_KEY, JSON.stringify(list)]))
                 .catch(e => console.error('Không lưu được danh sách yêu thích:', e.message));
+            return queue;
+        },
+        // Đọc/ghi một khối JSON (tài khoản, khu vườn). Đọc lỗi thì không ghi đè để khỏi mất dữ liệu cũ.
+        async loadJson(name) {
+            try {
+                const { result } = await call('', ['GET', `listenwmebro:${name}`]);
+                return result ? JSON.parse(result) : null;
+            } catch (e) {
+                blocked.add(name);
+                console.error(`Không tải được ${name}, lần chạy này sẽ không lưu ${name}:`, e.message);
+                return null;
+            }
+        },
+        saveJson(name, value) {
+            if (blocked.has(name)) return queue;
+            queue = queue
+                .then(() => call('', ['SET', `listenwmebro:${name}`, JSON.stringify(value)]))
+                .catch(e => console.error(`Không lưu được ${name}:`, e.message));
             return queue;
         }
     };

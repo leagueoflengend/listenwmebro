@@ -4,6 +4,8 @@ const { parseVideoId, parsePlaylistId, isVideoId } = require('./public/youtube-i
 const { parseGifUrl } = require('./gifs');
 const { createCache } = require('./cache');
 const games = require('./games');
+const { createAccounts } = require('./accounts');
+const gardenLib = require('./garden');
 
 const REACTIONS = ['❤️', '🥰', '😘', '🤗', '🔥', '😂', '👏', '🥳', '😮', '🥹', '😢', '😴'];
 const AVATARS = ['🐰', '🐴', '🐱', '🐶', '🐻', '🦊', '🐼'];     // '' = avatar chữ cái mặc định
@@ -40,8 +42,11 @@ function limiter(limit, windowMs) {
 }
 
 function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', loveSince = '', gifSearch = null,
-    savedMessages = [], savedFavorites = [], saveMessage = () => {}, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {} }) {
-    const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin }
+    savedMessages = [], savedFavorites = [], saveMessage = () => {}, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {},
+    savedAccounts = null, savedGarden = null, saveAccounts = () => {}, saveGarden = () => {}, now = Date.now }) {
+    const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
+    const accounts = createAccounts(savedAccounts, { onChange: saveAccounts, now });
+    const garden = gardenLib.createGarden(savedGarden);
     const titles = new Map();       // videoId -> tiêu đề, đỡ gọi API lại
     const history = savedMessages.slice(-HISTORY_SIZE);     // tin nhắn gần đây cho người vào sau
     let favorites = Array.isArray(savedFavorites) ? savedFavorites.slice(0, MAX_FAVORITES) : [];
@@ -72,6 +77,13 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         for (const [id, user] of users) io.to(id).emit('game', games.viewGame(game, user.clientId));
     };
     const isOnline = clientId => [...users.values()].some(u => u.clientId === clientId);
+
+    const gardenView = user => gardenLib.viewGarden(garden, user?.account, accounts.displayName, now());
+    const sendGarden = () => {
+        for (const [id, user] of users) io.to(id).emit('garden', gardenView(user));
+    };
+    const roomPasswordOk = given => !password ||
+        crypto.timingSafeEqual(digest(typeof given === 'string' ? given : ''), digest(password));
 
     const clearSleepTimer = () => {
         if (sleepTimeout) clearTimeout(sleepTimeout);
@@ -135,6 +147,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const gifLimit = limiter(10, 30000);
         const nudgeLimit = limiter(3, 10000);
         const gameLimit = limiter(3, 10000);
+        const registerLimit = limiter(3, 60000);
 
         socket.emit('config', {
             needPassword: Boolean(password),
@@ -151,12 +164,52 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             catch (e) { console.error(`Lỗi sự kiện ${event}:`, e); }
         });
 
+        // ---------- Tài khoản (làm được trước khi vào phòng) ----------
+        // Tạo tài khoản / đăng nhập vẫn cần mật khẩu phòng, nên có token nghĩa là đã từng qua cửa
+        const authGate = raw => {
+            if (wrongPasswords.full()) return 'Sai quá nhiều lần, thử lại sau 1 phút';
+            if (!roomPasswordOk(raw?.roomPassword)) {
+                wrongPasswords.hit();
+                return 'Sai mật khẩu phòng';
+            }
+            return null;
+        };
+
+        socket.on('register', raw => {
+            const blocked = authGate(raw);
+            if (blocked) return socket.emit('authError', blocked);
+            if (registerLimit.full()) return socket.emit('authError', 'Tạo tài khoản chậm thôi nhé, thử lại sau 1 phút');
+            const result = accounts.register({
+                username: raw?.username,
+                password: raw?.password,
+                displayName: clean(raw?.displayName, 24),
+                avatar: cleanAvatar(raw?.avatar)
+            });
+            if (result.error) return socket.emit('authError', result.error);
+            registerLimit.hit();
+            socket.emit('authResult', result);
+        });
+
+        socket.on('login', raw => {
+            const blocked = authGate(raw);
+            if (blocked) return socket.emit('authError', blocked);
+            const result = accounts.login(raw ?? {});
+            if (result.error) {
+                wrongPasswords.hit();
+                return socket.emit('authError', result.error);
+            }
+            socket.emit('authResult', result);
+        });
+
+        socket.on('logout', token => accounts.logout(token));
+
         socket.on('join', raw => {
             const isNew = !users.has(socket.id);
-            if (password && isNew) {
+            const account = raw?.token ? accounts.fromToken(raw.token) : null;
+            if (raw?.token && !account) return socket.emit('sessionExpired', 'Phiên đăng nhập đã hết, đăng nhập lại nhé');
+            if (password && isNew && !account) {
                 if (wrongPasswords.full()) return socket.emit('joinError', 'Sai quá nhiều lần, thử lại sau 1 phút');
-                const given = typeof raw?.password === 'string' ? raw.password : '';
-                if (!crypto.timingSafeEqual(digest(given), digest(password))) {
+                if (!roomPasswordOk(raw?.password)) {
                     wrongPasswords.hit();
                     return socket.emit('joinError', 'Sai mật khẩu phòng');
                 }
@@ -171,11 +224,15 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 }
                 isAdmin = true;
             }
-            const name = clean(raw?.name, 24) || 'Khách';
+            // Có tài khoản thì tên và avatar lấy từ tài khoản
+            const name = account ? account.displayName : clean(raw?.name, 24) || 'Khách';
             const clientId = clean(raw?.clientId, 64) || socket.id;
-            users.set(socket.id, { name, clientId, avatar: cleanAvatar(raw?.avatar), status: clean(raw?.status, 24), isAdmin });
+            const avatar = account ? account.avatar : cleanAvatar(raw?.avatar);
+            const user = { name, clientId, avatar, status: clean(raw?.status, 24), isAdmin, account: account?.username || null };
+            users.set(socket.id, user);
             socket.join('room');
-            socket.emit('joined', { isAdmin });
+            socket.emit('joined', { isAdmin, account });
+            socket.emit('garden', gardenView(user));
             sendUsers();
             socket.emit('playback', room.playback());
             socket.emit('queue', room.queueState());
@@ -331,6 +388,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const avatar = cleanAvatar(raw);
             if (avatar === user.avatar) return;
             user.avatar = avatar;
+            if (user.account) accounts.setAvatar(user.account, avatar);
             sendUsers();
         });
 
@@ -482,6 +540,22 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             joined().emit('history', []);
             joined().emit('pinnedMessage', null);
             notice(`${name} đã dọn sạch lịch sử chat 🧹`);
+        });
+
+        // ---------- Khu vườn: điểm danh tưới cây ----------
+        on('gardenGet', (_, __, user) => socket.emit('garden', gardenView(user)));
+
+        on('checkIn', (_, name, user) => {
+            if (!user.account) return socket.emit('problem', 'Tạo tài khoản để điểm danh tưới cây nhé 🌱');
+            const before = gardenView(user).stage.index;
+            const result = gardenLib.checkIn(garden, user.account, now());
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            sendGarden();
+            notice(`💧 ${name} đã tưới cây${result.streak > 1 ? ` · chuỗi ${result.streak} ngày 🔥` : ''}`);
+            if (result.together) notice('🌿 Hôm nay cả hai cùng tưới, cây lớn gấp đôi!');
+            const after = gardenView(user).stage;
+            if (after.index > before) notice(`🎉 Cây đã lớn lên: ${after.emoji} ${after.name}!`);
         });
 
         // ---------- Mini game ----------

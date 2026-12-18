@@ -923,6 +923,74 @@ header { position: relative; z-index: 50; }
     .ttt-cell, .rps-hand, .game-waiting span { animation: none !important; }
 }
 
+/* ---------- Tài khoản ---------- */
+.auth-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line); }
+.auth-tabs button { flex: 1; padding: 7px 4px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.auth-tabs button.active { background: var(--accent-soft); color: var(--text); }
+.link-btn { padding: 0; text-decoration: underline; color: inherit; }
+.link-btn:hover { color: var(--text); }
+#joinBack { align-self: center; }
+
+/* ---------- Khu vườn ---------- */
+.garden-btn { position: relative; font-size: 18px; }
+.dot { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); border: 2px solid var(--bg); }
+.modal {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: rgba(5, 5, 12, 0.55);
+    backdrop-filter: blur(4px);
+    overflow-y: auto;
+}
+.modal-card { position: relative; width: min(380px, 100%); padding: 22px 20px 18px; margin: auto; background: var(--bg); animation: pop-in 0.22s ease-out; }
+.modal-close { position: absolute; top: 10px; right: 10px; }
+.garden { display: flex; flex-direction: column; align-items: stretch; gap: 10px; text-align: center; }
+.garden-title { margin: 0; font-size: 18px; }
+.garden-scene { position: relative; height: 150px; display: grid; place-items: end center; }
+.garden-tree {
+    position: relative;
+    z-index: 1;
+    font-size: 92px;
+    line-height: 1;
+    margin-bottom: 14px;
+    transform-origin: 50% 100%;
+    animation: sway 4s ease-in-out infinite;
+}
+.garden-soil {
+    position: absolute;
+    bottom: 4px;
+    width: 170px;
+    height: 30px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, #7a5134, #4a2f1d 70%, transparent 72%);
+    opacity: 0.85;
+}
+.garden-scene.thirsty .garden-tree { filter: grayscale(0.6) brightness(0.85); animation: none; transform: rotate(-6deg); }
+.garden-drops { position: absolute; top: 0; left: 0; right: 0; font-size: 22px; letter-spacing: 18px; opacity: 0; pointer-events: none; }
+.garden-scene.watered .garden-drops { animation: rain 1.2s ease-in forwards; }
+.garden-scene.watered .garden-tree { animation: grow 0.9s ease-out 0.6s, sway 4s ease-in-out 1.5s infinite; }
+@keyframes sway { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
+@keyframes rain { 0% { opacity: 0; transform: translateY(-10px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(70px); } }
+@keyframes grow { 50% { transform: scale(1.18); } }
+.garden-stage { font-weight: 700; }
+.garden-progress { height: 8px; border-radius: 999px; background: var(--raised); overflow: hidden; }
+.garden-progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #4ade80, #22c55e); transition: width 0.6s ease; }
+.garden-warn { font-size: 13px; color: var(--danger); }
+.garden .btn { align-self: center; padding: 11px 22px; }
+.garden-water:disabled { opacity: 0.6; }
+.garden-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.garden-people li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line); }
+.garden-person { font-weight: 600; font-size: 13.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.garden-people .small { flex: none; }
+.garden-hint, .garden-empty { margin: 0; }
+.garden-account { padding-top: 8px; border-top: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) {
+    .garden-tree, .garden-drops, .modal-card { animation: none !important; }
+}
+
 /* ---------- Tối ưu điện thoại ---------- */
 body { min-height: 100dvh; }
 .avatar-picker { flex-wrap: wrap; }

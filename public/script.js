@@ -131,7 +131,51 @@ sessionStorage.setItem("clientId", clientId);
 let password = sessionStorage.getItem("roomPassword") || "";
 let adminPassword = sessionStorage.getItem("adminPassword") || "";
 
-const join = () => socket.emit("join", { name: myName, password, adminPassword, clientId, avatar: myAvatar, status: myStatus });
+// Tài khoản: token lưu lâu dài, lần sau mở web là tự vào phòng
+let authToken = localStorage.getItem("authToken") || "";
+let myAccount = null;
+let authMode = "guest";
+
+const join = () => socket.emit("join", { name: myName, password, adminPassword, clientId, avatar: myAvatar, status: myStatus, token: authToken });
+
+function setAuthMode(mode) {
+    authMode = mode;
+    document.querySelectorAll("#authTabs button").forEach(b => {
+        b.classList.toggle("active", b.dataset.mode === mode);
+        b.setAttribute("aria-selected", b.dataset.mode === mode);
+    });
+    const login = mode === "login";
+    const guest = mode === "guest";
+    $("avatarPicker").hidden = login;
+    $("nameInput").hidden = login;
+    $("nameInput").required = !login;
+    $("nameInput").placeholder = mode === "register" ? "Tên hiển thị trong phòng (vd: An)" : "Tên của bạn";
+    $("userInput").hidden = $("userPassInput").hidden = guest;
+    $("userInput").required = $("userPassInput").required = !guest;
+    $("userPassInput").autocomplete = mode === "register" ? "new-password" : "current-password";
+    $("userPassInput").placeholder = mode === "register" ? "Mật khẩu (ít nhất 6 ký tự)" : "Mật khẩu tài khoản";
+    $("joinSubmit").textContent = { guest: "Vào phòng", login: "Đăng nhập", register: "Tạo tài khoản" }[mode];
+    $("joinError").hidden = true;
+}
+document.querySelectorAll("#authTabs button").forEach(b => { b.onclick = () => setAuthMode(b.dataset.mode); });
+// Đã đăng nhập thì không hiện màn vào phòng, tự vào luôn khi kết nối
+if (authToken) $("join").hidden = true;
+
+function showJoinScreen(mode, error = "") {
+    setAuthMode(mode);
+    $("joinBack").hidden = !myName;     // đang ở trong phòng (khách) thì cho quay lại
+    $("join").hidden = false;
+    $("joinError").textContent = error;
+    $("joinError").hidden = !error;
+}
+
+$("joinBack").onclick = () => { $("join").hidden = true; };
+
+function logout() {
+    socket.emit("logout", authToken);
+    localStorage.removeItem("authToken");
+    setTimeout(() => location.reload(), 200);   // chờ server nhận lệnh huỷ phiên
+}
 
 $("nameInput").value = localStorage.getItem("name") || "";
 $("nameInput").oninput = renderAvatarChoice;
@@ -151,14 +195,42 @@ $("adminToggle").onclick = () => {
 };
 $("joinForm").onsubmit = e => {
     e.preventDefault();
-    myName = $("nameInput").value.trim();
-    if (!myName) return;
     password = $("passInput").value;
     adminPassword = $("adminInput").hidden ? "" : $("adminInput").value;
-    localStorage.setItem("name", myName);
     $("joinError").hidden = true;
+    if (authMode !== "guest") {
+        const payload = { username: $("userInput").value.trim(), password: $("userPassInput").value, roomPassword: password };
+        if (authMode === "register") Object.assign(payload, { displayName: $("nameInput").value.trim(), avatar: myAvatar });
+        socket.emit(authMode, payload);
+        return;
+    }
+    myName = $("nameInput").value.trim();
+    if (!myName) return;
+    // Chọn vào làm khách thì bỏ phiên tài khoản cũ trên máy này
+    if (authToken) socket.emit("logout", authToken);
+    authToken = "";
+    localStorage.removeItem("authToken");
+    localStorage.setItem("name", myName);
     join();
 };
+
+socket.on("authResult", ({ token, account }) => {
+    authToken = token;
+    localStorage.setItem("authToken", token);
+    myName = account.displayName;
+    $("userPassInput").value = "";
+    join();
+});
+socket.on("authError", text => {
+    $("joinError").textContent = text;
+    $("joinError").hidden = false;
+});
+socket.on("sessionExpired", text => {
+    authToken = "";
+    localStorage.removeItem("authToken");
+    myName = "";
+    showJoinScreen("login", text);
+});
 
 socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch }) => {
     $("passInput").hidden = !needPassword;
@@ -177,6 +249,12 @@ socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch }) => {
 });
 socket.on("joined", data => {
     isAdmin = Boolean(data?.isAdmin);
+    myAccount = data?.account || null;
+    if (myAccount) {
+        myName = myAccount.displayName;
+        myAvatar = myAccount.avatar;
+        localStorage.setItem("avatar", myAvatar);
+    }
     $("clearChatBtn").hidden = !isAdmin;
     $("unpinBtn").hidden = !isAdmin;
     sessionStorage.setItem("roomPassword", password);
@@ -201,7 +279,7 @@ socket.on("joinError", text => {
 // Mất mạng rồi có lại thì tự vào lại phòng
 socket.on("connect", () => {
     $("offline").hidden = true;
-    if (myName) {
+    if (myName || authToken) {
         remote = null;      // server khởi động lại thì mã lượt đếm lại từ đầu
         loadedTurn = null;
         join();
@@ -1292,6 +1370,78 @@ function renderGame() {
         : null;
 
     $("game").replaceChildren(...[head, players, ...body, actions].filter(Boolean));
+}
+
+// ---------- Khu vườn: điểm danh tưới cây ----------
+let gardenState = null;
+
+function openGarden(open) {
+    $("gardenModal").hidden = !open;
+    if (open) socket.emit("gardenGet");     // qua nửa đêm thì lấy lại trạng thái "hôm nay"
+}
+$("gardenBtn").onclick = () => openGarden(true);
+$("gardenClose").onclick = () => openGarden(false);
+$("gardenModal").onclick = e => { if (e.target === $("gardenModal")) openGarden(false); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") openGarden(false); });
+
+socket.on("garden", view => {
+    const justWatered = gardenState && !gardenState.checkedIn && view.checkedIn;
+    gardenState = view;
+    $("gardenIcon").textContent = view.stage.emoji;
+    $("gardenDot").hidden = !myAccount || view.checkedIn;
+    renderGarden(justWatered);
+});
+
+function renderGarden(justWatered = false) {
+    const g = gardenState;
+    if (!g) return;
+    const tree = el("div", { className: `garden-scene ${g.thirsty ? "thirsty" : ""} ${justWatered ? "watered" : ""}` },
+        el("div", { className: "garden-drops", ariaHidden: "true" }, "💧💧💧"),
+        el("div", { className: "garden-tree" }, g.stage.emoji),
+        el("div", { className: "garden-soil" }));
+
+    const progress = el("div", { className: "garden-progress" },
+        el("div", { className: "garden-progress-fill" }));
+    progress.firstChild.style.width = `${Math.round(g.progress * 100)}%`;
+
+    let action;
+    if (!myAccount) {
+        action = el("button", { type: "button", className: "btn primary", onclick: () => { openGarden(false); showJoinScreen("register"); } },
+            "Tạo tài khoản để tưới cây");
+    } else {
+        action = el("button", {
+            type: "button",
+            className: "btn primary garden-water",
+            disabled: g.checkedIn,
+            onclick: () => socket.emit("checkIn")
+        }, g.checkedIn ? "✓ Hôm nay bạn đã tưới" : "💧 Điểm danh tưới cây");
+    }
+
+    const people = g.people.length
+        ? el("ul", { className: "garden-people" }, ...g.people.map(p => el("li", {},
+            el("span", { className: "garden-person" }, `${p.today ? "💧 " : ""}${p.name}`),
+            el("span", { className: "muted small" }, `🔥 ${p.streak} ngày · ${p.total} lần tưới`))))
+        : el("p", { className: "muted small garden-empty" }, "Chưa ai tưới cây. Bạn là người đầu tiên nhé!");
+
+    $("garden").replaceChildren(...[
+        el("h2", { className: "garden-title" }, "Khu vườn chung"),
+        tree,
+        el("div", { className: "garden-stage" }, `Cấp ${g.stage.index + 1}/${g.stage.count} · ${g.stage.name}`),
+        progress,
+        el("div", { className: "muted small garden-next" }, g.next
+            ? `Thêm ${g.next.left} lần tưới nữa để thành ${g.next.emoji} ${g.next.name}`
+            : "Cây đã kết trái, giỏi quá! 🎉"),
+        g.thirsty ? el("div", { className: "garden-warn" }, "🥀 Mấy ngày rồi chưa ai tưới, cây đang khát nước") : null,
+        action,
+        el("div", { className: "muted small garden-today" }, g.today.length ? `Hôm nay đã tưới: ${g.today.join(", ")}` : "Hôm nay chưa ai tưới"),
+        people,
+        el("p", { className: "muted small garden-hint" }, "Mỗi người tưới 1 lần/ngày · Cả hai cùng tưới: cây lớn ×2 · Tròn 7 ngày liên tiếp: thưởng thêm"),
+        myAccount
+            ? el("div", { className: "garden-account small muted" },
+                `Đang đăng nhập: @${myAccount.username} · `,
+                el("button", { type: "button", className: "link-btn", onclick: logout }, "Đăng xuất"))
+            : null
+    ].filter(Boolean));
 }
 
 renderGame();

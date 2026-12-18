@@ -20,13 +20,21 @@
             <div id="joinAvatar" class="avatar big"><i class="fas fa-headphones"></i></div>
             <h1>Listen With Me</h1>
             <p class="muted">Cùng nghe một bài, cùng một lúc.</p>
+            <div id="authTabs" class="auth-tabs" role="tablist" aria-label="Cách vào phòng">
+                <button type="button" role="tab" data-mode="guest" class="active">Khách</button>
+                <button type="button" role="tab" data-mode="login">Đăng nhập</button>
+                <button type="button" role="tab" data-mode="register">Tạo tài khoản</button>
+            </div>
             <div id="avatarPicker" class="avatar-picker" role="radiogroup" aria-label="Chọn avatar"></div>
+            <input id="userInput" maxlength="20" placeholder="Tên đăng nhập" autocomplete="username" autocapitalize="off" spellcheck="false" hidden>
+            <input id="userPassInput" type="password" maxlength="100" placeholder="Mật khẩu tài khoản" autocomplete="current-password" hidden>
             <input id="nameInput" maxlength="24" placeholder="Tên của bạn" autocomplete="nickname" required>
             <input id="passInput" type="password" maxlength="100" placeholder="Mật khẩu phòng" autocomplete="off" hidden>
             <button id="adminToggle" type="button" class="admin-toggle small muted" hidden>Vào với quyền Admin</button>
             <input id="adminInput" type="password" maxlength="100" placeholder="Mật khẩu Admin" autocomplete="off" hidden>
             <div id="joinError" class="join-error" role="alert" hidden></div>
-            <button class="btn primary" type="submit">Vào phòng</button>
+            <button id="joinSubmit" class="btn primary" type="submit">Vào phòng</button>
+            <button id="joinBack" type="button" class="link-btn small muted" hidden>← Quay lại phòng</button>
         </form>
     </div>
 
@@ -44,6 +52,7 @@
                     <div id="moodChips" class="mood-chips"></div>
                 </div>
                 <button id="myAvatarBtn" class="my-avatar" type="button" title="Đổi avatar" aria-label="Đổi avatar"></button>
+                <button id="gardenBtn" class="icon-btn garden-btn" type="button" title="Khu vườn: điểm danh tưới cây" aria-label="Khu vườn"><span id="gardenIcon">🌱</span><span id="gardenDot" class="dot" hidden></span></button>
                 <div class="popover-wrap">
                     <button id="statusBtn" class="icon-btn" type="button" title="Trạng thái tâm trạng" aria-label="Trạng thái tâm trạng" aria-expanded="false"><i class="fas fa-face-smile"></i></button>
                     <div id="statusMenu" class="card popover" hidden></div>
@@ -198,6 +207,13 @@
                 </div>
             </aside>
         </main>
+    </div>
+
+    <div id="gardenModal" class="modal" hidden>
+        <div class="card modal-card" role="dialog" aria-modal="true" aria-label="Khu vườn chung">
+            <button id="gardenClose" type="button" class="icon-btn modal-close" aria-label="Đóng"><i class="fas fa-xmark"></i></button>
+            <div id="garden" class="garden"></div>
+        </div>
     </div>
 
     <div id="toasts" class="toasts" aria-live="polite"></div>

@@ -15,6 +15,9 @@ Nghe nhạc YouTube chung theo thời gian thực.
 - Mật khẩu phòng (`ROOM_PASSWORD`)
 - Lưu tạm kết quả tìm kiếm 6 giờ
 - Chế độ nghe nhạc: thu nhỏ video, tắt hiệu ứng nền
+- Tài khoản (tuỳ chọn): đăng ký / đăng nhập, nhớ đăng nhập trên máy, vẫn vào được bằng chế độ Khách
+- Khu vườn chung 🌱: mỗi tài khoản điểm danh 1 lần/ngày để tưới cây, cây lớn qua 7 cấp; cả hai cùng tưới trong ngày được ×2, tròn 7 ngày liên tiếp được thưởng
+- Mini game cho 2 người (tab Game): Oẳn tù tì thắng 2 ván, Tic-tac-toe 3×3; người khác vào xem được, kết quả đăng lên chat
 
 ## Chạy
 ```
@@ -34,6 +37,6 @@ npm test
 - `room.js`: logic hàng đợi và phát nhạc
 - `public/`: giao diện
 
-Lịch sử chat và hàng đợi được giữ lại nếu đặt `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` (lấy tại console.upstash.com). Sau khi khởi động lại, bài đang phát ở trạng thái tạm dừng. Không đặt thì chỉ nằm trong bộ nhớ.
+Lịch sử chat, hàng đợi, tài khoản và khu vườn được giữ lại nếu đặt `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` (lấy tại console.upstash.com). Sau khi khởi động lại, bài đang phát ở trạng thái tạm dừng. Không đặt thì chỉ nằm trong bộ nhớ.
 
 Kết quả tìm kiếm lưu tạm luôn nằm trong bộ nhớ.

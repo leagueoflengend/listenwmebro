@@ -625,3 +625,95 @@ test('game qua socket: mời, nhận lời, đánh, người xem không huỷ đ
     await binh('gameClose');
     assert.strictEqual(lastGame('c'), null);
 });
+
+// ---------- Tài khoản & khu vườn ----------
+const { createAccounts } = require('../accounts');
+const gardenLib = require('../garden');
+const DAY = 86400000;
+const noon = Date.UTC(2026, 0, 10, 5);      // 12h trưa giờ Việt Nam
+
+test('tài khoản: đăng ký, đăng nhập, token, đăng xuất', () => {
+    let saved = null;
+    const acc = createAccounts(null, { onChange: d => { saved = JSON.parse(JSON.stringify(d)); } });
+    assert.ok(acc.register({ username: 'A', password: '123456' }).error);          // quá ngắn
+    assert.ok(acc.register({ username: 'an nguyen', password: '123456' }).error);  // có dấu cách
+    assert.ok(acc.register({ username: 'an', password: '123' }).error);
+    const { token, account } = acc.register({ username: 'An_99', password: 'matkhau', displayName: 'An' });
+    assert.deepStrictEqual(account, { username: 'an_99', displayName: 'An', avatar: '' });
+    assert.ok(acc.register({ username: 'an_99', password: 'khac123' }).error);     // trùng tên
+    assert.ok(!JSON.stringify(saved).includes('matkhau'));                         // không lưu mật khẩu gốc
+    assert.ok(!JSON.stringify(saved).includes(token));                             // không lưu token gốc
+
+    assert.strictEqual(acc.fromToken(token).displayName, 'An');
+    assert.ok(acc.login({ username: 'an_99', password: 'sai-roi' }).error);
+    assert.ok(acc.login({ username: 'khong-co', password: 'matkhau' }).error);
+    const second = acc.login({ username: 'AN_99', password: 'matkhau' });
+    assert.strictEqual(second.account.username, 'an_99');
+
+    // Tải lại từ dữ liệu đã lưu vẫn đăng nhập được
+    const reloaded = createAccounts(saved);
+    assert.strictEqual(reloaded.fromToken(token).username, 'an_99');
+    reloaded.logout(token);
+    assert.strictEqual(reloaded.fromToken(token), null);
+    assert.ok(reloaded.fromToken(second.token));
+});
+
+test('khu vườn: 1 lần/ngày, chuỗi ngày, cả hai cùng tưới được gấp đôi', () => {
+    const g = gardenLib.createGarden(null);
+    assert.deepStrictEqual(gardenLib.checkIn(g, 'an', noon), { gained: 1, together: false, streak: 1 });
+    assert.ok(gardenLib.checkIn(g, 'an', noon + 3600000).error);
+    assert.deepStrictEqual(gardenLib.checkIn(g, 'binh', noon), { gained: 2, together: true, streak: 1 });
+    assert.strictEqual(g.growth, 3);
+
+    const view = gardenLib.viewGarden(g, 'an', u => u.toUpperCase(), noon);
+    assert.strictEqual(view.stage.name, 'Nảy mầm');
+    assert.strictEqual(view.checkedIn, true);
+    assert.deepStrictEqual(view.today, ['AN', 'BINH']);
+    assert.strictEqual(gardenLib.viewGarden(g, 'khach', undefined, noon).checkedIn, false);
+
+    // 23h59 và 0h01 giờ Việt Nam là hai ngày khác nhau
+    const lateNight = Date.UTC(2026, 0, 10, 16, 59);
+    assert.ok(gardenLib.checkIn(g, 'an', lateNight).error);
+    assert.strictEqual(gardenLib.checkIn(g, 'an', lateNight + 120000).streak, 2);
+
+    // Tưới đủ 7 ngày liên tiếp thì được thưởng
+    for (let d = 2; d < 6; d++) gardenLib.checkIn(g, 'an', noon + d * DAY);
+    assert.strictEqual(gardenLib.checkIn(g, 'an', noon + 6 * DAY).gained, 3);
+
+    // Bỏ lỡ một ngày thì chuỗi về 0; quá 3 ngày cây khát nước
+    const later = gardenLib.viewGarden(g, 'an', undefined, noon + 10 * DAY);
+    assert.strictEqual(later.people.find(p => p.name === 'an').streak, 0);
+    assert.strictEqual(later.thirsty, true);
+    assert.strictEqual(gardenLib.checkIn(g, 'an', noon + 10 * DAY).streak, 1);
+});
+
+test('tài khoản qua socket: cần mật khẩu phòng, token vào thẳng, khách không tưới được', () => {
+    const { io, log, connect } = fakeServer();
+    let garden = null;
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false, password: 'bimat', now: () => noon,
+        saveGarden: g => { garden = g; } });
+    const last = (event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
+
+    const a = connect('a');
+    a('register', { username: 'an', password: 'matkhau', displayName: 'An', roomPassword: 'sai' });
+    assert.strictEqual(last('authError', 'a'), 'Sai mật khẩu phòng');
+    a('register', { username: 'an', password: 'matkhau', displayName: 'An', roomPassword: 'bimat', avatar: '🐰' });
+    const { token } = last('authResult', 'a');
+
+    // Có token thì không cần nhập lại mật khẩu phòng, tên lấy từ tài khoản
+    a('join', { name: 'Giả mạo', token, clientId: 'a' });
+    assert.strictEqual(last('joined', 'a').account.displayName, 'An');
+    assert.deepStrictEqual(last('users').map(u => u.name), ['An']);
+    a('checkIn');
+    assert.strictEqual(garden.growth, 1);
+    assert.strictEqual(last('garden', 'a').checkedIn, true);
+    assert.match(log.findLast(e => e.event === 'notice').data, /An đã tưới cây/);
+
+    const b = connect('b');
+    b('join', { token: 'token-gia' });
+    assert.ok(last('sessionExpired', 'b'));
+    b('join', { name: 'Khách', password: 'bimat', clientId: 'b' });
+    b('checkIn');
+    assert.match(last('problem', 'b'), /Tạo tài khoản/);
+    assert.strictEqual(garden.growth, 1);
+});
