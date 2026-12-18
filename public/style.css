@@ -801,3 +801,92 @@ header { position: relative; z-index: 50; }
     transition: transform 0.12s, background 0.12s;
 }
 .emoji-item:hover { background: var(--accent-soft); transform: scale(1.14); }
+
+/* ---------- Tối ưu điện thoại ---------- */
+body { min-height: 100dvh; }
+.avatar-picker { flex-wrap: wrap; }
+.tab { white-space: nowrap; }
+/* Vùng chạm thanh tiến trình to hơn thanh hiển thị */
+.progress-bar::before { content: ""; position: absolute; inset: -10px 0; }
+/* Màn đăng nhập cuộn được khi màn hình thấp (xoay ngang, bàn phím mở) */
+.join { overflow-y: auto; }
+.join::before { position: fixed; }
+.join-card { margin: auto; }
+
+/* Màn cảm ứng không có hover: hiện sẵn những thứ chỉ hiện khi rê chuột */
+@media (hover: none) {
+    .msg-actions { opacity: 1; }
+    .progress-thumb { transform: translateY(-50%) scale(1); }
+    .reaction:hover, .avatar-option:hover, .emoji-item:hover, .play-hero:not(:disabled):hover { transform: none; }
+}
+
+@media (max-width: 900px) {
+    .panel { height: min(560px, calc(100dvh - 110px)); min-height: 380px; }
+}
+
+@media (max-width: 520px) {
+    .app {
+        padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+                 calc(20px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    }
+    main { gap: 12px; }
+    .stage { gap: 10px; }
+
+    /* Header: icon gọn, chip tâm trạng không đẩy tràn */
+    header { margin-bottom: 10px; }
+    .header-right { flex-wrap: wrap; justify-content: flex-end; }
+    .online { gap: 6px; min-width: 0; }
+    .mood-chip { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Màn đăng nhập */
+    .join { padding: 14px; }
+    .join-card { padding: 26px 18px; }
+    .avatar-picker { gap: 2px; }
+    .avatar-option { padding: 6px 7px; }
+
+    /* Khung đang phát: rule .now cũ (flex-wrap) làm khung cột bị kéo rộng theo tên bài */
+    .studio-now { flex-wrap: nowrap; padding: 14px; gap: 10px; }
+    .now-top { min-width: 0; gap: 10px; }
+    .now-info { flex-basis: auto; }
+    .now-quick { gap: 0; }
+    .now-quick .icon-btn { width: 38px; height: 38px; }
+    .studio-controls { margin-left: 0; gap: 4px; }
+    .transport, .controls-right { gap: 4px; }
+    .controls .icon-btn { width: 42px; height: 42px; }
+    .controls .play-hero { width: 52px; height: 52px; }
+
+    /* Thả cảm xúc: một hàng vuốt ngang thay vì 2 hàng to */
+    .reactions-row { flex-wrap: nowrap; gap: 8px; }
+    .reactions {
+        flex: 1;
+        min-width: 0;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        padding: 3px 2px;
+        scrollbar-width: none;
+        -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
+        mask-image: linear-gradient(90deg, #000 85%, transparent);
+    }
+    .reactions::-webkit-scrollbar { display: none; }
+    .reaction { flex: none; width: 42px; height: 42px; }
+    .nudge-btn { flex: none; }
+
+    /* Tìm kiếm */
+    .search-bar { gap: 4px; padding: 6px 6px 6px 14px; }
+    .search-bar .btn { padding: 10px 14px; }
+    .results { max-height: 60dvh; }
+    .result img { width: 76px; }
+
+    /* Tab & chat */
+    .tab { padding: 9px 4px; font-size: 14px; }
+    .badge { margin-left: 2px; }
+    .chat-bar { gap: 4px; padding: 8px; }
+    .chat-bar .icon-btn { width: 40px; height: 40px; }
+    .msg-row { max-width: 96%; }
+    .emoji-panel { grid-template-columns: repeat(7, 1fr); }
+    .emoji-item { height: 40px; }
+    .gif-grid img { height: 72px; }
+    .popover { max-width: calc(100vw - 24px); }
+    .toasts { bottom: calc(16px + env(safe-area-inset-bottom)); }
+}
