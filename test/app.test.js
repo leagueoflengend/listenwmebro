@@ -535,3 +535,93 @@ test('admin ghim tin nhắn, dọn chat và config có loveSince', () => {
     assert.deepStrictEqual(replaced, []);
     assert.strictEqual(last(log, 'pinnedMessage'), null);
 });
+
+// ---------- Mini game ----------
+const games = require('../games');
+const An = { id: 'an', name: 'An' };
+const Binh = { id: 'binh', name: 'Bình' };
+
+test('tic-tac-toe: đúng lượt, thắng theo hàng, không đánh đè', () => {
+    const g = games.createGame('ttt', An);
+    assert.strictEqual(g.status, 'waiting');
+    assert.ok(games.joinGame(g, An));                 // không tự chơi với mình
+    assert.strictEqual(games.joinGame(g, Binh), null);
+    assert.strictEqual(g.status, 'playing');
+    assert.ok(games.play(g, 'binh', 0).error);        // chưa tới lượt
+    games.play(g, 'an', 0);
+    assert.ok(games.play(g, 'binh', 0).error);        // ô đã có quân
+    games.play(g, 'binh', 3);
+    games.play(g, 'an', 1);
+    games.play(g, 'binh', 4);
+    games.play(g, 'an', 2);
+    assert.strictEqual(g.status, 'over');
+    assert.strictEqual(g.winner, 0);
+    assert.deepStrictEqual(g.line, [0, 1, 2]);
+    assert.ok(games.play(g, 'binh', 5).error);
+    assert.match(games.summary(g), /An thắng Bình/);
+    assert.ok(games.joinGame(g, { id: 'c', name: 'C' }));
+});
+
+test('tic-tac-toe: hoà khi kín bàn, chơi lại đổi người đi trước', () => {
+    const g = games.createGame('ttt', An);
+    games.joinGame(g, Binh);
+    // X O X / X O O / O X X
+    for (const [p, cell] of [['an', 0], ['binh', 1], ['an', 2], ['binh', 4], ['an', 3], ['binh', 5], ['an', 7], ['binh', 6], ['an', 8]])
+        assert.deepStrictEqual(games.play(g, p, cell), {});
+    assert.strictEqual(g.winner, 'draw');
+    assert.ok(games.rematch(g, 'nguoi-xem'));
+    assert.strictEqual(games.rematch(g, 'an'), null);
+    assert.strictEqual(g.status, 'playing');
+    assert.strictEqual(g.turn, 1);
+    assert.ok(g.board.every(c => c === null));
+});
+
+test('oẳn tù tì: giấu lựa chọn đến khi cả hai chọn, thắng 2 ván là thắng', () => {
+    const g = games.createGame('rps', An);
+    games.joinGame(g, Binh);
+    assert.ok(games.play(g, 'an', 'bomb').error);
+    assert.deepStrictEqual(games.play(g, 'an', 'rock'), {});
+    assert.ok(games.play(g, 'an', 'paper').error);    // không đổi ý được
+
+    const binhView = games.viewGame(g, 'binh');
+    assert.strictEqual(binhView.myPick, null);
+    assert.deepStrictEqual(binhView.picked, [true, false]);
+    assert.ok(!JSON.stringify(binhView).includes('rock'));
+    assert.strictEqual(games.viewGame(g, 'an').myPick, 'rock');
+
+    const { round } = games.play(g, 'binh', 'scissors');
+    assert.deepStrictEqual(round, { round: 1, picks: ['rock', 'scissors'], winner: 0 });
+    games.play(g, 'an', 'paper'); games.play(g, 'binh', 'paper');      // hoà không tính điểm
+    assert.deepStrictEqual(g.score, [1, 0]);
+    games.play(g, 'an', 'rock'); games.play(g, 'binh', 'paper');
+    games.play(g, 'an', 'scissors'); games.play(g, 'binh', 'rock');
+    assert.strictEqual(g.status, 'over');
+    assert.strictEqual(g.winner, 1);
+    assert.match(games.summary(g), /Bình thắng An 2–1/);
+    assert.strictEqual(games.viewGame(g, 'khach').me, -1);
+});
+
+test('game qua socket: mời, nhận lời, đánh, người xem không huỷ được', async () => {
+    const { io, log, connect } = fakeServer();
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false });
+    const an = connect('a'); const binh = connect('b'); const cuong = connect('c');
+    an('join', { name: 'An', clientId: 'an' });
+    binh('join', { name: 'Bình', clientId: 'binh' });
+    cuong('join', { name: 'Cường', clientId: 'cuong' });
+    const lastGame = target => log.findLast(e => e.event === 'game' && e.target === target).data;
+
+    await an('gameCreate', { type: 'nope' });
+    assert.strictEqual(lastGame('a'), null);
+    await an('gameCreate', { type: 'rps' });
+    assert.strictEqual(lastGame('b').status, 'waiting');
+    await cuong('gameCreate', { type: 'ttt' });         // đang có ván thì không tạo mới
+    assert.strictEqual(lastGame('c').type, 'rps');
+    await binh('gameJoin');
+    await an('gameMove', 'rock');
+    assert.strictEqual(lastGame('b').myPick, null);
+    assert.strictEqual(lastGame('a').myPick, 'rock');
+    await cuong('gameClose');
+    assert.strictEqual(lastGame('c').status, 'playing');
+    await binh('gameClose');
+    assert.strictEqual(lastGame('c'), null);
+});

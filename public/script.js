@@ -858,6 +858,8 @@ document.querySelectorAll(".tab").forEach(tab => {
         $("tab-queue").hidden = tab.dataset.tab !== "queue";
         $("tab-saved").hidden = tab.dataset.tab !== "saved";
         $("tab-chat").hidden = tab.dataset.tab !== "chat";
+        $("tab-game").hidden = tab.dataset.tab !== "game";
+        if (gameOpen()) $("gameDot").hidden = true;
         if (chatOpen()) {
             setUnread(0);
             $("messages").scrollTop = $("messages").scrollHeight;
@@ -1128,5 +1130,170 @@ function setCompact(on) {
 $("compactBtn").onclick = () => setCompact(!document.documentElement.classList.contains("compact"));
 setCompact(localStorage.getItem("compact") === "1");
 
+// ---------- Mini game: Oẳn tù tì & Tic-tac-toe ----------
+const RPS = {
+    rock: { emoji: "✊", label: "Búa" },
+    paper: { emoji: "✋", label: "Bao" },
+    scissors: { emoji: "✌️", label: "Kéo" }
+};
+const GAMES = {
+    rps: { icon: "✊✋✌️", name: "Oẳn tù tì", desc: "Ai thắng 2 ván trước thì thắng" },
+    ttt: { icon: "❌⭕", name: "Tic-tac-toe", desc: "Xếp 3 quân thẳng hàng trên bàn 3×3" }
+};
+const MARKS = ["✕", "◯"];
+const REVEAL_MS = 1100;     // thời gian "Oẳn… tù… tì!" trước khi lật bài
+
+let gameState = null;
+let shownRound = 0;
+let revealUntil = 0;
+let lastBoard = null;
+
+function gameOpen() { return !$("tab-game").hidden; }
+const gameButton = (text, onclick, className = "btn primary") => el("button", { type: "button", className, onclick }, text);
+
+// Có việc cần mình làm: được mời, tới lượt, hoặc chưa chọn
+function gameNeedsMe(g) {
+    if (!g) return false;
+    if (g.status === "waiting") return g.me === -1;
+    if (g.status !== "playing" || g.me === -1) return false;
+    return g.type === "ttt" ? g.turn === g.me : !g.myPick;
+}
+
+socket.on("game", state => {
+    const first = gameState === null;
+    gameState = state;
+    if (state?.type === "rps" && state.last && state.last.round !== shownRound) {
+        // Vào giữa chừng thì không diễn lại ván cũ
+        if (!first) {
+            revealUntil = Date.now() + REVEAL_MS;
+            setTimeout(renderGame, REVEAL_MS);
+        }
+        shownRound = state.last.round;
+    }
+    if (!state?.last) shownRound = 0;
+    $("gameDot").hidden = gameOpen() || !gameNeedsMe(state);
+    renderGame();
+});
+
+function gameMenu() {
+    return el("div", { className: "game-menu" },
+        el("p", { className: "muted small game-hint" }, "Mời mọi người trong phòng chơi cùng. Người nhận lời đầu tiên sẽ là đối thủ."),
+        ...Object.entries(GAMES).map(([type, g]) => el("div", { className: "game-card" },
+            el("div", { className: "game-card-icon" }, g.icon),
+            el("div", { className: "game-card-info" },
+                el("div", { className: "game-card-name" }, g.name),
+                el("div", { className: "muted small" }, g.desc)),
+            gameButton("Mời chơi", () => socket.emit("gameCreate", { type })))));
+}
+
+function gameResultText(g) {
+    if (g.winner === "draw") return "🤝 Hoà rồi!";
+    if (g.winner === g.me) return "🎉 Bạn thắng rồi!";
+    if (g.me !== -1) return "😢 Bạn thua mất rồi";
+    return `🏆 ${g.players[g.winner]} thắng!`;
+}
+
+function renderTtt(g) {
+    const yourTurn = g.status === "playing" && g.turn === g.me;
+    const status = g.status === "over" ? gameResultText(g)
+        : yourTurn ? `Tới lượt bạn (${MARKS[g.me]})`
+        : `Lượt của ${g.players[g.turn]} (${MARKS[g.turn]})`;
+    // Chỉ quân vừa đánh mới có hiệu ứng hiện ra
+    const before = lastBoard;
+    lastBoard = g.board;
+    const board = el("div", { className: `ttt-board ${yourTurn ? "my-turn" : ""}` }, ...g.board.map((cell, i) => {
+        const fresh = cell !== null && before?.[i] === null;
+        const button = el("button", {
+            type: "button",
+            className: `ttt-cell ${cell === null ? "" : `mark-${cell}`} ${fresh ? "fresh" : ""} ${g.line?.includes(i) ? "win" : ""}`,
+            disabled: !yourTurn || cell !== null,
+            onclick: () => socket.emit("gameMove", i)
+        }, cell === null ? "" : MARKS[cell]);
+        button.setAttribute("aria-label", `Ô ${i + 1}${cell === null ? "" : `: ${MARKS[cell]}`}`);
+        return button;
+    }));
+    return [el("div", { className: `game-status ${yourTurn ? "hot" : ""}` }, status), board];
+}
+
+function renderRps(g) {
+    const revealing = Date.now() < revealUntil;
+    const parts = [];
+
+    // Khu lật bài: rung nắm đấm rồi mới hiện lựa chọn của hai bên
+    if (g.last) {
+        const [a, b] = g.last.picks;
+        const result = g.last.winner === "draw" ? "Hoà ván này" : `${g.players[g.last.winner]} thắng ván ${g.last.round}`;
+        parts.push(el("div", { className: `rps-reveal ${revealing ? "shaking" : "shown"}` },
+            el("span", { className: "rps-hand left" }, revealing ? "✊" : RPS[a].emoji),
+            el("span", { className: "rps-vs" }, revealing ? "Oẳn… tù… tì!" : result),
+            el("span", { className: "rps-hand right" }, revealing ? "✊" : RPS[b].emoji)));
+    }
+
+    if (revealing) return parts;    // đang lật bài: chưa hiện ván sau
+    if (g.status === "over") {
+        parts.push(el("div", { className: "game-status hot" }, gameResultText(g)));
+        return parts;
+    }
+
+    // Ai đã chọn, ai đang nghĩ (không lộ là chọn gì)
+    parts.push(el("div", { className: "rps-picked" }, ...g.players.map((name, i) =>
+        el("span", { className: g.picked[i] ? "done" : "" }, g.picked[i] ? `✓ ${name} đã chọn` : `${name} đang nghĩ…`))));
+
+    if (g.me !== -1) {
+        if (g.myPick) {
+            parts.push(el("div", { className: "game-status" }, `Bạn chọn ${RPS[g.myPick].emoji} ${RPS[g.myPick].label}. Chờ ${g.players[1 - g.me]}…`));
+        } else {
+            parts.push(el("div", { className: "game-status hot" }, `Ván ${g.round}: chọn đi!`));
+            parts.push(el("div", { className: "rps-picks" }, ...Object.entries(RPS).map(([pick, { emoji, label }]) =>
+                el("button", { type: "button", className: "rps-pick", onclick: () => socket.emit("gameMove", pick) },
+                    el("span", {}, emoji), el("small", {}, label)))));
+        }
+    } else {
+        parts.push(el("div", { className: "game-status muted" }, `Ván ${g.round} · bạn đang xem`));
+    }
+    return parts;
+}
+
+function renderGame() {
+    const g = gameState;
+    if (g?.type !== "ttt") lastBoard = null;
+    if (!g) return $("game").replaceChildren(gameMenu());
+    const info = GAMES[g.type];
+    const isPlayer = g.me !== -1;
+
+    const head = el("div", { className: "game-head" },
+        el("div", { className: "game-title" }, `${info.icon} ${info.name}`),
+        // Người xem chỉ thấy "Dọn ván" khi đang chơi (dùng khi người chơi bỏ đi giữa chừng)
+        g.status === "playing" || (g.status === "waiting" && isPlayer)
+            ? gameButton(isPlayer ? (g.status === "waiting" ? "Huỷ lời mời" : "Huỷ ván") : "Dọn ván", () => socket.emit("gameClose"), "btn ghost small")
+            : null);
+
+    // Hai người chơi, kèm quân (caro) hoặc điểm (oẳn tù tì)
+    const tag = i => g.type === "ttt" ? MARKS[i] : String(g.score[i]);
+    const seat = i => el("div", { className: `game-player ${g.me === i ? "me" : ""}` },
+        el("span", { className: "game-player-name" }, g.players[i] ? `${g.players[i]}${g.me === i ? " (bạn)" : ""}` : "Đang chờ…"),
+        g.players[i] ? el("b", { className: `game-tag tag-${i}` }, tag(i)) : null);
+    const players = el("div", { className: "game-players" }, seat(0), el("span", { className: "muted small" }, "vs"), seat(1));
+
+    let body;
+    if (g.status === "waiting") {
+        body = isPlayer
+            ? [el("div", { className: "game-status" }, "Đang chờ người nhận lời…"), el("div", { className: "game-waiting" }, el("span"), el("span"), el("span"))]
+            : [el("div", { className: "game-status hot" }, `${g.players[0]} mời bạn chơi ${info.name}!`),
+               gameButton("Nhận lời chơi", () => socket.emit("gameJoin"))];
+    } else {
+        body = g.type === "ttt" ? renderTtt(g) : renderRps(g);
+    }
+
+    const actions = g.status === "over" && !(g.type === "rps" && Date.now() < revealUntil)
+        ? el("div", { className: "game-actions" },
+            isPlayer ? gameButton("Chơi lại", () => socket.emit("gameRematch")) : null,
+            gameButton("Chọn trò khác", () => socket.emit("gameClose"), "btn ghost"))
+        : null;
+
+    $("game").replaceChildren(...[head, players, ...body, actions].filter(Boolean));
+}
+
+renderGame();
 renderQueue();
 document.body.append(el("script", { src: "https://www.youtube.com/iframe_api" }));

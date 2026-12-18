@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { parseVideoId, parsePlaylistId, isVideoId } = require('./public/youtube-id');
 const { parseGifUrl } = require('./gifs');
 const { createCache } = require('./cache');
+const games = require('./games');
 
 const REACTIONS = ['❤️', '🥰', '😘', '🤗', '🔥', '😂', '👏', '🥳', '😮', '🥹', '😢', '😴'];
 const AVATARS = ['🐰', '🐴', '🐱', '🐶', '🐻', '🦊', '🐼'];     // '' = avatar chữ cái mặc định
@@ -65,6 +66,13 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const sendFavorites = () => { joined().emit('favorites', favorites); saveFavorites(favorites); };
     const sendSleepTimer = () => joined().emit('sleepTimer', sleepTimer);
 
+    // Mỗi phòng một ván game; mỗi người nhận bản riêng vì lựa chọn oẳn tù tì được giấu
+    let game = null;
+    const sendGame = () => {
+        for (const [id, user] of users) io.to(id).emit('game', games.viewGame(game, user.clientId));
+    };
+    const isOnline = clientId => [...users.values()].some(u => u.clientId === clientId);
+
     const clearSleepTimer = () => {
         if (sleepTimeout) clearTimeout(sleepTimeout);
         sleepTimeout = null;
@@ -126,6 +134,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const reactLimit = limiter(8, 3000);
         const gifLimit = limiter(10, 30000);
         const nudgeLimit = limiter(3, 10000);
+        const gameLimit = limiter(3, 10000);
 
         socket.emit('config', {
             needPassword: Boolean(password),
@@ -175,6 +184,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('sleepTimer', sleepTimer);
             socket.emit('pinnedMessage', pinnedMessage);
             socket.emit('history', history.map(m => forViewer(m, clientId)));
+            socket.emit('game', games.viewGame(game, clientId));
             if (isNew) socket.to('room').emit('notice', `${name} vừa vào phòng`);
         });
 
@@ -472,6 +482,56 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             joined().emit('history', []);
             joined().emit('pinnedMessage', null);
             notice(`${name} đã dọn sạch lịch sử chat 🧹`);
+        });
+
+        // ---------- Mini game ----------
+        on('gameCreate', (raw, name, { clientId }) => {
+            const type = raw?.type;
+            if (!games.GAME_TYPES.includes(type)) return;
+            if (game && game.status !== 'over') return socket.emit('problem', 'Đang có một ván chưa xong');
+            if (gameLimit.full()) return socket.emit('problem', 'Mời từ từ thôi nhé 😄');
+            gameLimit.hit();
+            game = games.createGame(type, { id: clientId, name });
+            sendGame();
+            notice(`🎮 ${name} mời chơi ${games.GAME_NAMES[type]}! Vào tab Game để nhận lời`);
+        });
+
+        on('gameJoin', (_, name, { clientId }) => {
+            if (!game) return;
+            const error = games.joinGame(game, { id: clientId, name });
+            if (error) return socket.emit('problem', error);
+            sendGame();
+            notice(`🎮 ${name} đã nhận lời, bắt đầu ${games.GAME_NAMES[game.type]}!`);
+        });
+
+        on('gameMove', (move, _, { clientId }) => {
+            if (!game) return;
+            const result = games.play(game, clientId, move);
+            if (result.error) return socket.emit('problem', result.error);
+            sendGame();
+            if (game.status === 'over') notice(games.summary(game));
+        });
+
+        on('gameRematch', (_, name, { clientId }) => {
+            if (!game) return;
+            const error = games.rematch(game, clientId);
+            if (error) return socket.emit('problem', error);
+            sendGame();
+            notice(`🎮 ${name} bắt đầu ván ${games.GAME_NAMES[game.type]} mới`);
+        });
+
+        // Người chơi huỷ được bất cứ lúc nào; người xem chỉ dọn được ván đã xong hoặc có người chơi đã rời phòng
+        on('gameClose', (_, name, { clientId }) => {
+            if (!game) return;
+            const isPlayer = game.players.some(p => p.id === clientId);
+            const abandoned = game.players.some(p => !isOnline(p.id));
+            if (game.status !== 'over' && !isPlayer && !abandoned)
+                return socket.emit('problem', 'Chỉ người chơi mới huỷ được ván đang chơi');
+            const unfinished = game.status !== 'over';
+            const type = game.type;
+            game = null;
+            sendGame();
+            if (unfinished) notice(`${name} đã huỷ ván ${games.GAME_NAMES[type]}`);
         });
 
         on('react', (emoji, name) => {

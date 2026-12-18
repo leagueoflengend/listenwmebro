@@ -802,6 +802,127 @@ header { position: relative; z-index: 50; }
 }
 .emoji-item:hover { background: var(--accent-soft); transform: scale(1.14); }
 
+/* ---------- Mini game ---------- */
+.game-body { overflow-y: auto; }
+.game { display: flex; flex-direction: column; align-items: stretch; gap: 14px; padding: 14px; }
+.game-hint { margin: 0 2px; text-align: center; }
+.game-menu { display: flex; flex-direction: column; gap: 10px; }
+.game-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+}
+.game-card-icon { font-size: 19px; flex: none; min-width: 52px; text-align: center; white-space: nowrap; }
+.game-card-info { flex: 1; min-width: 0; }
+.game-card-name { font-weight: 700; }
+
+.game-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.game-title { font-weight: 700; font-size: 16px; }
+.game-players { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.game-player {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+}
+.game-player.me { border-color: var(--accent); background: var(--accent-soft); }
+.game-player-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-tag { font-size: 17px; flex: none; }
+.tag-0 { color: var(--accent); }
+.tag-1 { color: var(--danger); }
+.game-status { text-align: center; font-weight: 600; }
+.game-status.hot { color: var(--accent); }
+.game-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.game > .btn { align-self: center; }
+
+.game-waiting { display: flex; justify-content: center; gap: 6px; }
+.game-waiting span { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: waitDot 1s ease-in-out infinite; }
+.game-waiting span:nth-child(2) { animation-delay: 0.15s; }
+.game-waiting span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes waitDot { 50% { transform: translateY(-7px); opacity: 0.5; } }
+
+/* Tic-tac-toe */
+.ttt-board {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    width: min(100%, 270px);
+    align-self: center;
+}
+.ttt-cell {
+    aspect-ratio: 1;
+    border-radius: 14px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    font-size: 40px;
+    font-weight: 700;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    transition: background 0.15s, transform 0.15s;
+}
+.ttt-cell:disabled { opacity: 1; }
+.my-turn .ttt-cell:not(:disabled):hover { background: var(--accent-soft); }
+.ttt-cell.mark-0 { color: var(--accent); }
+.ttt-cell.mark-1 { color: var(--danger); }
+.ttt-cell.fresh { animation: markIn 0.25s ease-out; }
+.ttt-cell.win { background: var(--accent-soft); border-color: var(--accent); animation: winPulse 0.8s ease-in-out 2; }
+@keyframes markIn { from { transform: scale(0.3); opacity: 0; } }
+@keyframes winPulse { 50% { transform: scale(1.08); } }
+
+/* Oẳn tù tì */
+.rps-reveal {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 6px;
+    border-radius: 16px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+}
+.rps-hand { font-size: 46px; line-height: 1; flex: none; }
+.rps-hand.right { transform: scaleX(-1); }
+.rps-vs { flex: 1; text-align: center; font-weight: 600; font-size: 13.5px; }
+.rps-reveal.shaking .rps-hand.left { animation: shakeL 0.36s ease-in-out 3; }
+.rps-reveal.shaking .rps-hand.right { animation: shakeR 0.36s ease-in-out 3; }
+.rps-reveal.shown .rps-hand { animation: markIn 0.3s ease-out; }
+.rps-reveal.shown .rps-hand.right { animation-name: markInFlip; }
+@keyframes shakeL { 50% { transform: translateY(-14px) rotate(-12deg); } }
+@keyframes shakeR { 0%, 100% { transform: scaleX(-1); } 50% { transform: scaleX(-1) translateY(-14px) rotate(-12deg); } }
+@keyframes markInFlip { from { transform: scaleX(-1) scale(0.3); opacity: 0; } to { transform: scaleX(-1); } }
+.rps-picked { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.rps-picked .done { color: var(--accent); font-weight: 600; }
+.rps-picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.rps-pick {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 14px 6px 10px;
+    border-radius: 16px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    transition: transform 0.15s, background 0.15s, border-color 0.15s;
+}
+.rps-pick span { font-size: 38px; line-height: 1; }
+.rps-pick small { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.rps-pick:hover { background: var(--accent-soft); border-color: var(--accent); transform: translateY(-3px); }
+.rps-pick:active { transform: scale(0.94); }
+@media (prefers-reduced-motion: reduce) {
+    .ttt-cell, .rps-hand, .game-waiting span { animation: none !important; }
+}
+
 /* ---------- Tối ưu điện thoại ---------- */
 body { min-height: 100dvh; }
 .avatar-picker { flex-wrap: wrap; }

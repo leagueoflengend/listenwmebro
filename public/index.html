@@ -139,6 +139,7 @@
                     <button class="tab active" data-tab="queue" role="tab">Hàng đợi <span id="queueCount" class="badge">0</span></button>
                     <button class="tab" data-tab="saved" role="tab">Đã lưu <span id="savedCount" class="badge">0</span></button>
                     <button class="tab" data-tab="chat" role="tab">Chat <span id="unread" class="badge hot" hidden>0</span></button>
+                    <button class="tab" data-tab="game" role="tab">Game <span id="gameDot" class="badge hot" hidden>!</span></button>
                 </div>
 
                 <div id="tab-queue" class="tab-body">
@@ -190,6 +191,10 @@
                         <button id="clearChatBtn" type="button" class="icon-btn danger" title="Dọn sạch chat (Admin)" aria-label="Dọn sạch chat" hidden><i class="fas fa-broom"></i></button>
                         <button class="icon-btn solid" aria-label="Gửi"><i class="fas fa-paper-plane"></i></button>
                     </form>
+                </div>
+
+                <div id="tab-game" class="tab-body game-body" hidden>
+                    <div id="game" class="game"></div>
                 </div>
             </aside>
         </main>
