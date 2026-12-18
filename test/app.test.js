@@ -669,6 +669,10 @@ test('khu vườn: 1 lần/ngày, chuỗi ngày, cả hai cùng tưới được
     assert.strictEqual(view.stage.name, 'Nảy mầm');
     assert.strictEqual(view.checkedIn, true);
     assert.deepStrictEqual(view.today, ['AN', 'BINH']);
+    assert.strictEqual(view.date, '2026-01-10');
+    assert.deepStrictEqual(view.calendar['2026-01-10'], { me: true, count: 2 });
+    assert.deepStrictEqual(view.me, { streak: 1, total: 1 });
+    assert.strictEqual(gardenLib.viewGarden(g, null, undefined, noon).calendar['2026-01-10'].me, false);
     assert.strictEqual(gardenLib.viewGarden(g, 'khach', undefined, noon).checkedIn, false);
 
     // 23h59 và 0h01 giờ Việt Nam là hai ngày khác nhau

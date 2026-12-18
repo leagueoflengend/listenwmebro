@@ -52,7 +52,7 @@
                     <div id="moodChips" class="mood-chips"></div>
                 </div>
                 <button id="myAvatarBtn" class="my-avatar" type="button" title="Đổi avatar" aria-label="Đổi avatar"></button>
-                <button id="gardenBtn" class="icon-btn garden-btn" type="button" title="Khu vườn: điểm danh tưới cây" aria-label="Khu vườn"><span id="gardenIcon">🌱</span><span id="gardenDot" class="dot" hidden></span></button>
+                <button id="gardenBtn" class="icon-btn garden-btn" type="button" title="Điểm danh tưới cây" aria-label="Điểm danh"><i class="fas fa-seedling"></i><span id="gardenDot" class="dot" hidden></span></button>
                 <div class="popover-wrap">
                     <button id="statusBtn" class="icon-btn" type="button" title="Trạng thái tâm trạng" aria-label="Trạng thái tâm trạng" aria-expanded="false"><i class="fas fa-face-smile"></i></button>
                     <div id="statusMenu" class="card popover" hidden></div>
@@ -209,17 +209,22 @@
         </main>
     </div>
 
-    <div id="gardenModal" class="modal" hidden>
-        <div class="card modal-card" role="dialog" aria-modal="true" aria-label="Khu vườn chung">
-            <button id="gardenClose" type="button" class="icon-btn modal-close" aria-label="Đóng"><i class="fas fa-xmark"></i></button>
-            <div id="garden" class="garden"></div>
+    <section id="checkinPage" class="checkin-page" aria-label="Điểm danh" hidden>
+        <div class="checkin-wrap">
+            <div class="checkin-top">
+                <button id="checkinBack" type="button" class="icon-btn" title="Về phòng nghe nhạc" aria-label="Về phòng nghe nhạc"><i class="fas fa-arrow-left"></i></button>
+                <h2>Điểm danh</h2>
+                <span id="checkinDate" class="muted small"></span>
+            </div>
+            <div id="checkin" class="checkin"></div>
         </div>
-    </div>
+    </section>
 
     <div id="toasts" class="toasts" aria-live="polite"></div>
 
     <script src="/socket.io/socket.io.js"></script>
     <script src="youtube-id.js"></script>
+    <script src="tree.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

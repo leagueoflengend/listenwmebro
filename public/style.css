@@ -931,64 +931,170 @@ header { position: relative; z-index: 50; }
 .link-btn:hover { color: var(--text); }
 #joinBack { align-self: center; }
 
-/* ---------- Khu vườn ---------- */
-.garden-btn { position: relative; font-size: 18px; }
+/* ---------- Trang Điểm danh ---------- */
+.garden-btn { position: relative; }
+.garden-btn i { color: #4ade80; }
 .dot { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); border: 2px solid var(--bg); }
-.modal {
+body.checkin-open { overflow: hidden; }
+.checkin-page {
     position: fixed;
     inset: 0;
-    z-index: 70;
-    display: grid;
-    place-items: center;
-    padding: 16px;
-    background: rgba(5, 5, 12, 0.55);
-    backdrop-filter: blur(4px);
+    z-index: 40;
     overflow-y: auto;
+    background: radial-gradient(120% 55% at 50% 0%, rgba(74, 222, 128, 0.16), transparent 60%), var(--bg);
+    animation: ckIn 0.25s ease-out;
 }
-.modal-card { position: relative; width: min(380px, 100%); padding: 22px 20px 18px; margin: auto; background: var(--bg); animation: pop-in 0.22s ease-out; }
-.modal-close { position: absolute; top: 10px; right: 10px; }
-.garden { display: flex; flex-direction: column; align-items: stretch; gap: 10px; text-align: center; }
-.garden-title { margin: 0; font-size: 18px; }
-.garden-scene { position: relative; height: 150px; display: grid; place-items: end center; }
-.garden-tree {
-    position: relative;
-    z-index: 1;
-    font-size: 92px;
-    line-height: 1;
-    margin-bottom: 14px;
-    transform-origin: 50% 100%;
-    animation: sway 4s ease-in-out infinite;
+@keyframes ckIn { from { opacity: 0; transform: translateY(14px); } }
+.checkin-wrap {
+    max-width: 560px;
+    margin: 0 auto;
+    padding: max(10px, env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom));
 }
-.garden-soil {
+.checkin-top {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0 12px;
+    background: linear-gradient(var(--bg) 70%, transparent);
+}
+.checkin-top h2 { margin: 0; flex: 1; font-size: 20px; }
+.checkin { display: flex; flex-direction: column; gap: 14px; }
+.ck-card {
+    padding: 16px;
+    border-radius: 22px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 var(--shine), 0 14px 40px rgba(0, 0, 0, 0.16);
+    backdrop-filter: blur(20px);
+}
+.ck-card h3 { margin: 0; font-size: 15px; }
+.ck-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+
+/* Cảnh vườn */
+.ck-hero { display: flex; flex-direction: column; gap: 8px; padding: 0 0 16px; overflow: hidden; text-align: center; }
+.ck-hero > :not(.ck-scene) { margin-left: 16px; margin-right: 16px; }
+.ck-scene { position: relative; height: 270px; overflow: hidden; background: linear-gradient(#bfe6ff, #e3f6ff 55%, #f2fbf4); }
+:root:not(.light) .ck-scene { background: linear-gradient(#17204a, #2f437e 58%, #4d64a0); }
+.ck-tree { position: absolute; left: 50%; bottom: -8px; width: 300px; transform: translateX(-50%); }
+.ck-tree svg { display: block; width: 100%; height: auto; }
+.ck-tree .t-plant { transform-origin: 120px 206px; animation: ckSway 5s ease-in-out infinite; }
+@keyframes ckSway { 0%, 100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.2deg); } }
+.ck-scene.thirsty .ck-tree { filter: saturate(0.35) brightness(0.92); }
+.ck-scene.thirsty .t-plant { animation: none; transform: rotate(-4deg); }
+.ck-sun {
     position: absolute;
-    bottom: 4px;
-    width: 170px;
-    height: 30px;
+    top: 22px;
+    right: 30px;
+    width: 46px;
+    height: 46px;
     border-radius: 50%;
-    background: radial-gradient(ellipse at center, #7a5134, #4a2f1d 70%, transparent 72%);
-    opacity: 0.85;
+    background: radial-gradient(circle, #fff6b0, #ffd23f 60%, #ffb703);
+    box-shadow: 0 0 40px rgba(255, 210, 63, 0.7);
 }
-.garden-scene.thirsty .garden-tree { filter: grayscale(0.6) brightness(0.85); animation: none; transform: rotate(-6deg); }
-.garden-drops { position: absolute; top: 0; left: 0; right: 0; font-size: 22px; letter-spacing: 18px; opacity: 0; pointer-events: none; }
-.garden-scene.watered .garden-drops { animation: rain 1.2s ease-in forwards; }
-.garden-scene.watered .garden-tree { animation: grow 0.9s ease-out 0.6s, sway 4s ease-in-out 1.5s infinite; }
-@keyframes sway { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
-@keyframes rain { 0% { opacity: 0; transform: translateY(-10px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(70px); } }
-@keyframes grow { 50% { transform: scale(1.18); } }
-.garden-stage { font-weight: 700; }
-.garden-progress { height: 8px; border-radius: 999px; background: var(--raised); overflow: hidden; }
-.garden-progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #4ade80, #22c55e); transition: width 0.6s ease; }
-.garden-warn { font-size: 13px; color: var(--danger); }
-.garden .btn { align-self: center; padding: 11px 22px; }
-.garden-water:disabled { opacity: 0.6; }
-.garden-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; text-align: left; }
-.garden-people li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line); }
-.garden-person { font-weight: 600; font-size: 13.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.garden-people .small { flex: none; }
-.garden-hint, .garden-empty { margin: 0; }
-.garden-account { padding-top: 8px; border-top: 1px solid var(--line); }
+:root:not(.light) .ck-sun { background: radial-gradient(circle at 35% 35%, #fffbe6, #e3dcc0); box-shadow: 0 0 30px rgba(255, 250, 220, 0.45); }
+.ck-cloud { position: absolute; left: -90px; height: 22px; border-radius: 999px; background: rgba(255, 255, 255, 0.9); }
+.ck-cloud::before, .ck-cloud::after { content: ""; position: absolute; border-radius: 50%; background: inherit; }
+.ck-cloud::before { width: 28px; height: 28px; top: -14px; left: 12px; }
+.ck-cloud::after { width: 20px; height: 20px; top: -9px; left: 34px; }
+.ck-cloud.c1 { width: 70px; top: 50px; animation: ckCloud 38s linear infinite; }
+.ck-cloud.c2 { width: 54px; top: 92px; opacity: 0.75; animation: ckCloud 52s linear -22s infinite; }
+:root:not(.light) .ck-cloud { background: rgba(255, 255, 255, 0.16); }
+@keyframes ckCloud { to { transform: translateX(760px); } }
+
+/* Mưa khi vừa tưới, sáng lên khi cây lên cấp */
+.ck-rain { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.ck-rain span {
+    position: absolute;
+    top: -20px;
+    width: 6px;
+    height: 12px;
+    border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+    background: linear-gradient(#d4f1ff, #38bdf8);
+}
+.ck-rain span:nth-child(1) { left: 30%; animation-delay: 0s; }
+.ck-rain span:nth-child(2) { left: 36%; animation-delay: 0.3s; }
+.ck-rain span:nth-child(3) { left: 42%; animation-delay: 0.1s; }
+.ck-rain span:nth-child(4) { left: 48%; animation-delay: 0.45s; }
+.ck-rain span:nth-child(5) { left: 53%; animation-delay: 0.2s; }
+.ck-rain span:nth-child(6) { left: 58%; animation-delay: 0.55s; }
+.ck-rain span:nth-child(7) { left: 63%; animation-delay: 0.05s; }
+.ck-rain span:nth-child(8) { left: 68%; animation-delay: 0.35s; }
+.ck-rain span:nth-child(9) { left: 45%; animation-delay: 0.65s; }
+.ck-scene.watered .ck-rain { opacity: 1; }
+.ck-scene.watered .ck-rain span { animation-name: ckDrop; animation-duration: 0.9s; animation-timing-function: ease-in; animation-iteration-count: 2; animation-fill-mode: forwards; }
+@keyframes ckDrop { 80% { opacity: 1; } to { transform: translateY(230px); opacity: 0; } }
+.ck-scene.watered .t-plant { animation: ckGrow 0.8s ease-out 1s, ckSway 5s ease-in-out 1.8s infinite; }
+@keyframes ckGrow { 50% { transform: scale(1.06); } }
+.ck-scene.grew .ck-tree { animation: ckGlow 1.6s ease-out; }
+@keyframes ckGlow { 0% { filter: brightness(1.7) drop-shadow(0 0 24px #fff); } 100% { filter: none; } }
+
+.ck-stage { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; }
+.ck-level { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #22c55e; background: rgba(74, 222, 128, 0.18); }
+.ck-stage strong { font-size: 19px; }
+.ck-progress { height: 10px; border-radius: 999px; background: var(--raised); overflow: hidden; }
+.ck-progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #86efac, #22c55e); transition: width 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ck-warn { font-size: 13px; color: var(--danger); }
+
+/* Nút điểm danh */
+.ck-action { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.ck-action p { margin: 0; }
+.ck-btn {
+    width: 100%;
+    padding: 15px;
+    border-radius: 16px;
+    font-size: 16px;
+    font-weight: 700;
+    color: #fff;
+    background: linear-gradient(135deg, #38bdf8, #22c55e);
+    box-shadow: 0 10px 26px rgba(34, 197, 94, 0.35);
+    transition: transform 0.15s, filter 0.15s;
+}
+.ck-btn:not(:disabled):hover { filter: brightness(1.08); transform: translateY(-1px); }
+.ck-btn:not(:disabled):active { transform: scale(0.97); }
+.ck-btn.done { opacity: 1; color: #22c55e; background: var(--raised); box-shadow: none; border: 1px solid rgba(34, 197, 94, 0.35); }
+.ck-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; margin-top: 4px; }
+.ck-stats div { display: flex; flex-direction: column; gap: 2px; padding: 10px 6px; border-radius: 14px; background: var(--raised); }
+.ck-stats b { font-size: 22px; }
+.ck-stats span { font-size: 11.5px; color: var(--muted); }
+
+/* Lịch tháng */
+.ck-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.ck-weekdays { margin-bottom: 4px; }
+.ck-weekdays span { text-align: center; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.ck-day {
+    aspect-ratio: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 11px;
+    font-size: 12.5px;
+    background: var(--raised);
+}
+.ck-day.empty { background: none; }
+.ck-day b { font-weight: 600; line-height: 1.15; }
+.ck-day i { min-height: 12px; font-size: 11px; font-style: normal; line-height: 1; }
+.ck-day.mine { background: rgba(56, 189, 248, 0.2); }
+.ck-day.both { background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(244, 114, 182, 0.28)); }
+.ck-day.other i { font-size: 18px; color: var(--muted); }
+.ck-day.today { outline: 2px solid #22c55e; outline-offset: -2px; }
+.ck-day.future { opacity: 0.4; }
+.ck-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin-top: 10px; }
+
+/* Bảng tưới cây */
+.ck-people ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ck-people li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px; background: var(--raised); }
+.ck-rank { width: 24px; text-align: center; font-weight: 700; }
+.ck-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-tick { width: 14px; font-weight: 700; color: #22c55e; }
+.ck-rules ul { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+.ck-account { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+
 @media (prefers-reduced-motion: reduce) {
-    .garden-tree, .garden-drops, .modal-card { animation: none !important; }
+    .checkin-page, .ck-tree, .ck-tree .t-plant, .ck-cloud, .ck-rain span { animation: none !important; }
 }
 
 /* ---------- Tối ưu điện thoại ---------- */

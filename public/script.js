@@ -1372,76 +1372,159 @@ function renderGame() {
     $("game").replaceChildren(...[head, players, ...body, actions].filter(Boolean));
 }
 
-// ---------- Khu vườn: điểm danh tưới cây ----------
+// ---------- Trang Điểm danh: tưới cây chung mỗi ngày ----------
 let gardenState = null;
+let shownStage = null;
+const CHECKIN_HASH = "#diem-danh";
+const WEEKDAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
-function openGarden(open) {
-    $("gardenModal").hidden = !open;
-    if (open) socket.emit("gardenGet");     // qua nửa đêm thì lấy lại trạng thái "hôm nay"
+// Có link riêng #diem-danh: mở thẳng được, nút Back của điện thoại cũng đóng được
+function syncCheckinPage() {
+    const open = location.hash === CHECKIN_HASH;
+    $("checkinPage").hidden = !open;
+    document.body.classList.toggle("checkin-open", open);
+    if (open) {
+        socket.emit("gardenGet");       // qua nửa đêm thì lấy lại trạng thái "hôm nay"
+        $("checkinPage").scrollTop = 0;
+    }
 }
-$("gardenBtn").onclick = () => openGarden(true);
-$("gardenClose").onclick = () => openGarden(false);
-$("gardenModal").onclick = e => { if (e.target === $("gardenModal")) openGarden(false); };
-document.addEventListener("keydown", e => { if (e.key === "Escape") openGarden(false); });
+window.addEventListener("hashchange", syncCheckinPage);
+let openedFromApp = false;     // mở từ nút trong app thì "quay lại" = lùi lịch sử
+$("gardenBtn").onclick = () => {
+    openedFromApp = true;
+    location.hash = CHECKIN_HASH;
+};
+$("checkinBack").onclick = () => {
+    if (openedFromApp) {
+        history.back();
+    } else {
+        history.replaceState(null, "", location.pathname + location.search);
+        syncCheckinPage();
+    }
+    openedFromApp = false;
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("checkinPage").hidden) $("checkinBack").click(); });
+syncCheckinPage();
 
 socket.on("garden", view => {
     const justWatered = gardenState && !gardenState.checkedIn && view.checkedIn;
+    const grew = shownStage !== null && view.stage.index > shownStage;
+    shownStage = view.stage.index;
     gardenState = view;
-    $("gardenIcon").textContent = view.stage.emoji;
     $("gardenDot").hidden = !myAccount || view.checkedIn;
-    renderGarden(justWatered);
+    renderCheckin({ justWatered, grew });
 });
 
-function renderGarden(justWatered = false) {
+function card(className, ...children) {
+    return el("div", { className: `ck-card ${className}` }, ...children);
+}
+
+function renderCalendar(g) {
+    const [y, m, d] = g.date.split("-").map(Number);
+    const first = new Date(Date.UTC(y, m - 1, 1));
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const offset = (first.getUTCDay() + 6) % 7;        // tuần bắt đầu từ thứ Hai
+    const cells = [];
+    for (let i = 0; i < offset; i++) cells.push(el("span", { className: "ck-day empty" }));
+    for (let day = 1; day <= daysInMonth; day++) {
+        const key = `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        const info = g.calendar[key];
+        const cls = ["ck-day"];
+        let mark = "";
+        if (info?.count >= 2) { cls.push("both"); mark = "💞"; }
+        else if (info?.me) { cls.push("mine"); mark = "💧"; }
+        else if (info) { cls.push("other"); mark = "·"; }
+        if (day === d) cls.push("today");
+        if (day > d) cls.push("future");
+        const cell = el("span", { className: cls.join(" ") }, el("b", {}, String(day)), el("i", {}, mark));
+        cell.title = info ? `${info.count} người tưới${info.me ? " (có bạn)" : ""}` : "";
+        cells.push(cell);
+    }
+    const watered = Object.keys(g.calendar).filter(k => k.startsWith(g.date.slice(0, 7)) && g.calendar[k].me).length;
+    return card("ck-calendar",
+        el("div", { className: "ck-card-head" },
+            el("h3", {}, `Tháng ${m}, ${y}`),
+            el("span", { className: "muted small" }, myAccount ? `Bạn đã tưới ${watered} ngày` : "")),
+        el("div", { className: "ck-grid ck-weekdays" }, ...WEEKDAYS.map(w => el("span", {}, w))),
+        el("div", { className: "ck-grid" }, ...cells),
+        el("div", { className: "ck-legend muted small" },
+            el("span", {}, "💧 Bạn tưới"), el("span", {}, "💞 Cả hai cùng tưới"), el("span", {}, "· Người khác tưới")));
+}
+
+function renderCheckin({ justWatered = false, grew = false } = {}) {
     const g = gardenState;
     if (!g) return;
-    const tree = el("div", { className: `garden-scene ${g.thirsty ? "thirsty" : ""} ${justWatered ? "watered" : ""}` },
-        el("div", { className: "garden-drops", ariaHidden: "true" }, "💧💧💧"),
-        el("div", { className: "garden-tree" }, g.stage.emoji),
-        el("div", { className: "garden-soil" }));
+    const [y, m, d] = g.date.split("-");
+    $("checkinDate").textContent = `${d}/${m}/${y}`;
 
-    const progress = el("div", { className: "garden-progress" },
-        el("div", { className: "garden-progress-fill" }));
-    progress.firstChild.style.width = `${Math.round(g.progress * 100)}%`;
+    // Cảnh vườn: trời, mây, cây vẽ SVG
+    const scene = el("div", { className: `ck-scene ${g.thirsty ? "thirsty" : ""} ${justWatered ? "watered" : ""} ${grew ? "grew" : ""}` },
+        el("span", { className: "ck-sun" }),
+        el("span", { className: "ck-cloud c1" }),
+        el("span", { className: "ck-cloud c2" }),
+        el("div", { className: "ck-rain" }, ...Array.from({ length: 9 }, () => el("span"))),
+        el("div", { className: "ck-tree" }));
+    scene.lastChild.innerHTML = treeSvg(g.stage.index);     // SVG dựng từ số liệu cố định trong tree.js
 
+    const fill = el("div", { className: "ck-progress-fill" });
+    fill.style.width = `${Math.round(g.progress * 100)}%`;
+    const hero = card("ck-hero",
+        scene,
+        el("div", { className: "ck-stage" },
+            el("span", { className: "ck-level" }, `Cấp ${g.stage.index + 1}/${g.stage.count}`),
+            el("strong", {}, g.stage.name)),
+        el("div", { className: "ck-progress" }, fill),
+        el("div", { className: "muted small" }, g.next
+            ? `Còn ${g.next.left} lần tưới nữa để lên ${g.next.name}`
+            : "Cây đã kết trái rồi, hai bạn giỏi quá! 🎉"),
+        g.thirsty ? el("div", { className: "ck-warn" }, "Mấy ngày rồi chưa ai tưới, cây đang khát nước 🥀") : null);
+
+    // Nút điểm danh + số liệu của mình
     let action;
     if (!myAccount) {
-        action = el("button", { type: "button", className: "btn primary", onclick: () => { openGarden(false); showJoinScreen("register"); } },
-            "Tạo tài khoản để tưới cây");
+        action = card("ck-action",
+            el("p", { className: "muted" }, "Tạo tài khoản để điểm danh, giữ chuỗi ngày và cùng nuôi cây nhé."),
+            el("button", { type: "button", className: "ck-btn", onclick: () => showJoinScreen("register") }, "Tạo tài khoản"));
     } else {
-        action = el("button", {
-            type: "button",
-            className: "btn primary garden-water",
-            disabled: g.checkedIn,
-            onclick: () => socket.emit("checkIn")
-        }, g.checkedIn ? "✓ Hôm nay bạn đã tưới" : "💧 Điểm danh tưới cây");
+        const stats = el("div", { className: "ck-stats" },
+            el("div", {}, el("b", {}, String(g.me?.streak || 0)), el("span", {}, "ngày liên tiếp 🔥")),
+            el("div", {}, el("b", {}, String(g.me?.total || 0)), el("span", {}, "lần đã tưới 💧")),
+            el("div", {}, el("b", {}, String(g.growth)), el("span", {}, "điểm của cây 🌳")));
+        action = card("ck-action",
+            el("button", {
+                type: "button",
+                className: `ck-btn ${g.checkedIn ? "done" : ""}`,
+                disabled: g.checkedIn,
+                onclick: () => socket.emit("checkIn")
+            }, g.checkedIn ? "Đã điểm danh hôm nay ✓" : "Điểm danh & tưới cây"),
+            el("div", { className: "muted small" }, g.checkedIn
+                ? "Mai quay lại tưới tiếp để giữ chuỗi nhé"
+                : g.today.length ? `${g.today.join(", ")} đã tưới hôm nay, tưới cùng để cây lớn ×2!` : "Hôm nay chưa ai tưới"),
+            stats);
     }
 
-    const people = g.people.length
-        ? el("ul", { className: "garden-people" }, ...g.people.map(p => el("li", {},
-            el("span", { className: "garden-person" }, `${p.today ? "💧 " : ""}${p.name}`),
-            el("span", { className: "muted small" }, `🔥 ${p.streak} ngày · ${p.total} lần tưới`))))
-        : el("p", { className: "muted small garden-empty" }, "Chưa ai tưới cây. Bạn là người đầu tiên nhé!");
+    const people = card("ck-people",
+        el("div", { className: "ck-card-head" }, el("h3", {}, "Bảng tưới cây")),
+        g.people.length
+            ? el("ol", {}, ...g.people.map((p, i) => el("li", { className: p.today ? "today" : "" },
+                el("span", { className: "ck-rank" }, ["🥇", "🥈", "🥉"][i] || String(i + 1)),
+                el("span", { className: "ck-name" }, p.name),
+                el("span", { className: "muted small" }, `🔥 ${p.streak} · 💧 ${p.total}`),
+                el("span", { className: "ck-tick" }, p.today ? "✓" : ""))))
+            : el("p", { className: "muted small" }, "Chưa ai tưới cây. Bạn là người đầu tiên nhé!"));
 
-    $("garden").replaceChildren(...[
-        el("h2", { className: "garden-title" }, "Khu vườn chung"),
-        tree,
-        el("div", { className: "garden-stage" }, `Cấp ${g.stage.index + 1}/${g.stage.count} · ${g.stage.name}`),
-        progress,
-        el("div", { className: "muted small garden-next" }, g.next
-            ? `Thêm ${g.next.left} lần tưới nữa để thành ${g.next.emoji} ${g.next.name}`
-            : "Cây đã kết trái, giỏi quá! 🎉"),
-        g.thirsty ? el("div", { className: "garden-warn" }, "🥀 Mấy ngày rồi chưa ai tưới, cây đang khát nước") : null,
-        action,
-        el("div", { className: "muted small garden-today" }, g.today.length ? `Hôm nay đã tưới: ${g.today.join(", ")}` : "Hôm nay chưa ai tưới"),
-        people,
-        el("p", { className: "muted small garden-hint" }, "Mỗi người tưới 1 lần/ngày · Cả hai cùng tưới: cây lớn ×2 · Tròn 7 ngày liên tiếp: thưởng thêm"),
-        myAccount
-            ? el("div", { className: "garden-account small muted" },
-                `Đang đăng nhập: @${myAccount.username} · `,
-                el("button", { type: "button", className: "link-btn", onclick: logout }, "Đăng xuất"))
-            : null
-    ].filter(Boolean));
+    const rules = card("ck-rules",
+        el("h3", {}, "Luật chơi"),
+        el("ul", {},
+            el("li", {}, "Mỗi người điểm danh 1 lần mỗi ngày (giờ Việt Nam), mỗi lần +1 điểm cho cây."),
+            el("li", {}, "Hai người cùng tưới trong một ngày: cây được ×2."),
+            el("li", {}, "Tròn mỗi 7 ngày liên tiếp: thưởng thêm +2."),
+            el("li", {}, "Quá 3 ngày không ai tưới cây sẽ héo, nhưng không bị mất cấp.")),
+        myAccount ? el("div", { className: "ck-account small muted" },
+            `Đang đăng nhập: @${myAccount.username} · `,
+            el("button", { type: "button", className: "link-btn", onclick: logout }, "Đăng xuất")) : null);
+
+    $("checkin").replaceChildren(hero, action, renderCalendar(g), people, rules);
 }
 
 renderGame();

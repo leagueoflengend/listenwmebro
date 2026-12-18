@@ -11,7 +11,7 @@ const STAGES = [
     { at: 60, emoji: '🍎', name: 'Kết trái' }
 ];
 const THIRSTY_DAYS = 3;     // quá 3 ngày không ai tưới thì cây khát nước (không bị trừ điểm)
-const KEEP_DAYS = 30;
+const KEEP_DAYS = 40;       // đủ để vẽ lịch cả tháng
 
 const vnDate = time => new Date(time + 7 * 3600 * 1000).toISOString().slice(0, 10);
 const dayDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
@@ -61,7 +61,19 @@ function viewGarden(garden, viewer, displayName = u => u, time = Date.now()) {
     const stage = STAGES[index];
     const next = STAGES[index + 1] || null;
     const lastDay = Object.keys(garden.days).sort().pop();
+    // Lịch: ngày nào có ai tưới, mình có tưới không
+    const calendar = {};
+    for (const [day, list] of Object.entries(garden.days)) {
+        if (dayDiff(day, today) < KEEP_DAYS) calendar[day] = { me: Boolean(viewer && list.includes(viewer)), count: list.length };
+    }
+    const mine = viewer && garden.people[viewer];
     return {
+        date: today,
+        calendar,
+        me: mine ? {
+            streak: mine.last && dayDiff(mine.last, today) <= 1 ? mine.streak : 0,
+            total: mine.total
+        } : null,
         growth: garden.growth,
         stage: { ...stage, index, count: STAGES.length },
         next: next && { ...next, left: next.at - garden.growth },
