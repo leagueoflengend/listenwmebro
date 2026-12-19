@@ -22,6 +22,11 @@ Nghe nhạc YouTube chung theo thời gian thực.
 - Đồ cho bé: mua nơ (chọn màu), mũ tiệc, kính tròn, vòng cổ chuông cho từng bé; bé mặc luôn, thay ra mặc lại miễn phí
 - Bé chạy chơi trong phòng nhạc: các bé đi lon ton dưới khung nhạc, bấm vào thì bé nhảy lên và nói chuyện
 - Admin (đặt `ADMIN_PASSWORD`): vào phòng với "Vào với quyền Admin", hoặc đang đăng nhập thì bấm "Quyền Admin" cuối trang Điểm danh; trong tab Shop có khung 👑 Admin để tặng xu / bữa ăn / bánh cho bất kỳ tài khoản nào (tối đa 10.000 mỗi lần) và cho cây ra trái ngay; mỗi lần làm chat đều báo cho cả phòng
+- Bảng điều khiển 👑 Admin (tab 👑 cạnh tab Game, chỉ Admin thấy):
+  - 📢 Thông báo nổi bật hiện trên màn hình của cả phòng
+  - 🔒 Khoá điều khiển nhạc: người khác chỉ nghe và chat, không thêm / bỏ qua / tua / xếp bài được; ⚡ Phát ngay một bài trong hàng đợi; xoá hết hàng đợi; dọn chat
+  - 👥 Người trong phòng: cấm chat / cho chat lại, trao hoặc thu quyền Admin, mời ra khỏi phòng, chặn (không vào lại được tới khi bỏ chặn hoặc server khởi động lại)
+  - 🔑 Tài khoản: tặng / thu lại xu, đổi tên hiển thị, đặt lại mật khẩu, đăng xuất khỏi mọi máy
 - Mini game cho 2 người (tab Game): Oẳn tù tì thắng 2 ván, Tic-tac-toe 3×3; người khác vào xem được, kết quả đăng lên chat
 
 ## Chạy

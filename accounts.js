@@ -72,6 +72,40 @@ function createAccounts(saved, { onChange = () => {}, now = Date.now } = {}) {
             onChange(data);
         },
 
+        // Admin: đăng xuất tài khoản khỏi mọi máy
+        revokeSessions(username) {
+            let count = 0;
+            for (const [key, s] of Object.entries(data.sessions)) {
+                if (s.username === username) { delete data.sessions[key]; count++; }
+            }
+            if (count) onChange(data);
+            return count;
+        },
+
+        // Admin: đặt lại mật khẩu, mọi phiên cũ bị huỷ
+        setPassword(username, password) {
+            const user = Object.hasOwn(data.users, username) ? data.users[username] : null;
+            if (!user) return { error: 'Không có tài khoản này' };
+            if (typeof password !== 'string' || password.length < 6 || password.length > 100)
+                return { error: 'Mật khẩu cần từ 6 đến 100 ký tự' };
+            user.salt = crypto.randomBytes(16).toString('hex');
+            user.hash = hashPassword(password, user.salt);
+            for (const [key, s] of Object.entries(data.sessions)) if (s.username === username) delete data.sessions[key];
+            onChange(data);
+            return {};
+        },
+
+        // Admin: đổi tên hiển thị
+        setDisplayName(username, displayName) {
+            const user = Object.hasOwn(data.users, username) ? data.users[username] : null;
+            const shown = typeof displayName === 'string' ? displayName.trim().slice(0, 24) : '';
+            if (!user) return { error: 'Không có tài khoản này' };
+            if (!shown) return { error: 'Nhập tên hiển thị mới' };
+            user.displayName = shown;
+            onChange(data);
+            return { displayName: shown };
+        },
+
         displayName: username => data.users[username]?.displayName || username,
         exists: username => typeof username === 'string' && Object.hasOwn(data.users, username),
         // Danh sách tên để Admin chọn người nhận, không kèm mật khẩu hay phiên

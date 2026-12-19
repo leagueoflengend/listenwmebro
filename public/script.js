@@ -57,6 +57,10 @@ let myStatus = localStorage.getItem("status") || "";
 let soundOn = localStorage.getItem("sound") !== "0";
 let ambienceMode = localStorage.getItem("ambience") || "off";
 let isAdmin = false;
+let roomLocked = false;     // Admin khoá: người thường chỉ nghe và chat
+let adminState = { locked: false, users: [], bans: [] };
+const adminTools = { account: "", amount: "", newPass: "", newName: "", announce: "" };
+const lockedForMe = () => roomLocked && !isAdmin;
 
 let audioCtx = null;
 function playChime() {
@@ -136,7 +140,8 @@ let authToken = localStorage.getItem("authToken") || "";
 let myAccount = null;
 let authMode = "guest";
 
-const join = () => socket.emit("join", { name: myName, password, adminPassword, clientId, avatar: myAvatar, status: myStatus, token: authToken });
+// Bị Admin mời ra thì kết nối đã đóng, vào lại phải nối lại trước
+const join = () => (!socket.connected ? socket.connect() : socket.emit("join", { name: myName, password, adminPassword, clientId, avatar: myAvatar, status: myStatus, token: authToken }));
 
 function setAuthMode(mode) {
     authMode = mode;
@@ -195,6 +200,7 @@ $("adminToggle").onclick = () => {
 };
 $("joinForm").onsubmit = e => {
     e.preventDefault();
+    if (!socket.connected) socket.connect();
     password = $("passInput").value;
     adminPassword = $("adminInput").hidden ? "" : $("adminInput").value;
     $("joinError").hidden = true;
@@ -257,21 +263,18 @@ socket.on("joined", data => {
         myAvatar = myAccount.avatar;
         localStorage.setItem("avatar", myAvatar);
     }
-    $("clearChatBtn").hidden = !isAdmin;
-    $("unpinBtn").hidden = !isAdmin;
+    applyAdminRole();
     sessionStorage.setItem("roomPassword", password);
     if (isAdmin) sessionStorage.setItem("adminPassword", adminPassword);
     else sessionStorage.removeItem("adminPassword");
     $("join").hidden = true;
     renderAvatarChoice();
-    if (isAdmin) socket.emit("adminAccounts");
     renderCheckin();
 });
 socket.on("joinError", text => {
     myName = "";
     isAdmin = false;
-    $("clearChatBtn").hidden = true;
-    $("unpinBtn").hidden = true;
+    applyAdminRole();
     sessionStorage.removeItem("roomPassword");
     sessionStorage.removeItem("adminPassword");
     $("join").hidden = false;
@@ -289,7 +292,8 @@ socket.on("connect", () => {
         join();
     }
 });
-socket.on("disconnect", () => { $("offline").hidden = false; });
+// Bị Admin mời ra thì không báo "đang kết nối lại"
+socket.on("disconnect", reason => { $("offline").hidden = reason === "io server disconnect"; });
 
 // ---------- Trình phát YouTube ----------
 window.onYouTubeIframeAPIReady = () => {
@@ -406,7 +410,7 @@ function renderNow() {
     $("nowNote").hidden = !current?.note;
     $("nowNote").textContent = current?.note ? `💌 ${current.note}` : "";
     $("vinylCover").src = current ? thumb(current.id) : "";
-    $("skipBtn").disabled = $("dropBtn").disabled = $("playPauseBtn").disabled = $("rewindBtn").disabled = $("forwardBtn").disabled = !current;
+    $("skipBtn").disabled = $("dropBtn").disabled = $("playPauseBtn").disabled = $("rewindBtn").disabled = $("forwardBtn").disabled = !current || lockedForMe();
     updateFavButton();
     updateProgress();
     $("backdrop").style.backgroundImage = current ? `url("${thumb(current.id)}")` : "";
@@ -476,7 +480,7 @@ function renderQueue() {
     $("queueCount").textContent = queue.length;
     $("loopBtn").setAttribute("aria-pressed", loop);
     $("loopHint").textContent = loop ? "Đang lặp: phát xong sẽ xuống cuối" : "Phát xong sẽ rời danh sách";
-    $("shuffleBtn").disabled = queue.length < 2;
+    $("shuffleBtn").disabled = queue.length < 2 || lockedForMe();
 
     if (!queue.length) {
         $("queue").replaceChildren(el("li", { className: "empty" }, "Hàng đợi trống"));
@@ -491,6 +495,7 @@ function renderQueue() {
                 el("div", { className: "track-title", title: v.title }, v.title),
                 v.note ? el("div", { className: "track-note", title: v.note }, `💌 ${v.note}`) : null,
                 el("div", { className: "muted small" }, v.addedBy)),
+            isAdmin ? iconButton("bolt", "Phát ngay (Admin)", () => socket.emit("adminPlayNow", { uid: v.uid }), "admin-act") : null,
             i > 0 ? iconButton("arrow-up", "Phát tiếp theo", () => socket.emit("move", { uid: v.uid, to: 0 })) : null,
             iconButton("xmark", "Xoá khỏi hàng đợi", () => socket.emit("remove", v.uid), "danger"));
         handle.onpointerdown = e => startDrag(e, row, v.uid);
@@ -941,6 +946,8 @@ document.querySelectorAll(".tab").forEach(tab => {
         $("tab-saved").hidden = tab.dataset.tab !== "saved";
         $("tab-chat").hidden = tab.dataset.tab !== "chat";
         $("tab-game").hidden = tab.dataset.tab !== "game";
+        $("tab-admin").hidden = tab.dataset.tab !== "admin";
+        if (tab.dataset.tab === "admin") renderAdmin();
         if (gameOpen()) $("gameDot").hidden = true;
         if (chatOpen()) {
             setUnread(0);
@@ -2164,3 +2171,175 @@ function renderJournal(g) {
 renderGame();
 renderQueue();
 document.body.append(el("script", { src: "https://www.youtube.com/iframe_api" }));
+
+
+// ---------- Bảng điều khiển Admin ----------
+
+function applyAdminRole() {
+    $("clearChatBtn").hidden = !isAdmin;
+    $("unpinBtn").hidden = !isAdmin;
+    $("adminTab").hidden = !isAdmin;
+    if (isAdmin) socket.emit("adminAccounts");
+    else if (!$("tab-admin").hidden) document.querySelector('.tab[data-tab="queue"]').click();
+    applyLock();
+    renderQueue();
+}
+
+// Không phải Admin thì khi bị khoá chỉ nghe; nút điều khiển mờ đi
+function applyLock() {
+    $("lockBar").hidden = !lockedForMe();
+    document.body.classList.toggle("room-locked", lockedForMe());
+    const noSong = !remote?.current;
+    ["skipBtn", "dropBtn", "playPauseBtn", "rewindBtn", "forwardBtn"].forEach(id => { $(id).disabled = noSong || lockedForMe(); });
+    $("loopBtn").disabled = lockedForMe();
+    $("shuffleBtn").disabled = lockedForMe() || queueState.queue.length < 2;
+}
+
+socket.on("roomLock", on => {
+    roomLocked = Boolean(on);
+    applyLock();
+});
+
+socket.on("adminRole", on => {
+    isAdmin = Boolean(on);
+    toast(isAdmin ? "Bạn vừa được trao quyền Admin 👑" : "Quyền Admin của bạn đã bị thu lại");
+    applyAdminRole();
+    renderCheckin();
+});
+
+socket.on("adminState", state => {
+    adminState = state || adminState;
+    if (!$("tab-admin").hidden) renderAdmin();
+});
+socket.on("adminAccounts", () => { if (!$("tab-admin").hidden) renderAdmin(); });
+
+socket.on("kicked", reason => {
+    myName = "";
+    isAdmin = false;
+    applyAdminRole();
+    if (playerReady) player.stopVideo();
+    if (/đăng nhập lại|đăng xuất|chặn/.test(reason)) {
+        authToken = "";
+        localStorage.removeItem("authToken");
+    }
+    showJoinScreen(authToken ? "login" : "guest", reason);
+    $("joinBack").hidden = true;
+});
+
+socket.on("announce", ({ text, by }) => {
+    $("announceBy").textContent = `${by}: `;
+    $("announceText").textContent = text;
+    $("announce").hidden = false;
+    $("announce").classList.remove("pop");
+    void $("announce").offsetWidth;
+    $("announce").classList.add("pop");
+    playChime();
+});
+$("announceClose").onclick = () => { $("announce").hidden = true; };
+
+function adminSection(title, ...children) {
+    return el("section", { className: "admin-section" }, el("h4", {}, title), ...children);
+}
+
+function adminInput(key, props = {}) {
+    const input = el("input", { className: "admin-input", value: adminTools[key], ...props });
+    input.oninput = () => { adminTools[key] = input.value; };
+    return input;
+}
+
+function adminBtn(label, onclick, extra = "") {
+    return el("button", { type: "button", className: `btn ghost small ${extra}`, onclick }, label);
+}
+
+const confirmThen = (question, fn) => () => { if (confirm(question)) fn(); };
+
+function renderAdmin() {
+    if (!isAdmin) return;
+    const { users, bans, locked } = adminState;
+
+    const announce = adminInput("announce", { maxLength: 200, placeholder: "Gửi thông báo nổi bật cho cả phòng…" });
+    const sendAnnounce = () => {
+        if (!adminTools.announce.trim()) return;
+        socket.emit("adminAnnounce", adminTools.announce);
+        adminTools.announce = "";
+        announce.value = "";
+    };
+    announce.onkeydown = e => { if (e.key === "Enter") sendAnnounce(); };
+
+    const people = users.map(u => {
+        const me = u.sid === socket.id;
+        return el("li", { className: "admin-user" },
+            avatar(u.name, u.avatar),
+            el("div", { className: "admin-user-info" },
+                el("div", { className: "track-title" }, `${u.isAdmin ? "👑 " : ""}${u.name}${me ? " (bạn)" : ""}`),
+                el("div", { className: "muted small" }, [u.account ? `@${u.account}` : "Khách", u.muted ? "🔇 cấm chat" : ""].filter(Boolean).join(" · "))),
+            me ? null : el("div", { className: "admin-user-acts" },
+                iconButton(u.muted ? "volume-high" : "comment-slash", u.muted ? "Cho chat lại" : "Cấm chat",
+                    () => socket.emit("adminMute", { sid: u.sid, on: !u.muted })),
+                iconButton("crown", u.isAdmin ? "Thu quyền Admin" : "Trao quyền Admin",
+                    confirmThen(u.isAdmin ? `Thu quyền Admin của ${u.name}?` : `Trao quyền Admin cho ${u.name}?`,
+                        () => socket.emit("adminPromote", { sid: u.sid, on: !u.isAdmin })), u.isAdmin ? "on" : ""),
+                iconButton("door-open", "Mời ra khỏi phòng",
+                    confirmThen(`Mời ${u.name} ra khỏi phòng?`, () => socket.emit("adminKick", { sid: u.sid })), "danger"),
+                iconButton("ban", "Chặn khỏi phòng",
+                    confirmThen(`Chặn ${u.name}? Người này sẽ không vào lại được cho tới khi bạn bỏ chặn (hoặc server khởi động lại).`,
+                        () => socket.emit("adminBan", { sid: u.sid })), "danger")));
+    });
+
+    if (!adminAccounts.some(a => a.username === adminTools.account)) adminTools.account = adminAccounts[0]?.username || "";
+    const pick = el("select", { className: "admin-input", onchange: e => { adminTools.account = e.target.value; } },
+        ...adminAccounts.map(a => {
+            const o = el("option", { value: a.username }, `${a.displayName} (@${a.username})`);
+            o.selected = a.username === adminTools.account;
+            return o;
+        }));
+    const acc = () => adminTools.account;
+    const accName = () => adminAccounts.find(a => a.username === acc())?.displayName || acc();
+
+    $("adminPanel").replaceChildren(...[
+        el("div", { className: "admin-hero" }, el("b", {}, "👑 Bảng điều khiển Admin"),
+            el("span", { className: "muted small" }, `${users.length} người online · ${bans.length} bị chặn`)),
+
+        adminSection("📢 Thông báo toàn phòng",
+            el("div", { className: "admin-row" }, announce, adminBtn("Gửi", sendAnnounce, "primary"))),
+
+        adminSection("🎵 Điều khiển nhạc",
+            el("div", { className: "admin-row wrap" },
+                adminBtn(locked ? "🔓 Mở khoá điều khiển" : "🔒 Khoá: chỉ Admin đổi bài", () => socket.emit("adminLock", { on: !locked }), locked ? "active" : ""),
+                adminBtn("🧹 Xoá hết hàng đợi", confirmThen("Xoá toàn bộ bài trong hàng đợi?", () => socket.emit("adminClearQueue")), "danger-text"),
+                adminBtn("💬 Dọn sạch chat", confirmThen("Dọn sạch lịch sử chat?", () => socket.emit("clearChat")), "danger-text")),
+            el("p", { className: "muted small admin-note" }, "Khi khoá, người khác vẫn nghe và chat nhưng không thêm / bỏ qua / tua / xếp bài được. Bấm ⚡ ở hàng đợi để phát ngay một bài.")),
+
+        adminSection(`👥 Trong phòng (${users.length})`,
+            el("ul", { className: "admin-users" }, ...people)),
+
+        bans.length ? adminSection(`⛔ Đang chặn (${bans.length})`,
+            el("ul", { className: "admin-users" }, ...bans.map(b => el("li", { className: "admin-user" },
+                el("div", { className: "admin-user-info" }, el("div", { className: "track-title" }, b.name),
+                    el("div", { className: "muted small" }, b.key.startsWith("acc:") ? `@${b.key.slice(4)}` : "Khách")),
+                adminBtn("Bỏ chặn", () => socket.emit("adminUnban", { key: b.key })))))) : null,
+
+        adminSection("🔑 Tài khoản",
+            adminAccounts.length ? el("div", { className: "admin-stack" },
+                pick,
+                el("div", { className: "admin-row" },
+                    adminInput("amount", { type: "number", min: 1, max: 10000, placeholder: "Số xu" }),
+                    adminBtn("+ Tặng", () => socket.emit("adminGive", { to: acc(), coins: adminTools.amount })),
+                    adminBtn("− Thu lại", () => socket.emit("adminTake", { to: acc(), coins: adminTools.amount }), "danger-text")),
+                el("div", { className: "admin-row" },
+                    adminInput("newName", { maxLength: 24, placeholder: "Tên hiển thị mới" }),
+                    adminBtn("Đổi tên", () => socket.emit("adminRename", { username: acc(), displayName: adminTools.newName }))),
+                el("div", { className: "admin-row" },
+                    adminInput("newPass", { type: "text", maxLength: 100, placeholder: "Mật khẩu mới (≥ 6 ký tự)", autocomplete: "off" }),
+                    adminBtn("Đặt lại", confirmThen("Đặt mật khẩu mới? Tài khoản sẽ bị đăng xuất khỏi mọi máy.", () => {
+                        socket.emit("adminResetPassword", { username: acc(), password: adminTools.newPass });
+                        adminTools.newPass = "";
+                    }))),
+                adminBtn("🚪 Đăng xuất khỏi mọi máy", confirmThen(`Đăng xuất ${accName()} khỏi mọi máy?`,
+                    () => socket.emit("adminLogoutAccount", { username: acc() })), "danger-text"))
+                : el("p", { className: "muted small" }, "Chưa có tài khoản nào.")),
+
+        adminSection("🌳 Vườn",
+            el("div", { className: "admin-row wrap" }, adminBtn("🍎 Cho cây ra trái ngay", () => socket.emit("adminRipen"))))
+    ].filter(Boolean));
+}

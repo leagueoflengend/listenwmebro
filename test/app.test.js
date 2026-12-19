@@ -993,3 +993,120 @@ test('nhật ký qua socket: cần tài khoản, ảnh lỗi bị từ chối, �
     assert.match(last('problem', 'b'), /Tạo tài khoản/);
     assert.strictEqual(last('garden', 'b').diary[0].mine, false);
 });
+
+test('admin quyền lực: khoá nhạc, cấm chat, đuổi, chặn, trao quyền, thông báo', () => {
+    const { io, log, connect } = fakeServer();
+    const room = new Room();
+    attachHandlers({ io, room, youtube: {}, hasKey: false, adminPassword: 'boss' });
+    const last = (event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
+
+    const em = connect('em');
+    em('join', { name: 'Em', clientId: 'em' });
+    const boss = connect('boss');
+    boss('join', { name: 'Boss', clientId: 'boss', adminPassword: 'boss' });
+    room.add(song(1), 'Em'); room.add(song(2), 'Em'); room.add(song(3), 'Em');
+
+    // Người thường không dùng được lệnh Admin
+    em('adminLock', { on: true });
+    assert.match(last('problem', 'em'), /Chỉ Admin/);
+    assert.strictEqual(last('adminState', 'em'), undefined);
+    assert.ok(last('adminState', 'boss').users.some(u => u.sid === 'em'));
+
+    // Khoá điều khiển nhạc
+    boss('adminLock', { on: true });
+    assert.strictEqual(last('roomLock'), true);
+    em('skip', { turn: room.turn });
+    assert.match(last('problem', 'em'), /khoá điều khiển/);
+    assert.strictEqual(room.current.title, 'Bài 1');
+    em('pause', { turn: room.turn, time: 3 });
+    assert.strictEqual(room.playing, true);
+    assert.strictEqual(last('playback', 'em').playing, true);       // kéo máy về trạng thái chung
+    boss('adminPlayNow', { uid: room.queue[1].uid });
+    assert.strictEqual(room.current.title, 'Bài 3');
+    boss('adminLock', { on: false });
+    em('skip', { turn: room.turn });
+    assert.notStrictEqual(room.current.title, 'Bài 3');
+    boss('adminClearQueue');
+    assert.strictEqual(room.queue.length, 0);
+
+    // Cấm chat
+    boss('adminMute', { sid: 'em', on: true });
+    em('chat', 'alo');
+    assert.match(last('problem', 'em'), /cấm chat/);
+    boss('adminMute', { sid: 'em', on: false });
+    em('chat', 'alo');
+    assert.strictEqual(last('chat').message, 'alo');
+
+    // Thông báo
+    boss('adminAnnounce', 'Tối nay 9h nghe nhạc nhé');
+    assert.deepStrictEqual(last('announce'), { text: 'Tối nay 9h nghe nhạc nhé', by: 'Boss' });
+
+    // Không tự đuổi mình
+    boss('adminKick', { sid: 'boss' });
+    assert.match(last('problem', 'boss'), /chính mình/);
+
+    // Trao quyền rồi thu lại
+    boss('adminPromote', { sid: 'em', on: true });
+    assert.strictEqual(last('adminRole', 'em'), true);
+    em('adminLock', { on: true });
+    assert.strictEqual(last('roomLock'), true);
+    boss('adminPromote', { sid: 'em', on: false });
+    assert.strictEqual(last('adminRole', 'em'), false);
+
+    // Đuổi: vào lại được
+    boss('adminKick', { sid: 'em' });
+    assert.match(last('kicked', 'em'), /mời ra khỏi phòng/);
+    assert.ok(!last('adminState', 'boss').users.some(u => u.sid === 'em'));
+    em('chat', 'vẫn ở đây?');
+    assert.notStrictEqual(last('chat').message, 'vẫn ở đây?');
+    em('join', { name: 'Em', clientId: 'em' });
+    assert.strictEqual(last('joined', 'em').isAdmin, false);
+
+    // Chặn: không vào lại được cho tới khi bỏ chặn
+    boss('adminBan', { sid: 'em' });
+    assert.match(last('kicked', 'em'), /chặn/);
+    em('join', { name: 'Em', clientId: 'em' });
+    assert.match(last('joinError', 'em'), /chặn/);
+    const { key } = last('adminState', 'boss').bans[0];
+    boss('adminUnban', { key });
+    em('join', { name: 'Em', clientId: 'em' });
+    assert.ok(last('adminState', 'boss').users.some(u => u.sid === 'em'));
+});
+
+test('admin quản lý tài khoản: thu xu, đổi tên, đặt lại mật khẩu, đăng xuất mọi máy', () => {
+    const { io, log, connect } = fakeServer();
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false, adminPassword: 'boss' });
+    const last = (event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
+
+    const a = connect('a');
+    a('register', { username: 'an', password: 'matkhau', displayName: 'An' });
+    const token = last('authResult', 'a').token;
+    a('join', { token, clientId: 'a' });
+    const boss = connect('boss');
+    boss('join', { name: 'Boss', clientId: 'boss', adminPassword: 'boss' });
+
+    boss('adminGive', { to: 'an', coins: 100 });
+    boss('adminTake', { to: 'an', coins: 250 });
+    assert.strictEqual(last('garden', 'a').wallet.coins, 0);       // không xuống dưới 0
+    assert.match(last('adminDone', 'boss'), /thu lại của An 100 xu/);
+
+    boss('adminRename', { username: 'an', displayName: 'Bé An' });
+    assert.ok(last('users').some(u => u.name === 'Bé An'));
+
+    boss('adminResetPassword', { username: 'an', password: '123' });
+    assert.match(last('problem', 'boss'), /6 đến 100/);
+    boss('adminResetPassword', { username: 'an', password: 'matkhaumoi' });
+    assert.match(last('kicked', 'a'), /đổi mật khẩu/);
+    a('join', { token, clientId: 'a' });
+    assert.match(last('sessionExpired', 'a'), /hết/);               // phiên cũ đã bị huỷ
+    a('login', { username: 'an', password: 'matkhau' });
+    assert.match(last('authError', 'a'), /Sai/);
+    a('login', { username: 'an', password: 'matkhaumoi' });
+    a('join', { token: last('authResult', 'a').token, clientId: 'a' });
+
+    boss('adminLogoutAccount', { username: 'an' });
+    assert.match(last('kicked', 'a'), /đăng xuất/);
+    assert.match(last('adminDone', 'boss'), /khỏi 1 máy/);
+    boss('adminLogoutAccount', { username: '__proto__' });
+    assert.match(last('problem', 'boss'), /Không có tài khoản/);
+});

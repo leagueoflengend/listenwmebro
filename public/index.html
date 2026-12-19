@@ -151,6 +151,7 @@
                     <button class="tab" data-tab="saved" role="tab">Đã lưu <span id="savedCount" class="badge">0</span></button>
                     <button class="tab" data-tab="chat" role="tab">Chat <span id="unread" class="badge hot" hidden>0</span></button>
                     <button class="tab" data-tab="game" role="tab">Game <span id="gameDot" class="badge hot" hidden>!</span></button>
+                    <button id="adminTab" class="tab admin-tab" data-tab="admin" role="tab" title="Bảng điều khiển Admin" hidden>👑</button>
                 </div>
 
                 <div id="tab-queue" class="tab-body">
@@ -207,6 +208,10 @@
                 <div id="tab-game" class="tab-body game-body" hidden>
                     <div id="game" class="game"></div>
                 </div>
+
+                <div id="tab-admin" class="tab-body admin-body" hidden>
+                    <div id="adminPanel" class="admin-panel"></div>
+                </div>
             </aside>
         </main>
     </div>
@@ -222,6 +227,13 @@
             <div id="checkin" class="checkin"></div>
         </div>
     </section>
+
+    <div id="announce" class="announce" role="alert" hidden>
+        <span class="announce-icon">📢</span>
+        <div class="announce-body"><b id="announceBy"></b><span id="announceText"></span></div>
+        <button id="announceClose" type="button" class="icon-btn" aria-label="Đóng thông báo"><i class="fas fa-xmark"></i></button>
+    </div>
+    <div id="lockBar" class="lock-bar small" hidden>🔒 Admin đang khoá điều khiển nhạc · bạn vẫn nghe và chat bình thường</div>
 
     <div id="toasts" class="toasts" aria-live="polite"></div>
 

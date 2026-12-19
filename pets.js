@@ -130,6 +130,23 @@ function adminGive(garden, username, amounts = {}) {
     return { gift };
 }
 
+// Admin thu lại xu / thức ăn / bánh (không xuống dưới 0)
+function adminTake(garden, username, amounts = {}) {
+    const want = {};
+    for (const key of ['coins', 'food', 'treats']) {
+        const n = Math.floor(Number(amounts[key]));
+        if (Number.isFinite(n) && n > 0) want[key] = Math.min(n, ADMIN_MAX);
+    }
+    if (!Object.keys(want).length) return { error: 'Nhập số xu, thức ăn hoặc bánh muốn thu lại' };
+    const w = wallet(garden, username);
+    const taken = {};
+    for (const [key, n] of Object.entries(want)) {
+        taken[key] = Math.min(n, w[key] || 0);
+        w[key] = (w[key] || 0) - taken[key];
+    }
+    return { taken };
+}
+
 // Admin cho cây ra trái ngay để thử thu hoạch
 function adminRipen(garden) {
     if (harvestReady(garden)) return { error: 'Cây đang có trái rồi' };
@@ -243,4 +260,4 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
     };
 }
 
-module.exports = { harvest, harvestReady, buy, care, wear, adminGive, adminRipen, ADMIN_MAX, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, FRUIT_AT, REGROW, MAX_PETS };
+module.exports = { harvest, harvestReady, buy, care, wear, adminGive, adminTake, adminRipen, ADMIN_MAX, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, FRUIT_AT, REGROW, MAX_PETS };

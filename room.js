@@ -120,6 +120,22 @@ class Room {
         }
     }
 
+    // Admin: phát ngay một bài trong hàng đợi
+    playNow(uid) {
+        const item = this.remove(uid);
+        if (!item) return null;
+        this.queue.unshift(item);
+        this._advance(this.loop);
+        return item;
+    }
+
+    // Admin: xoá sạch hàng đợi (bài đang phát vẫn giữ)
+    clearQueue() {
+        const count = this.queue.length;
+        this.queue = [];
+        return count;
+    }
+
     setLoop(on) {
         this.loop = Boolean(on);
     }

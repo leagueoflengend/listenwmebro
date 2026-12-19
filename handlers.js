@@ -57,14 +57,38 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const gifCache = createCache({ ttl: 30 * 60 * 1000 });
     const wrongPasswords = limiter(30, 60 * 1000);      // chặn dò mật khẩu
 
+    // Quyền Admin: đuổi / chặn / cấm chat / khoá điều khiển nhạc
+    const sockets = new Map();      // socket.id -> socket, để Admin đuổi người khỏi phòng
+    const bans = new Map();         // khoá người dùng -> tên lúc bị chặn
+    const muted = new Set();        // khoá người dùng bị cấm chat
+    let locked = false;             // true = chỉ Admin được điều khiển nhạc
+    const userKey = user => (user.account ? `acc:${user.account}` : `id:${user.clientId}`);
+
     let sleepTimer = { mode: 'off', endsAt: null, by: '' };
     let sleepTimeout = null;
 
     const joined = () => io.to('room');
     const notice = text => joined().emit('notice', text);
-    const sendUsers = () => joined().emit('users', [...users.values()].map(({ name, avatar, status, isAdmin }) => ({
-        name, avatar, ...(status ? { status } : {}), ...(isAdmin ? { isAdmin: true } : {})
-    })));
+    // Bảng điều khiển chỉ gửi cho Admin: có mã kết nối để đuổi / chặn từng người
+    const adminView = () => ({
+        locked,
+        users: [...users].map(([sid, u]) => ({
+            sid, name: u.name, avatar: u.avatar, account: u.account,
+            ...(u.isAdmin ? { isAdmin: true } : {}), ...(muted.has(userKey(u)) ? { muted: true } : {})
+        })),
+        bans: [...bans].map(([key, name]) => ({ key, name }))
+    });
+    const sendAdmin = () => {
+        const view = adminView();
+        for (const [id, u] of users) if (u.isAdmin) io.to(id).emit('adminState', view);
+    };
+    const sendUsers = () => {
+        joined().emit('users', [...users.values()].map(u => ({
+            name: u.name, avatar: u.avatar, ...(u.status ? { status: u.status } : {}), ...(u.isAdmin ? { isAdmin: true } : {}),
+            ...(muted.has(userKey(u)) ? { muted: true } : {})
+        })));
+        sendAdmin();
+    };
     const persist = () => saveRoom(room.snapshot());
     const sendQueue = () => { joined().emit('queue', room.queueState()); persist(); };
     const sendPlayback = () => { joined().emit('playback', room.playback()); persist(); };
@@ -147,6 +171,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     }
 
     io.on('connection', socket => {
+        sockets.set(socket.id, socket);
         const chatLimit = limiter(5, 3000);
         const reactLimit = limiter(8, 3000);
         const gifLimit = limiter(10, 30000);
@@ -236,9 +261,14 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const clientId = clean(raw?.clientId, 64) || socket.id;
             const avatar = account ? account.avatar : cleanAvatar(raw?.avatar);
             const user = { name, clientId, avatar, status: clean(raw?.status, 24), isAdmin, account: account?.username || null };
+            if (!isAdmin && bans.has(userKey(user))) {
+                users.delete(socket.id);
+                return socket.emit('joinError', 'Bạn đã bị Admin chặn khỏi phòng ⛔');
+            }
             users.set(socket.id, user);
             socket.join('room');
             socket.emit('joined', { isAdmin, account });
+            socket.emit('roomLock', locked);
             socket.emit('garden', gardenView(user));
             sendUsers();
             socket.emit('playback', room.playback());
@@ -278,7 +308,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             }
         });
 
-        on('add', async (raw, name) => {
+        on('add', async (raw, name, user) => {
+            if (!canControl(user)) return;
             const input = typeof raw === 'object' ? raw?.id : raw;
             const note = typeof raw === 'object' ? clean(raw?.note, 80) : '';
             const playlistId = parsePlaylistId(input);
@@ -323,7 +354,15 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             sendQueue();
         });
 
-        on('skip', ({ turn }, name) => {
+        // Khi Admin khoá điều khiển, người thường chỉ nghe và chat
+        const canControl = user => {
+            if (!locked || user.isAdmin) return true;
+            socket.emit('problem', 'Admin đang khoá điều khiển nhạc 🔒');
+            return false;
+        };
+
+        on('skip', ({ turn }, name, user) => {
+            if (!canControl(user)) return;
             const title = room.current?.title;
             if (!room.next(turn)) return;
             notice(`${name} đã bỏ qua "${title}"`);
@@ -343,7 +382,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             sendRecent();
         });
 
-        on('dropCurrent', ({ turn }, name) => {
+        on('dropCurrent', ({ turn }, name, user) => {
+            if (!canControl(user)) return;
             const title = room.current?.title;
             if (!room.dropCurrent(turn)) return;
             notice(`${name} đã xoá "${title}"`);
@@ -360,32 +400,38 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
 
         for (const [event, playing] of [['play', true], ['pause', false]]) {
-            on(event, ({ turn, time }) => {
+            on(event, ({ turn, time }, _, user) => {
+                // Bị khoá thì kéo máy người này về đúng trạng thái chung
+                if (locked && !user.isAdmin) return socket.emit('playback', room.playback());
                 if (!room.setPlayback(turn, playing, time)) return;
                 socket.to('room').emit('playback', room.playback());
                 persist();
             });
         }
 
-        on('remove', (uid, name) => {
+        on('remove', (uid, name, user) => {
+            if (!canControl(user)) return;
             const item = room.remove(uid);
             if (!item) return;
             notice(`${name} đã xoá "${item.title}"`);
             sendQueue();
         });
 
-        on('move', ({ uid, to }) => {
+        on('move', ({ uid, to }, _, user) => {
+            if (!canControl(user)) return socket.emit('queue', room.queueState());
             if (room.move(uid, to)) sendQueue();
         });
 
-        on('shuffle', (_, name) => {
+        on('shuffle', (_, name, user) => {
+            if (!canControl(user)) return;
             if (room.queue.length < 2) return;
             room.shuffle();
             notice(`${name} đã trộn hàng đợi`);
             sendQueue();
         });
 
-        on('loop', (value, name) => {
+        on('loop', (value, name, user) => {
+            if (!canControl(user)) return socket.emit('queue', room.queueState());
             room.setLoop(value === true);
             notice(`${name} đã ${room.loop ? 'bật' : 'tắt'} lặp danh sách`);
             sendQueue();
@@ -457,7 +503,9 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             joined().emit('nudge', { name });
         });
 
-        on('chat', (raw, name, { clientId, avatar }) => {
+        on('chat', (raw, name, user) => {
+            const { clientId, avatar } = user;
+            if (muted.has(userKey(user))) return socket.emit('problem', 'Bạn đang bị Admin cấm chat 🔇');
             const isObj = raw && typeof raw === 'object';
             const text = clean(isObj ? raw.text : raw, 500);
             if (!text) return;
@@ -677,6 +725,187 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             notice(`👑 Admin ${name} vừa cho cây ra trái 🍎`);
         });
 
+        // ---------- Admin: quản lý người trong phòng ----------
+        // Tìm người theo mã kết nối; Admin không tự đuổi / chặn chính mình
+        const target = (raw, actor) => {
+            const sid = typeof raw?.sid === 'string' ? raw.sid : '';
+            const u = users.get(sid);
+            if (!u) { socket.emit('problem', 'Người này không còn trong phòng'); return null; }
+            if (sid === socket.id) { socket.emit('problem', 'Không tự làm với chính mình được'); return null; }
+            return { sid, u };
+        };
+        const kickSocket = (sid, reason) => {
+            const s = sockets.get(sid);
+            const u = users.get(sid);
+            users.delete(sid);
+            io.to(sid).emit('kicked', reason);
+            s?.leave?.('room');
+            s?.disconnect?.(true);
+            return u;
+        };
+
+        on('adminKick', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const t = target(raw, user);
+            if (!t) return;
+            kickSocket(t.sid, `Bạn đã bị Admin ${name} mời ra khỏi phòng 👢`);
+            sendUsers();
+            notice(`👢 Admin ${name} đã mời ${t.u.name} ra khỏi phòng`);
+        });
+
+        on('adminBan', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const t = target(raw, user);
+            if (!t) return;
+            const key = userKey(t.u);
+            bans.set(key, t.u.name);
+            // Đuổi luôn mọi tab của người này
+            for (const [sid, u] of [...users]) {
+                if (userKey(u) === key && !u.isAdmin) kickSocket(sid, `Bạn đã bị Admin ${name} chặn khỏi phòng ⛔`);
+            }
+            if (t.u.account) accounts.revokeSessions(t.u.account);
+            sendUsers();
+            notice(`⛔ Admin ${name} đã chặn ${t.u.name}`);
+        });
+
+        on('adminUnban', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const key = typeof raw?.key === 'string' ? raw.key : '';
+            if (!bans.has(key)) return;
+            const who = bans.get(key);
+            bans.delete(key);
+            sendAdmin();
+            socket.emit('adminDone', `Đã bỏ chặn ${who}`);
+        });
+
+        on('adminMute', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const t = target(raw, user);
+            if (!t) return;
+            const key = userKey(t.u);
+            const on = raw.on !== false;
+            if (on) muted.add(key); else muted.delete(key);
+            sendUsers();
+            notice(on ? `🔇 Admin ${name} đã cấm chat ${t.u.name}` : `🔊 Admin ${name} đã cho ${t.u.name} chat lại`);
+        });
+
+        on('adminPromote', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const t = target(raw, user);
+            if (!t) return;
+            const on = raw.on !== false;
+            if (t.u.isAdmin === on) return;
+            t.u.isAdmin = on;
+            io.to(t.sid).emit('adminRole', on);
+            if (on) {
+                muted.delete(userKey(t.u));
+                io.to(t.sid).emit('adminAccounts', accounts.list());
+            }
+            sendUsers();
+            notice(on ? `👑 Admin ${name} đã trao quyền Admin cho ${t.u.name}` : `Admin ${name} đã thu quyền Admin của ${t.u.name}`);
+        });
+
+        on('adminLock', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const on = raw === true || raw?.on === true;
+            if (on === locked) return;
+            locked = on;
+            joined().emit('roomLock', locked);
+            sendAdmin();
+            notice(locked ? `🔒 Admin ${name} đã khoá điều khiển nhạc, chỉ Admin được đổi bài` : `🔓 Admin ${name} đã mở khoá điều khiển nhạc`);
+        });
+
+        on('adminAnnounce', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const text = clean(typeof raw === 'string' ? raw : raw?.text, 200);
+            if (!text) return socket.emit('problem', 'Nhập nội dung thông báo');
+            joined().emit('announce', { text, by: name });
+            notice(`📢 ${name}: ${text}`);
+        });
+
+        on('adminClearQueue', (_, name, user) => {
+            if (!needAdmin(user)) return;
+            const count = room.clearQueue();
+            if (!count) return socket.emit('problem', 'Hàng đợi đang trống');
+            sendQueue();
+            notice(`🧹 Admin ${name} đã xoá ${count} bài trong hàng đợi`);
+        });
+
+        on('adminPlayNow', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const item = room.playNow(Number(raw?.uid ?? raw));
+            if (!item) return;
+            sendAll();
+            sendRecent();
+            notice(`⏩ Admin ${name} cho phát ngay "${item.title}"`);
+        });
+
+        on('adminSeek', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const time = Number(raw?.time);
+            if (!room.setPlayback(room.turn, room.playing, time)) return;
+            sendPlayback();
+        });
+
+        // ---------- Admin: quản lý tài khoản ----------
+        const accountArg = raw => {
+            const username = typeof raw?.username === 'string' ? raw.username : '';
+            if (accounts.exists(username)) return username;
+            socket.emit('problem', 'Không có tài khoản này');
+            return null;
+        };
+        const kickAccount = (username, reason) => {
+            for (const [sid, u] of [...users]) if (u.account === username && sid !== socket.id) kickSocket(sid, reason);
+        };
+
+        on('adminTake', (raw, name, user) => {
+            if (!needAdmin(user) || petBusy()) return;
+            const to = accountArg({ username: raw?.to });
+            if (!to) return;
+            const result = petsLib.adminTake(garden, to, raw);
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            sendGarden();
+            const { coins, food, treats } = result.taken;
+            const parts = [coins !== undefined && `${coins} xu`, food !== undefined && `${food} bữa ăn`, treats !== undefined && `${treats} bánh`].filter(Boolean);
+            socket.emit('adminDone', `Đã thu lại của ${accounts.displayName(to)} ${parts.join(', ')}`);
+        });
+
+        on('adminResetPassword', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const username = accountArg(raw);
+            if (!username) return;
+            const result = accounts.setPassword(username, raw.password);
+            if (result.error) return socket.emit('problem', result.error);
+            kickAccount(username, 'Admin đã đổi mật khẩu tài khoản này, đăng nhập lại nhé');
+            sendUsers();
+            socket.emit('adminDone', `Đã đặt mật khẩu mới cho ${accounts.displayName(username)}`);
+        });
+
+        on('adminLogoutAccount', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const username = accountArg(raw);
+            if (!username) return;
+            const count = accounts.revokeSessions(username);
+            kickAccount(username, 'Admin đã đăng xuất tài khoản này khỏi mọi máy');
+            sendUsers();
+            socket.emit('adminDone', `Đã đăng xuất ${accounts.displayName(username)} khỏi ${count} máy`);
+        });
+
+        on('adminRename', (raw, name, user) => {
+            if (!needAdmin(user)) return;
+            const username = accountArg(raw);
+            if (!username) return;
+            const old = accounts.displayName(username);
+            const result = accounts.setDisplayName(username, raw.displayName);
+            if (result.error) return socket.emit('problem', result.error);
+            for (const u of users.values()) if (u.account === username) u.name = result.displayName;
+            sendUsers();
+            sendGarden();
+            socket.emit('adminAccounts', accounts.list());
+            notice(`✏️ Admin ${name} đã đổi tên ${old} thành ${result.displayName}`);
+        });
+
         on('petWear', (raw, _, user) => {
             if (!needAccount(user) || petBusy()) return;
             const result = petsLib.wear(garden, raw.id, raw.slot, Boolean(raw.on));
@@ -742,6 +971,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
 
         socket.on('disconnect', () => {
+            sockets.delete(socket.id);
             const user = users.get(socket.id);
             if (!user) return;
             users.delete(socket.id);
