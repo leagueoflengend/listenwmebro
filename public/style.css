@@ -51,7 +51,8 @@ body {
     filter: blur(76px) saturate(1.4);
     opacity: 0.44;
     transition: background-image 0.8s ease;
-    animation: backdropDrift 22s ease-in-out infinite;
+    /* Không cho nền chuyển động: nền mờ mà động thì mọi khung phía trên phải vẽ lại liên tục → lag */
+    transform: translateZ(0);
 }
 :root.light #backdrop { opacity: 0.25; }
 
@@ -73,7 +74,6 @@ input::placeholder { color: var(--muted); }
     background: var(--surface);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: var(--radius);
-    backdrop-filter: blur(28px) saturate(1.35);
     box-shadow: 0 22px 54px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 :root.light .card {
@@ -279,12 +279,14 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 18px; al
 .gif-grid img { width: 100%; height: 80px; object-fit: cover; border-radius: 8px; display: block; }
 
 /* ---------- Kính mờ ---------- */
-:root { --surface: rgba(26, 24, 42, 0.52); --line: rgba(255, 255, 255, 0.11); --shine: rgba(255, 255, 255, 0.09); }
-:root.light { --surface: rgba(255, 255, 255, 0.62); --line: rgba(20, 20, 50, 0.09); --shine: rgba(255, 255, 255, 0.9); }
+/* Nền phía sau đã được làm mờ sẵn, nên khung chỉ cần hơi đục là ra kính mờ,
+   không dùng backdrop-filter (rất nặng, nhất là trên điện thoại khi cuộn) */
+:root { --surface: rgba(26, 24, 42, 0.72); --line: rgba(255, 255, 255, 0.11); --shine: rgba(255, 255, 255, 0.09); }
+:root.light { --surface: rgba(255, 255, 255, 0.8); --line: rgba(20, 20, 50, 0.09); --shine: rgba(255, 255, 255, 0.9); }
 #backdrop { opacity: 0.55; filter: blur(70px) saturate(1.6); transition: background-image 1.2s; }
 :root.light #backdrop { opacity: 0.38; }
 .card {
-    backdrop-filter: blur(28px) saturate(1.5);
+    backdrop-filter: none;
     box-shadow: inset 0 1px 0 var(--shine), 0 18px 50px rgba(0, 0, 0, 0.22);
 }
 .brand i { filter: drop-shadow(0 0 8px var(--accent)); }
@@ -302,12 +304,13 @@ input:focus { border-color: var(--accent); }
 
 /* Sóng nhạc cạnh tên bài, chỉ nhảy khi đang phát */
 .eq { display: flex; align-items: flex-end; gap: 3px; height: 22px; flex: none; }
-.eq span { width: 3px; height: 5px; border-radius: 2px; background: var(--accent); }
+/* Cột cao sẵn 22px, co giãn bằng transform để khỏi tính lại bố cục trang mỗi khung hình */
+.eq span { width: 3px; height: 22px; border-radius: 2px; background: var(--accent); transform: scaleY(0.23); transform-origin: bottom; }
 .now.playing .eq span { animation: eq 0.9s ease-in-out infinite alternate; }
 .eq span:nth-child(2) { animation-delay: -0.6s !important; }
 .eq span:nth-child(3) { animation-delay: -0.3s !important; }
 .eq span:nth-child(4) { animation-delay: -0.75s !important; }
-@keyframes eq { to { height: 22px; } }
+@keyframes eq { to { transform: scaleY(1); } }
 
 .track.new { animation: slide-in 0.35s ease-out; }
 @keyframes slide-in { from { opacity: 0; transform: translateX(24px); } }
@@ -968,7 +971,6 @@ body.checkin-open { overflow: hidden; }
     background: var(--surface);
     border: 1px solid var(--line);
     box-shadow: inset 0 1px 0 var(--shine), 0 14px 40px rgba(0, 0, 0, 0.16);
-    backdrop-filter: blur(20px);
 }
 .ck-card h3 { margin: 0; font-size: 15px; }
 .ck-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; }
@@ -1185,9 +1187,8 @@ button.ck-day:active { transform: scale(0.95); }
     gap: 4px;
     padding: 4px;
     border-radius: 16px;
-    background: var(--surface);
+    background: linear-gradient(var(--surface), var(--surface)), var(--bg);
     border: 1px solid var(--line);
-    backdrop-filter: blur(20px);
 }
 .ck-tab { position: relative; padding: 10px 6px; border-radius: 12px; font-weight: 600; font-size: 14px; color: var(--muted); white-space: nowrap; }
 .ck-tab.active { color: var(--text); background: var(--raised); box-shadow: inset 0 1px 0 var(--shine); }
@@ -1300,7 +1301,8 @@ button.ck-day:active { transform: scale(0.95); }
 .ck-wear.on { opacity: 1; border-color: #a78bfa; background: rgba(167, 139, 250, 0.16); }
 
 /* Thỏ: tai giật nhẹ, đuôi bông nảy */
-.p-ears { transform-origin: 100px 72px; animation: petEars 3.2s ease-in-out infinite; }
+.p-ears { transform-origin: 100px 72px; }
+.ck-pet-art .p-ears, .yard-pet.walking .p-ears { animation: petEars 3.2s ease-in-out infinite; }
 @keyframes petEars { 0%, 82%, 100% { transform: rotate(0); } 88% { transform: rotate(-5deg); } 94% { transform: rotate(4deg); } }
 .ck-pet-art .p-puff { transform-origin: 136px 166px; animation: petPuff 1.2s ease-in-out infinite; }
 @keyframes petPuff { 50% { transform: scale(1.12); } }
@@ -1319,15 +1321,15 @@ button.ck-day:active { transform: scale(0.95); }
 .yard-pet {
     position: absolute;
     bottom: 4px;
-    left: 50%;
+    left: 0;
     width: 64px;
     height: 64px;
-    margin-left: -32px;
     padding: 0;
     border: 0;
     background: none;
     cursor: pointer;
-    transition-property: left;
+    /* Di chuyển bằng transform (JS đặt translateX) để trình duyệt không phải tính lại bố cục */
+    transition-property: transform;
     transition-timing-function: linear;
     -webkit-tap-highlight-color: transparent;
 }
@@ -1337,7 +1339,9 @@ button.ck-day:active { transform: scale(0.95); }
 @keyframes yardBob { 0%, 100% { transform: translateY(0) rotate(calc(var(--dir, 1) * 4deg)); } 50% { transform: translateY(-5px) rotate(calc(var(--dir, 1) * -2deg)); } }
 .yard-pet.jump .yard-art { animation: yardJump 0.6s ease-out; }
 @keyframes yardJump { 35% { transform: translateY(-26px) scale(1.06); } 70% { transform: translateY(0) scale(1.08, 0.92); } }
-.yard-pet .p-tail { transform-origin: 132px 162px; animation: petWag 0.5s ease-in-out infinite; }
+.yard-pet.walking .p-tail { transform-origin: 132px 162px; animation: petWag 0.5s ease-in-out infinite; }
+/* Đang mở trang Điểm danh (che kín phòng nhạc) thì cho các bé đứng yên */
+body.checkin-open .pet-yard * { animation-play-state: paused !important; }
 .yard-bubble {
     position: absolute;
     bottom: 100%;

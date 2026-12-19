@@ -1113,6 +1113,7 @@ const AMBIENCES = ["off", "snow", "rain", "stars"];
 const AMBIENCE_LABELS = { off: "Tắt hiệu ứng nền", snow: "Hiệu ứng: Tuyết rơi ❄️", rain: "Hiệu ứng: Mưa nhẹ 🌧️", stars: "Hiệu ứng: Sao lấp lánh ✨" };
 let particles = [];
 let ambienceRaf = null;
+let ambienceWait = null;        // đang chờ trang Điểm danh đóng lại
 
 function initParticles(mode, w, h) {
     const count = mode === "rain" ? 75 : mode === "snow" ? 55 : 65;
@@ -1142,6 +1143,13 @@ function drawAmbience() {
     }
     if (!particles.length) initParticles(ambienceMode, w, h);
 
+    // Trang Điểm danh che kín màn hình thì khỏi vẽ, chờ đóng lại rồi vẽ tiếp
+    if (!$("checkinPage").hidden) {
+        ambienceRaf = null;
+        ambienceWait = setTimeout(() => { ambienceWait = null; ambienceRaf = requestAnimationFrame(drawAmbience); }, 500);
+        return;
+    }
+
     ctx.clearRect(0, 0, w, h);
     const light = document.documentElement.classList.contains("light");
     const color = light ? "101, 82, 224" : "255, 255, 255";
@@ -1152,27 +1160,35 @@ function drawAmbience() {
         if (p.y > h) { p.y = -8; p.x = Math.random() * w; }
         if (p.x > w) p.x = 0;
         if (p.x < 0) p.x = w;
-
-        if (ambienceMode === "rain") {
-            ctx.strokeStyle = `rgba(${color}, 0.28)`;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
+    }
+    // Mưa và tuyết cùng một màu: gom hết vào một lần vẽ thay vì vẽ từng hạt
+    if (ambienceMode === "rain") {
+        ctx.strokeStyle = `rgba(${color}, 0.28)`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (const p of particles) {
             ctx.moveTo(p.x, p.y);
             ctx.lineTo(p.x - 2, p.y + 12);
-            ctx.stroke();
-        } else if (ambienceMode === "snow") {
-            ctx.fillStyle = `rgba(${color}, 0.55)`;
-            ctx.beginPath();
+        }
+        ctx.stroke();
+    } else if (ambienceMode === "snow") {
+        ctx.fillStyle = `rgba(${color}, 0.55)`;
+        ctx.beginPath();
+        for (const p of particles) {
+            ctx.moveTo(p.x + p.r, p.y);
             ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-            ctx.fill();
-        } else {
+        }
+        ctx.fill();
+    } else {
+        ctx.fillStyle = `rgb(${color})`;
+        for (const p of particles) {
             p.phase += 0.03;
-            const alpha = 0.15 + 0.5 * (0.5 + 0.5 * Math.sin(p.phase));
-            ctx.fillStyle = `rgba(${color}, ${alpha})`;
+            ctx.globalAlpha = 0.15 + 0.5 * (0.5 + 0.5 * Math.sin(p.phase));
             ctx.beginPath();
             ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
             ctx.fill();
         }
+        ctx.globalAlpha = 1;
     }
     ambienceRaf = requestAnimationFrame(drawAmbience);
 }
@@ -1184,6 +1200,8 @@ function setAmbience(mode) {
     $("ambienceBtn").title = AMBIENCE_LABELS[ambienceMode];
     particles = [];
     if (ambienceRaf) cancelAnimationFrame(ambienceRaf);
+    if (ambienceWait) clearTimeout(ambienceWait);
+    ambienceRaf = ambienceWait = null;
     drawAmbience();
 }
 
@@ -1388,6 +1406,7 @@ function syncCheckinPage() {
     $("checkinPage").hidden = !open;
     document.body.classList.toggle("checkin-open", open);
     if (open) {
+        renderCheckin();                // trang đóng thì không dựng, mở ra mới dựng theo dữ liệu mới nhất
         socket.emit("gardenGet");       // qua nửa đêm thì lấy lại trạng thái "hôm nay"
         $("checkinPage").scrollTop = 0;
     }
@@ -1468,7 +1487,7 @@ function renderCalendar(g) {
 
 function renderCheckin({ justWatered = false, grew = false } = {}) {
     const g = gardenState;
-    if (!g) return;
+    if (!g || $("checkinPage").hidden) return;      // trang đang đóng thì khỏi dựng lại
     const [y, m, d] = g.date.split("-");
     $("checkinDate").textContent = `${d}/${m}/${y}`;
 
@@ -1863,8 +1882,8 @@ function renderYard() {
             const art = el("div", { className: "yard-art" });
             const btn = el("button", { type: "button", className: "yard-pet" }, art);
             entry = { btn, art, look: "", x: 15 + ((i * 23) % 70), pet: p };
-            btn.style.left = `${entry.x}%`;
             btn.onclick = () => poke(entry);
+            placePet(entry);
             yard.append(btn);
             yardPets.set(p.id, entry);
             entry.timer = setTimeout(() => wander(entry), 800 + i * 700);
@@ -1879,24 +1898,39 @@ function renderYard() {
     });
 }
 
+// Vị trí bé tính bằng % chiều ngang sân, đổi ra px để dùng transform (nhẹ hơn đổi left)
+let yardWidth = 0;
+function placePet(entry) {
+    yardWidth ||= $("petYard").clientWidth || 300;
+    entry.btn.style.transform = `translateX(${(entry.x / 100) * yardWidth - 32}px)`;
+}
+window.addEventListener("resize", () => {
+    yardWidth = 0;
+    for (const entry of yardPets.values()) {
+        entry.btn.style.transitionDuration = "0s";
+        placePet(entry);
+    }
+});
+
 // Đi tới một chỗ ngẫu nhiên, nghỉ một lúc rồi đi tiếp
 function wander(entry) {
     if (!yardPets.has(entry.pet.id)) return;
     const tired = entry.pet.mood === "hungry" || entry.pet.mood === "sad";
-    if (calmMotion.matches || document.hidden || $("petYard").hidden) {
+    // Không ai nhìn thấy (ẩn tab, mở trang Điểm danh) thì khỏi đi, đỡ tốn pin
+    if (calmMotion.matches || document.hidden || $("petYard").hidden || !$("checkinPage").hidden) {
         entry.timer = setTimeout(() => wander(entry), 5000);
         return;
     }
+    yardWidth ||= $("petYard").clientWidth || 300;
     const target = 6 + Math.random() * 88;
-    const width = $("petYard").clientWidth || 300;
-    const px = Math.abs(target - entry.x) / 100 * width;
+    const px = Math.abs(target - entry.x) / 100 * yardWidth;
     const speed = tired ? 22 : 48;                       // bé đói / buồn thì lết chậm
     const secs = Math.max(0.6, px / speed);
     entry.btn.style.setProperty("--dir", target > entry.x ? "1" : "-1");
     entry.btn.style.transitionDuration = `${secs}s`;
     entry.btn.classList.add("walking");
-    entry.btn.style.left = `${target}%`;
     entry.x = target;
+    placePet(entry);
     entry.timer = setTimeout(() => {
         entry.btn.classList.remove("walking");
         entry.timer = setTimeout(() => wander(entry), (tired ? 5000 : 2000) + Math.random() * 4000);
