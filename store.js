@@ -109,6 +109,28 @@ function createStore({ url, token, size, fetchImpl = fetch }) {
                 return null;
             }
         },
+        // Ảnh nhật ký: mỗi ảnh một khoá riêng (base64)
+        savePhoto(id, base64) {
+            queue = queue
+                .then(() => call('', ['SET', `listenwmebro:photo:${id}`, base64]))
+                .catch(e => console.error('Không lưu được ảnh:', e.message));
+            return queue;
+        },
+        async loadPhoto(id) {
+            try {
+                const { result } = await call('', ['GET', `listenwmebro:photo:${id}`]);
+                return result || null;
+            } catch (e) {
+                console.error('Không tải được ảnh:', e.message);
+                return null;
+            }
+        },
+        deletePhoto(id) {
+            queue = queue
+                .then(() => call('', ['DEL', `listenwmebro:photo:${id}`]))
+                .catch(e => console.error('Không xoá được ảnh:', e.message));
+            return queue;
+        },
         saveJson(name, value) {
             if (blocked.has(name)) return queue;
             queue = queue

@@ -1093,8 +1093,88 @@ body.checkin-open { overflow: hidden; }
 .ck-rules ul { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
 .ck-account { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 
+/* Lịch: chọn ngày, ngày có nhật ký */
+button.ck-day { border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; transition: transform 0.12s; }
+button.ck-day:hover { transform: scale(1.06); }
+button.ck-day:active { transform: scale(0.95); }
+.ck-day { position: relative; }
+.ck-day.has-note::after, .ck-legend-note::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #f472b6;
+}
+.ck-day.has-note::after { position: absolute; top: 5px; right: 5px; }
+.ck-legend-note { display: inline-flex; align-items: center; gap: 5px; }
+.ck-day.selected { box-shadow: 0 0 0 2px #f472b6; }
+.ck-calendar-hint { margin: 8px 0 0; text-align: center; }
+
+/* Khung viết nhật ký */
+.ck-diary { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 64px; }
+.ck-diary .ck-card-head { margin-bottom: 0; flex-wrap: wrap; }
+.ck-diary .ck-card-head h3 { flex: 1; }
+.ck-note {
+    width: 100%;
+    min-height: 96px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--raised);
+    color: inherit;
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.5;
+    resize: vertical;
+}
+.ck-note:focus { outline: 2px solid rgba(244, 114, 182, 0.6); outline-offset: 0; }
+.ck-note-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: -4px; }
+.ck-photo-preview { position: relative; align-self: flex-start; max-width: 100%; }
+.ck-photo-preview[hidden] { display: none; }
+.ck-photo-preview img { display: block; max-width: 100%; max-height: 280px; border-radius: 14px; object-fit: contain; background: var(--raised); }
+.ck-photo-remove {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(6px);
+}
+.ck-diary-actions { display: flex; gap: 8px; }
+.ck-diary-actions .btn { flex: 1; justify-content: center; }
+.ck-save { background: linear-gradient(135deg, #f472b6, #a78bfa); border: 0; color: #fff; }
+.ck-save:disabled { opacity: 0.5; }
+.ck-delete { align-self: center; color: var(--danger); }
+.ck-delete[hidden] { display: none; }
+
+/* Danh sách nhật ký */
+.ck-entries { display: flex; flex-direction: column; gap: 10px; }
+.ck-entry { padding: 12px 14px; border-radius: 16px; background: var(--raised); border: 1px solid transparent; }
+.ck-entry.mine { background: rgba(244, 114, 182, 0.09); }
+.ck-entry.selected { border-color: rgba(244, 114, 182, 0.5); }
+.ck-entry-head { display: flex; align-items: baseline; gap: 8px; }
+.ck-entry-head .link-btn { margin-left: auto; }
+.ck-entry-note { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.ck-entry-photo { display: block; margin-top: 10px; padding: 0; border: 0; background: none; cursor: zoom-in; max-width: 100%; }
+.ck-entry-photo img { display: block; max-width: 100%; max-height: 320px; border-radius: 12px; object-fit: cover; }
+.ck-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.85);
+    cursor: zoom-out;
+    animation: ckIn 0.2s ease-out;
+}
+.ck-lightbox img { max-width: 100%; max-height: 100%; border-radius: 12px; }
+
 @media (prefers-reduced-motion: reduce) {
-    .checkin-page, .ck-tree, .ck-tree .t-plant, .ck-cloud, .ck-rain span { animation: none !important; }
+    .checkin-page, .ck-tree, .ck-tree .t-plant, .ck-cloud, .ck-rain span, .ck-lightbox { animation: none !important; }
 }
 
 /* ---------- Tối ưu điện thoại ---------- */

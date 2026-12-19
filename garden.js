@@ -20,8 +20,41 @@ function createGarden(saved) {
     return {
         growth: Number.isFinite(saved?.growth) ? saved.growth : 0,
         people: saved?.people && typeof saved.people === 'object' ? saved.people : {},
-        days: saved?.days && typeof saved.days === 'object' ? saved.days : {}
+        days: saved?.days && typeof saved.days === 'object' ? saved.days : {},
+        // Nhật ký: { 'YYYY-MM-DD': { username: { note, photo, at } } }, giữ mãi
+        diary: saved?.diary && typeof saved.diary === 'object' ? saved.diary : {}
     };
+}
+
+const NOTE_MAX = 500;
+const DIARY_SHOW_DAYS = 62;     // nhật ký gửi kèm trang điểm danh: khoảng 2 tháng gần nhất
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Viết / sửa nhật ký của mình cho một ngày (hôm nay hoặc trước đó).
+// photo: undefined = giữ ảnh cũ, null = bỏ ảnh, chuỗi = id ảnh mới.
+// Trả về { error } hoặc { created, removedPhoto }
+function writeDiary(garden, username, { date, note, photo } = {}, time = Date.now()) {
+    const today = vnDate(time);
+    const day = date === undefined || date === null ? today : date;
+    if (typeof day !== 'string' || !DATE_RE.test(day) || Number.isNaN(Date.parse(day))) return { error: 'Ngày không hợp lệ' };
+    if (day > today) return { error: 'Chưa tới ngày đó mà 😄' };
+    const text = typeof note === 'string' ? note.replace(/\r\n/g, '\n').trim().slice(0, NOTE_MAX) : '';
+
+    const entries = garden.diary[day] || {};
+    const old = entries[username];
+    const nextPhoto = photo === undefined ? old?.photo || null : photo;
+    const removedPhoto = old?.photo && old.photo !== nextPhoto ? old.photo : null;
+
+    if (!text && !nextPhoto) {
+        if (!old) return { error: 'Viết vài chữ hoặc thêm một tấm ảnh nhé' };
+        delete entries[username];
+        if (Object.keys(entries).length) garden.diary[day] = entries;
+        else delete garden.diary[day];
+        return { created: false, removed: true, removedPhoto };
+    }
+    entries[username] = { note: text, photo: nextPhoto, at: old?.at || time, edited: old ? time : undefined };
+    garden.diary[day] = entries;
+    return { created: !old, removed: false, removedPhoto };
 }
 
 // Trả về { error } hoặc { gained, together, streak }
@@ -66,10 +99,20 @@ function viewGarden(garden, viewer, displayName = u => u, time = Date.now()) {
     for (const [day, list] of Object.entries(garden.days)) {
         if (dayDiff(day, today) < KEEP_DAYS) calendar[day] = { me: Boolean(viewer && list.includes(viewer)), count: list.length };
     }
+    const diary = [];
+    for (const [day, entries] of Object.entries(garden.diary)) {
+        if (dayDiff(day, today) >= DIARY_SHOW_DAYS) continue;
+        for (const [username, e] of Object.entries(entries)) {
+            diary.push({ date: day, name: displayName(username), mine: username === viewer, note: e.note, photo: e.photo || null, at: e.at });
+        }
+        if (dayDiff(day, today) < KEEP_DAYS) calendar[day] = { ...(calendar[day] || { me: false, count: 0 }), note: true };
+    }
+    diary.sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
     const mine = viewer && garden.people[viewer];
     return {
         date: today,
         calendar,
+        diary,
         me: mine ? {
             streak: mine.last && dayDiff(mine.last, today) <= 1 ? mine.streak : 0,
             total: mine.total
@@ -93,4 +136,4 @@ function viewGarden(garden, viewer, displayName = u => u, time = Date.now()) {
     };
 }
 
-module.exports = { createGarden, checkIn, viewGarden, vnDate, STAGES };
+module.exports = { createGarden, checkIn, writeDiary, viewGarden, vnDate, STAGES, NOTE_MAX };

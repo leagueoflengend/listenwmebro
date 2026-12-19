@@ -721,3 +721,93 @@ test('tài khoản qua socket: cần mật khẩu phòng, token vào thẳng, kh
     assert.match(last('problem', 'b'), /Tạo tài khoản/);
     assert.strictEqual(garden.growth, 1);
 });
+
+const { createPhotos, decodePhoto } = require('../photos');
+const jpeg = (size = 100) => 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(size)]).toString('base64');
+
+test('nhật ký: ghi chú + ảnh, sửa, xoá, không viết cho ngày tương lai', () => {
+    const g = gardenLib.createGarden(null);
+    assert.ok(gardenLib.writeDiary(g, 'an', { note: '   ' }, noon).error);                  // trống
+    assert.ok(gardenLib.writeDiary(g, 'an', { date: '2026-01-11', note: 'mai' }, noon).error);
+    assert.ok(gardenLib.writeDiary(g, 'an', { date: '10/01/2026', note: 'x' }, noon).error);
+    assert.ok(gardenLib.writeDiary(g, 'an', { date: '2026-02-31', note: 'x' }, noon).error);
+
+    assert.deepStrictEqual(gardenLib.writeDiary(g, 'an', { note: ' Hôm nay vui ', photo: 'p1' }, noon),
+        { created: true, removed: false, removedPhoto: null });
+    // Sửa chữ, giữ ảnh cũ
+    assert.strictEqual(gardenLib.writeDiary(g, 'an', { note: 'Sửa lại' }, noon).created, false);
+    assert.strictEqual(g.diary['2026-01-10'].an.photo, 'p1');
+    // Đổi ảnh thì báo ảnh cũ để xoá
+    assert.strictEqual(gardenLib.writeDiary(g, 'an', { note: 'Sửa lại', photo: 'p2' }, noon).removedPhoto, 'p1');
+    // Ngày trước vẫn viết được; ghi chú dài bị cắt
+    gardenLib.writeDiary(g, 'binh', { date: '2026-01-09', note: 'x'.repeat(900) }, noon);
+    assert.strictEqual(g.diary['2026-01-09'].binh.note.length, gardenLib.NOTE_MAX);
+
+    const view = gardenLib.viewGarden(g, 'an', u => u.toUpperCase(), noon);
+    assert.deepStrictEqual(view.diary.map(e => [e.date, e.name, e.mine, e.photo]),
+        [['2026-01-10', 'AN', true, 'p2'], ['2026-01-09', 'BINH', false, null]]);
+    assert.strictEqual(view.calendar['2026-01-09'].note, true);         // có nhật ký dù chưa tưới
+
+    // Xoá hết chữ và ảnh thì xoá trang
+    assert.deepStrictEqual(gardenLib.writeDiary(g, 'an', { note: '', photo: null }, noon),
+        { created: false, removed: true, removedPhoto: 'p2' });
+    assert.strictEqual(g.diary['2026-01-10'], undefined);
+});
+
+test('ảnh: chỉ nhận JPEG thật, có giới hạn dung lượng', async () => {
+    assert.ok(decodePhoto(jpeg()));
+    assert.strictEqual(decodePhoto('data:image/svg+xml;base64,' + Buffer.from('<svg/>').toString('base64')), null);
+    assert.strictEqual(decodePhoto('data:image/jpeg;base64,' + Buffer.from('<html>').toString('base64')), null);
+    assert.strictEqual(decodePhoto(jpeg(600 * 1024)), null);
+    assert.strictEqual(decodePhoto(42), null);
+
+    const saved = new Map();
+    const photos = createPhotos({ save: (id, b64) => saved.set(id, b64), load: async id => saved.get(id) || null,
+        remove: id => saved.delete(id), maxCached: 1 });
+    const a = photos.add(decodePhoto(jpeg()));
+    const b = photos.add(decodePhoto(jpeg(50)));
+    assert.match(a, /^[a-f0-9]{24}$/);
+    assert.strictEqual((await photos.get(a)).length, 104);             // hết chỗ trong bộ nhớ thì tải lại từ kho
+    assert.strictEqual(await photos.get('../etc/passwd'), null);
+    photos.remove(b);
+    assert.strictEqual(await photos.get(b), null);
+});
+
+test('nhật ký qua socket: cần tài khoản, ảnh lỗi bị từ chối, đổi ảnh thì xoá ảnh cũ', () => {
+    const { io, log, connect } = fakeServer();
+    const removed = [];
+    const store = new Map();
+    const photos = createPhotos({ save: (id, b64) => store.set(id, b64), remove: id => { removed.push(id); store.delete(id); } });
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false, now: () => noon, photos });
+    const last = (event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
+
+    const a = connect('a');
+    a('register', { username: 'an', password: 'matkhau', displayName: 'An' });
+    a('join', { token: last('authResult', 'a').token, clientId: 'a' });
+
+    a('diarySave', { note: 'Ngày đầu tiên', photo: 'data:image/png;base64,AAAA' });
+    assert.match(last('problem', 'a'), /Ảnh không hợp lệ/);
+    assert.strictEqual(store.size, 0);
+
+    a('diarySave', { note: 'Ngày đầu tiên', photo: jpeg() });
+    assert.ok(last('diarySaved', 'a'));
+    const first = last('garden', 'a').diary[0];
+    assert.strictEqual(first.note, 'Ngày đầu tiên');
+    assert.ok(store.has(first.photo));
+    assert.match(log.findLast(e => e.event === 'notice').data, /An vừa viết nhật ký/);
+
+    // Ngày tương lai bị từ chối và ảnh vừa gửi không bị bỏ lại trong kho
+    a('diarySave', { date: '2027-01-01', note: 'x', photo: jpeg() });
+    assert.match(last('problem', 'a'), /Chưa tới ngày/);
+    assert.strictEqual(store.size, 1);
+
+    a('diarySave', { note: 'Đổi ảnh', photo: jpeg(10) });
+    assert.deepStrictEqual(removed.slice(-1), [first.photo]);
+    assert.strictEqual(store.size, 1);
+
+    const b = connect('b');
+    b('join', { name: 'Khách', clientId: 'b' });
+    b('diarySave', { note: 'hi' });
+    assert.match(last('problem', 'b'), /Tạo tài khoản/);
+    assert.strictEqual(last('garden', 'b').diary[0].mine, false);
+});

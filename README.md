@@ -16,7 +16,8 @@ Nghe nhạc YouTube chung theo thời gian thực.
 - Lưu tạm kết quả tìm kiếm 6 giờ
 - Chế độ nghe nhạc: thu nhỏ video, tắt hiệu ứng nền
 - Tài khoản (tuỳ chọn): đăng ký / đăng nhập, nhớ đăng nhập trên máy, vẫn vào được bằng chế độ Khách
-- Khu vườn chung 🌱: mỗi tài khoản điểm danh 1 lần/ngày để tưới cây, cây lớn qua 7 cấp; cả hai cùng tưới trong ngày được ×2, tròn 7 ngày liên tiếp được thưởng
+- Trang Điểm danh riêng (nút 🌱 trên đầu trang, hoặc link `/#diem-danh`): mỗi tài khoản điểm danh 1 lần/ngày để tưới cây chung, cây vẽ lớn qua 7 cấp; cả hai cùng tưới trong ngày được ×2, tròn 7 ngày liên tiếp được thưởng; có lịch điểm danh theo tháng và bảng tưới cây
+- Nhật ký điểm danh: mỗi người mỗi ngày một trang gồm ghi chú (tối đa 500 chữ) và 1 ảnh; ảnh được nén JPEG ngay trên máy trước khi gửi; bấm ngày trên lịch để viết bù hoặc sửa ngày trước
 - Mini game cho 2 người (tab Game): Oẳn tù tì thắng 2 ván, Tic-tac-toe 3×3; người khác vào xem được, kết quả đăng lên chat
 
 ## Chạy
@@ -37,6 +38,6 @@ npm test
 - `room.js`: logic hàng đợi và phát nhạc
 - `public/`: giao diện
 
-Lịch sử chat, hàng đợi, tài khoản và khu vườn được giữ lại nếu đặt `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` (lấy tại console.upstash.com). Sau khi khởi động lại, bài đang phát ở trạng thái tạm dừng. Không đặt thì chỉ nằm trong bộ nhớ.
+Lịch sử chat, hàng đợi, tài khoản, khu vườn, nhật ký và ảnh được giữ lại nếu đặt `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` (lấy tại console.upstash.com). Sau khi khởi động lại, bài đang phát ở trạng thái tạm dừng. Không đặt thì chỉ nằm trong bộ nhớ.
 
 Kết quả tìm kiếm lưu tạm luôn nằm trong bộ nhớ.

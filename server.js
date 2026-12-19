@@ -8,6 +8,7 @@ const { Room } = require('./room');
 const { attachHandlers, HISTORY_SIZE } = require('./handlers');
 const { createStore } = require('./store');
 const { createGiphySearch } = require('./gifs');
+const { createPhotos } = require('./photos');
 
 const app = express();
 const server = http.createServer(app);
@@ -40,6 +41,23 @@ const store = redisUrl && redisToken
     ? createStore({ url: redisUrl, token: redisToken, size: HISTORY_SIZE })
     : null;
 
+// Ảnh nhật ký: id ngẫu nhiên 24 ký tự, chỉ ai có link mới xem được
+const photos = createPhotos({
+    save: store?.savePhoto,
+    load: store ? store.loadPhoto : undefined,
+    remove: store?.deletePhoto,
+    maxCached: store ? 100 : 500
+});
+app.get('/photo/:id', async (req, res) => {
+    const buf = await photos.get(req.params.id);
+    if (!buf) return res.status(404).end();
+    res.set({
+        'Content-Type': 'image/jpeg',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'private, max-age=31536000, immutable'
+    }).send(buf);
+});
+
 async function start() {
     // Tải tin cũ xong mới nhận kết nối, để người vào sớm không thấy chat trống
     const room = new Room();
@@ -55,7 +73,8 @@ async function start() {
         savedAccounts: store ? await store.loadJson('accounts') : null,
         savedGarden: store ? await store.loadJson('garden') : null,
         saveAccounts: data => store?.saveJson('accounts', data),
-        saveGarden: data => store?.saveJson('garden', data)
+        saveGarden: data => store?.saveJson('garden', data),
+        photos
     });
 
     const port = process.env.PORT || 10000;

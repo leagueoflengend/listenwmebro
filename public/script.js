@@ -1436,8 +1436,16 @@ function renderCalendar(g) {
         else if (info) { cls.push("other"); mark = "·"; }
         if (day === d) cls.push("today");
         if (day > d) cls.push("future");
-        const cell = el("span", { className: cls.join(" ") }, el("b", {}, String(day)), el("i", {}, mark));
-        cell.title = info ? `${info.count} người tưới${info.me ? " (có bạn)" : ""}` : "";
+        if (info?.note) cls.push("has-note");
+        if (key === diaryDay()) cls.push("selected");
+        const pickable = day <= d;
+        const cell = el(pickable ? "button" : "span", { className: cls.join(" ") }, el("b", {}, String(day)), el("i", {}, mark));
+        if (pickable) {
+            cell.type = "button";
+            cell.onclick = () => pickDiaryDay(key);
+        }
+        cell.title = [info?.count ? `${info.count} người tưới${info.me ? " (có bạn)" : ""}` : "", info?.note ? "có nhật ký" : ""]
+            .filter(Boolean).join(" · ");
         cells.push(cell);
     }
     const watered = Object.keys(g.calendar).filter(k => k.startsWith(g.date.slice(0, 7)) && g.calendar[k].me).length;
@@ -1448,7 +1456,9 @@ function renderCalendar(g) {
         el("div", { className: "ck-grid ck-weekdays" }, ...WEEKDAYS.map(w => el("span", {}, w))),
         el("div", { className: "ck-grid" }, ...cells),
         el("div", { className: "ck-legend muted small" },
-            el("span", {}, "💧 Bạn tưới"), el("span", {}, "💞 Cả hai cùng tưới"), el("span", {}, "· Người khác tưới")));
+            el("span", {}, "💧 Bạn tưới"), el("span", {}, "💞 Cả hai cùng tưới"), el("span", {}, "· Người khác tưới"),
+            el("span", { className: "ck-legend-note" }, "Có nhật ký")),
+        el("p", { className: "muted small ck-calendar-hint" }, "Bấm vào một ngày để xem hoặc viết nhật ký ngày đó"));
 }
 
 function renderCheckin({ justWatered = false, grew = false } = {}) {
@@ -1524,7 +1534,206 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
             `Đang đăng nhập: @${myAccount.username} · `,
             el("button", { type: "button", className: "link-btn", onclick: logout }, "Đăng xuất")) : null);
 
-    $("checkin").replaceChildren(hero, action, renderCalendar(g), people, rules);
+    syncDiaryEditor();
+    $("checkin").replaceChildren(hero, action, diaryCard(), renderCalendar(g), renderJournal(g), people, rules);
+}
+
+// ---------- Nhật ký điểm danh: ghi chú + ảnh ----------
+const NOTE_MAX = 500;
+let diaryPick = null;           // ngày đang xem/viết, null = hôm nay
+let diaryDirty = false;         // đang gõ dở thì không ghi đè khi trang vẽ lại
+let diaryPhoto;                 // undefined = giữ ảnh cũ, null = bỏ ảnh, chuỗi = ảnh mới (data URL)
+let diarySaving = false;
+let diaryLoadedFor = null;
+const diaryDay = () => diaryPick || gardenState?.date;
+const photoUrl = id => `/photo/${encodeURIComponent(id)}`;
+const shortDate = day => { const [y, m, d] = day.split("-"); return `${d}/${m}/${y}`; };
+
+// Khung viết dựng một lần, giữ nguyên giữa các lần vẽ lại để không mất chữ đang gõ
+const diaryUi = (() => {
+    const title = el("h3", {}, "Nhật ký");
+    const day = el("span", { className: "muted small" });
+    const text = el("textarea", { className: "ck-note", rows: 4, maxLength: NOTE_MAX, placeholder: "Hôm nay thế nào? Viết vài dòng cho nhau nhé…" });
+    const count = el("span", { className: "muted small" });
+    const img = el("img", { alt: "Ảnh nhật ký" });
+    const removeImg = el("button", { type: "button", className: "ck-photo-remove", title: "Bỏ ảnh" }, icon("xmark"));
+    removeImg.setAttribute("aria-label", "Bỏ ảnh");
+    const preview = el("div", { className: "ck-photo-preview" }, img, removeImg);
+    const file = el("input", { type: "file", accept: "image/*", hidden: true });
+    const pick = el("button", { type: "button", className: "btn ck-pick" }, icon("image"), " Thêm ảnh");
+    const save = el("button", { type: "button", className: "btn primary ck-save" }, "Lưu nhật ký");
+    const del = el("button", { type: "button", className: "link-btn ck-delete" }, "Xoá nhật ký ngày này");
+    const status = el("span", { className: "muted small ck-diary-status" });
+    const card = el("div", { className: "ck-card ck-diary" },
+        el("div", { className: "ck-card-head" }, title, day),
+        text,
+        el("div", { className: "ck-note-foot" }, status, count),
+        preview,
+        file,
+        el("div", { className: "ck-diary-actions" }, pick, save),
+        del);
+    return { card, title, day, text, count, img, preview, removeImg, file, pick, save, del, status };
+})();
+
+function updateDiaryControls() {
+    const u = diaryUi;
+    u.count.textContent = `${u.text.value.length}/${NOTE_MAX}`;
+    const mine = myDiaryEntry();
+    const hasPhoto = diaryPhoto === undefined ? Boolean(mine?.photo) : Boolean(diaryPhoto);
+    u.preview.hidden = !hasPhoto;
+    u.pick.lastChild.textContent = hasPhoto ? " Đổi ảnh" : " Thêm ảnh";
+    u.save.disabled = diarySaving || !diaryDirty || (!u.text.value.trim() && !hasPhoto);
+    u.save.textContent = diarySaving ? "Đang lưu…" : mine ? "Lưu thay đổi" : "Lưu nhật ký";
+    u.del.hidden = !mine || diarySaving;
+    u.status.textContent = diaryDirty ? "Chưa lưu" : mine ? "Đã lưu ✓" : "";
+}
+
+function myDiaryEntry() {
+    return gardenState?.diary.find(e => e.mine && e.date === diaryDay()) || null;
+}
+
+// Nạp nội dung đã lưu vào khung viết (trừ khi đang gõ dở)
+function syncDiaryEditor(force = false) {
+    if (!gardenState || (diaryDirty && !force && diaryLoadedFor === diaryDay())) return updateDiaryControls();
+    const mine = myDiaryEntry();
+    diaryUi.text.value = mine?.note || "";
+    diaryPhoto = undefined;
+    diaryDirty = false;
+    diaryLoadedFor = diaryDay();
+    if (mine?.photo) diaryUi.img.src = photoUrl(mine.photo);
+    else diaryUi.img.removeAttribute("src");
+    updateDiaryControls();
+}
+
+function diaryCard() {
+    const u = diaryUi;
+    const isToday = diaryDay() === gardenState.date;
+    u.title.textContent = isToday ? "Nhật ký hôm nay" : "Nhật ký";
+    u.day.textContent = shortDate(diaryDay());
+    if (!myAccount) {
+        return el("div", { className: "ck-card ck-diary" },
+            el("div", { className: "ck-card-head" }, el("h3", {}, "Nhật ký")),
+            el("p", { className: "muted small" }, "Tạo tài khoản để viết ghi chú và lưu ảnh mỗi ngày nhé."));
+    }
+    if (!isToday && !u.card.querySelector(".ck-back-today")) {
+        u.card.firstChild.append(el("button", { type: "button", className: "link-btn ck-back-today", onclick: () => pickDiaryDay(null) }, "Về hôm nay"));
+    } else if (isToday) {
+        u.card.querySelector(".ck-back-today")?.remove();
+    }
+    return u.card;
+}
+
+function pickDiaryDay(day) {
+    if (diaryDirty && !confirm("Ghi chú đang viết dở chưa lưu. Bỏ và chuyển ngày?")) return;
+    diaryPick = day && day !== gardenState?.date ? day : null;
+    diaryDirty = false;
+    renderCheckin();
+    diaryUi.card.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+diaryUi.text.addEventListener("input", () => { diaryDirty = true; updateDiaryControls(); });
+diaryUi.pick.onclick = () => diaryUi.file.click();
+diaryUi.removeImg.onclick = () => {
+    diaryPhoto = null;
+    diaryUi.img.removeAttribute("src");
+    diaryDirty = true;
+    updateDiaryControls();
+};
+diaryUi.file.onchange = async () => {
+    const file = diaryUi.file.files[0];
+    diaryUi.file.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return toast("Chỉ chọn được ảnh thôi nhé", "error");
+    diaryUi.status.textContent = "Đang xử lý ảnh…";
+    try {
+        diaryPhoto = await compressPhoto(file);
+        diaryUi.img.src = diaryPhoto;
+        diaryDirty = true;
+    } catch {
+        toast("Không đọc được ảnh này, thử ảnh khác nhé", "error");
+    }
+    updateDiaryControls();
+};
+diaryUi.save.onclick = () => {
+    if (diarySaving) return;
+    diarySaving = true;
+    updateDiaryControls();
+    const payload = { date: diaryDay(), note: diaryUi.text.value };
+    if (diaryPhoto !== undefined) payload.photo = diaryPhoto;
+    socket.emit("diarySave", payload);
+};
+diaryUi.del.onclick = () => {
+    if (!confirm(`Xoá nhật ký ngày ${shortDate(diaryDay())} (cả ghi chú và ảnh)?`)) return;
+    diarySaving = true;
+    updateDiaryControls();
+    socket.emit("diarySave", { date: diaryDay(), note: "", photo: null });
+};
+socket.on("diarySaved", ({ removed }) => {
+    diarySaving = false;
+    diaryDirty = false;
+    diaryLoadedFor = null;
+    toast(removed ? "Đã xoá nhật ký" : "Đã lưu nhật ký 📝");
+});
+// Lỗi từ server (ảnh quá lớn, lưu quá nhanh…) thì mở khoá nút lưu
+socket.on("problem", () => { if (diarySaving) { diarySaving = false; updateDiaryControls(); } });
+
+// Thu nhỏ ảnh và chuyển sang JPEG trước khi gửi, để nhẹ và nhanh
+async function compressPhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+        const image = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = reject;
+            img.src = url;
+        });
+        let side = 1280;
+        let quality = 0.82;
+        for (let i = 0; i < 6; i++) {
+            const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
+            const canvas = el("canvas", { width: Math.round(image.naturalWidth * scale), height: Math.round(image.naturalHeight * scale) });
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#fff";                         // ảnh PNG trong suốt thì nền trắng
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+            const data = canvas.toDataURL("image/jpeg", quality);
+            if (data.length * 0.75 <= 400 * 1024) return data;
+            side *= 0.8;
+            quality = Math.max(0.5, quality - 0.08);
+        }
+        throw new Error("Ảnh quá lớn");
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+// Xem ảnh to
+function openPhoto(src) {
+    const box = el("div", { className: "ck-lightbox", onclick: () => box.remove() }, el("img", { src, alt: "Ảnh nhật ký" }));
+    document.body.append(box);
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelector(".ck-lightbox")?.remove(); });
+
+function renderJournal(g) {
+    const head = el("div", { className: "ck-card-head" }, el("h3", {}, "Nhật ký của hai đứa"),
+        el("span", { className: "muted small" }, g.diary.length ? `${g.diary.length} trang` : ""));
+    if (!g.diary.length) {
+        return card("ck-journal", head, el("p", { className: "muted small" }, "Chưa có trang nhật ký nào. Viết trang đầu tiên ở trên nhé ✍️"));
+    }
+    const items = g.diary.map(e => {
+        const photo = e.photo
+            ? el("button", { type: "button", className: "ck-entry-photo", onclick: () => openPhoto(photoUrl(e.photo)) },
+                el("img", { src: photoUrl(e.photo), alt: `Ảnh của ${e.name}`, loading: "lazy" }))
+            : null;
+        return el("article", { className: `ck-entry ${e.mine ? "mine" : ""} ${e.date === diaryDay() ? "selected" : ""}` },
+            el("div", { className: "ck-entry-head" },
+                el("strong", {}, e.name),
+                el("span", { className: "muted small" }, e.date === g.date ? "Hôm nay" : shortDate(e.date)),
+                e.mine ? el("button", { type: "button", className: "link-btn", onclick: () => pickDiaryDay(e.date) }, "Sửa") : null),
+            e.note ? el("p", { className: "ck-entry-note" }, e.note) : null,
+            photo);
+    });
+    return card("ck-journal", head, el("div", { className: "ck-entries" }, ...items));
 }
 
 renderGame();
