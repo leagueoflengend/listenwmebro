@@ -619,13 +619,18 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
 
         on('shopBuy', (raw, name, user) => {
             if (!needAccount(user) || petBusy()) return;
-            const result = petsLib.buy(garden, user.account, raw.item, { name: raw.name, color: raw.color }, now());
+            const result = petsLib.buy(garden, user.account, raw.item,
+                { name: raw.name, color: raw.color, petId: raw.petId }, now());
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
-            socket.emit('shopBought', { item: result.item.id, pet: result.pet?.id || null });
+            const adopted = Boolean(result.item.pet);
+            socket.emit('shopBought', { item: result.item.id, pet: result.pet?.id || null, adopted });
             sendGarden();
-            if (result.pet) {
-                notice(`🏡 ${name} vừa đón ${result.pet.kind === 'dog' ? 'một bé cún' : 'một bé mèo'} tên ${result.pet.name} về nhà!`);
+            if (adopted) {
+                const kind = { dog: 'một bé cún', cat: 'một bé mèo', rabbit: 'một bé thỏ' }[result.pet.kind];
+                notice(`🏡 ${name} vừa đón ${kind} tên ${result.pet.name} về nhà!`);
+            } else if (result.item.wear) {
+                notice(`🎁 ${name} vừa tặng ${result.pet.name} ${result.item.name.toLowerCase()}!`);
             }
         });
 
@@ -637,6 +642,14 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('petCared', { id: result.pet.id, action: raw.action });
             sendGarden();
             if (result.grew) notice(`🎉 ${result.pet.name} đã lớn thêm một chút!`);
+        });
+
+        on('petWear', (raw, _, user) => {
+            if (!needAccount(user) || petBusy()) return;
+            const result = petsLib.wear(garden, raw.id, raw.slot, Boolean(raw.on));
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            sendGarden();
         });
 
         // ---------- Mini game ----------

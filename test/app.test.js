@@ -811,6 +811,61 @@ test('thú cưng qua socket: khách không mua được, thu hoạch báo xu cho
     assert.match(last('problem', 'a'), /Chưa đủ xu/);
 });
 
+test('thỏ và đồ cho bé: mua cho đúng bé, không mua trùng, cởi rồi mặc lại', () => {
+    const g = gardenLib.createGarden(null);
+    g.wallets.an = { coins: 300, food: 0, treats: 0 };
+    const { pet } = petsLib.buy(g, 'an', 'rabbit', { name: 'Bun', color: 'xam' }, noon);
+    assert.deepStrictEqual([pet.kind, pet.color], ['rabbit', 'xam']);
+    assert.strictEqual(petsLib.buy(g, 'an', 'rabbit', { color: 'tim' }).pet.color, 'trang');   // màu lạ thì lấy màu đầu
+
+    assert.match(petsLib.buy(g, 'an', 'bow', {}).error, /Chọn một bé/);
+    assert.ok(!petsLib.buy(g, 'an', 'bow', { petId: pet.id, color: 'do' }).error);
+    assert.match(petsLib.buy(g, 'an', 'bow', { petId: pet.id, color: 'do' }).error, /có món này rồi/);
+    assert.ok(!petsLib.buy(g, 'an', 'hat', { petId: pet.id, color: 'cam' }).error);         // mũ không có màu
+    assert.strictEqual(g.wallets.an.coins, 300 - 200 - 30 - 40);
+
+    let view = petsLib.viewPets(g, 'an').pets.find(p => p.id === pet.id);
+    assert.deepStrictEqual(view.wear, { bow: 'do', hat: true });
+    assert.ok(!petsLib.wear(g, pet.id, 'hat', false).error);
+    view = petsLib.viewPets(g, 'an').pets.find(p => p.id === pet.id);
+    assert.deepStrictEqual([view.wear, view.owned], [{ bow: 'do' }, ['bow', 'hat']]);
+    assert.ok(!petsLib.wear(g, pet.id, 'hat', true).error);
+    assert.match(petsLib.wear(g, pet.id, 'glasses', true).error, /chưa có/);
+    assert.ok(petsLib.wear(g, pet.id, '__proto__', true).error);
+    assert.ok(petsLib.wear(g, 'khong-co', 'hat', true).error);
+    // Mua lại món đã cởi thì mặc lại luôn, không bị trừ xu nếu trùng
+    petsLib.wear(g, pet.id, 'bow', false);
+    assert.match(petsLib.buy(g, 'an', 'bow', { petId: pet.id, color: 'do' }).error, /có món này rồi/);
+    assert.ok(!petsLib.buy(g, 'an', 'bow', { petId: pet.id, color: 'hong' }).error);
+    assert.deepStrictEqual(petsLib.viewPets(g, 'an').pets.find(p => p.id === pet.id).wear, { bow: 'hong', hat: true });
+});
+
+test('đồ cho bé qua socket: tặng đồ có thông báo, khách không thay đồ được', () => {
+    const { io, log, connect } = fakeServer();
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false, now: () => noon,
+        savedGarden: { growth: 0, people: {}, cycle: {}, wallets: { an: { coins: 200, food: 0, treats: 0 } } }, saveGarden: () => {} });
+    const last = (event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
+    const a = connect('a');
+    a('register', { username: 'an', password: 'matkhau', displayName: 'An' });
+    a('join', { token: last('authResult', 'a').token, clientId: 'a' });
+    const b = connect('b');
+    b('join', { name: 'Khách', clientId: 'b' });
+
+    a('shopBuy', { item: 'rabbit', name: 'Bun' });
+    assert.deepStrictEqual(last('shopBought', 'a').adopted, true);
+    assert.match(log.findLast(e => e.event === 'notice').data, /một bé thỏ tên Bun/);
+    const id = last('garden', 'a').pets[0].id;
+    a('shopBuy', { item: 'glasses', petId: id });
+    assert.strictEqual(last('shopBought', 'a').adopted, false);
+    assert.match(log.findLast(e => e.event === 'notice').data, /tặng Bun kính tròn/);
+    assert.deepStrictEqual(last('garden', 'b').pets[0].wear, { glasses: true });
+
+    b('petWear', { id, slot: 'glasses', on: false });
+    assert.match(last('problem', 'b'), /Tạo tài khoản/);
+    a('petWear', { id, slot: 'glasses', on: false });
+    assert.deepStrictEqual(last('garden', 'b').pets[0].wear, {});
+});
+
 const { createPhotos, decodePhoto } = require('../photos');
 const jpeg = (size = 100) => 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(size)]).toString('base64');
 

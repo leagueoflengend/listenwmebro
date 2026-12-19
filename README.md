@@ -18,7 +18,9 @@ Nghe nhạc YouTube chung theo thời gian thực.
 - Tài khoản (tuỳ chọn): đăng ký / đăng nhập, nhớ đăng nhập trên máy, vẫn vào được bằng chế độ Khách
 - Trang Điểm danh riêng (nút 🌱 trên đầu trang, hoặc link `/#diem-danh`): mỗi tài khoản điểm danh 1 lần/ngày để tưới cây chung, cây vẽ lớn qua 7 cấp; cả hai cùng tưới trong ngày được ×2, tròn 7 ngày liên tiếp được thưởng; có lịch điểm danh theo tháng và bảng tưới cây
 - Nhật ký điểm danh: mỗi người mỗi ngày một trang gồm ghi chú (tối đa 500 chữ) và 1 ảnh; ảnh được nén JPEG ngay trên máy trước khi gửi; bấm ngày trên lịch để viết bù hoặc sửa ngày trước
-- Thu hoạch & thú cưng: cây kết trái thì thu hoạch, ai góp công tưới được 20 xu + 5 xu mỗi lần tưới (cây lùi về Ra hoa, tưới tiếp để có trái lại); dùng xu mua cún/mèo (100 xu, chọn tên và màu lông), thức ăn, bánh thưởng trong Shop; cùng nhau cho ăn, cho bánh, chơi để bé vui và lớn dần qua 3 cấp
+- Thu hoạch & thú cưng: cây kết trái thì thu hoạch, ai góp công tưới được 20 xu + 5 xu mỗi lần tưới (cây lùi về Ra hoa, tưới tiếp để có trái lại); dùng xu mua cún/mèo/thỏ (100 xu, chọn tên và màu lông), thức ăn, bánh thưởng trong Shop; cùng nhau cho ăn, cho bánh, chơi để bé vui và lớn dần qua 3 cấp
+- Đồ cho bé: mua nơ (chọn màu), mũ tiệc, kính tròn, vòng cổ chuông cho từng bé; bé mặc luôn, thay ra mặc lại miễn phí
+- Bé chạy chơi trong phòng nhạc: các bé đi lon ton dưới khung nhạc, bấm vào thì bé nhảy lên và nói chuyện
 - Mini game cho 2 người (tab Game): Oẳn tù tì thắng 2 ván, Tic-tac-toe 3×3; người khác vào xem được, kết quả đăng lên chat
 
 ## Chạy

@@ -1,4 +1,4 @@
-// Thu hoạch cây ra xu, shop, và nuôi chó mèo chung.
+// Thu hoạch cây ra xu, shop, và nuôi chó, mèo, thỏ chung.
 // Dữ liệu nằm chung trong khối "garden": wallets, pets, cycle, harvests.
 const crypto = require('crypto');
 const { STAGES } = require('./garden');
@@ -13,13 +13,26 @@ const HOUR = 3600 * 1000;
 
 const PET_KINDS = {
     dog: { name: 'Chó', defaultName: 'Cún', colors: ['vang', 'nau', 'trang'] },
-    cat: { name: 'Mèo', defaultName: 'Mèo', colors: ['cam', 'xam', 'den'] }
+    cat: { name: 'Mèo', defaultName: 'Mèo', colors: ['cam', 'xam', 'den'] },
+    rabbit: { name: 'Thỏ', defaultName: 'Thỏ', colors: ['trang', 'xam', 'nau'] }
+};
+// Đồ cho bé: mua cho một bé cụ thể, bé mặc luôn; cởi/mặc lại miễn phí
+const WEAR = {
+    bow: { name: 'Nơ xinh', colors: ['hong', 'do', 'xanh'] },
+    hat: { name: 'Mũ tiệc', colors: [] },
+    glasses: { name: 'Kính tròn', colors: [] },
+    collar: { name: 'Vòng cổ chuông', colors: ['do', 'xanh', 'hong'] }
 };
 const SHOP = [
     { id: 'dog', name: 'Cún con', price: 100, pet: 'dog', note: 'Một bé cún để nuôi chung' },
     { id: 'cat', name: 'Mèo con', price: 100, pet: 'cat', note: 'Một bé mèo để nuôi chung' },
+    { id: 'rabbit', name: 'Thỏ con', price: 100, pet: 'rabbit', note: 'Một bé thỏ tai dài để nuôi chung' },
     { id: 'food', name: 'Túi thức ăn', price: 20, give: { food: 5 }, note: '5 bữa ăn, cho bé no bụng' },
-    { id: 'treat', name: 'Bánh thưởng', price: 10, give: { treats: 1 }, note: 'Bé vui hơn hẳn và lớn nhanh' }
+    { id: 'treat', name: 'Bánh thưởng', price: 10, give: { treats: 1 }, note: 'Bé vui hơn hẳn và lớn nhanh' },
+    { id: 'bow', name: 'Nơ xinh', price: 30, wear: 'bow', note: 'Cài lên đầu bé, chọn màu nơ' },
+    { id: 'hat', name: 'Mũ tiệc', price: 40, wear: 'hat', note: 'Mũ chóp sọc cho bé đi tiệc' },
+    { id: 'glasses', name: 'Kính tròn', price: 35, wear: 'glasses', note: 'Bé đeo kính trông rất trí thức' },
+    { id: 'collar', name: 'Vòng cổ chuông', price: 25, wear: 'collar', note: 'Vòng cổ có chuông leng keng' }
 ];
 const LEVELS = [
     { at: 0, name: 'Bé con' },
@@ -61,14 +74,23 @@ function cleanName(raw, fallback) {
     return name || fallback;
 }
 
-// options: { name, color } khi mua thú cưng
+// options: { name, color } khi mua thú cưng; { petId, color } khi mua đồ cho bé
 function buy(garden, username, itemId, options = {}, time = Date.now()) {
     const item = SHOP.find(i => i.id === itemId);
     if (!item) return { error: 'Không có món này trong shop' };
     const w = wallet(garden, username);
     if (w.coins < item.price) return { error: `Chưa đủ xu, cần ${item.price} xu 🪙` };
     let pet = null;
-    if (item.pet) {
+    if (item.wear) {
+        pet = findPet(garden, options.petId);
+        if (!pet) return { error: 'Chọn một bé để mặc đồ nhé' };
+        const colors = WEAR[item.wear].colors;
+        const color = colors.length ? (colors.includes(options.color) ? options.color : colors[0]) : true;
+        pet.owned ||= {};
+        if (pet.owned[item.wear] === color) return { error: `${pet.name} có món này rồi` };
+        pet.owned[item.wear] = color;
+        pet.hidden = (pet.hidden || []).filter(k => k !== item.wear);    // mua xong mặc luôn
+    } else if (item.pet) {
         if (garden.pets.length >= MAX_PETS) return { error: `Nhà chỉ nuôi được ${MAX_PETS} bé thôi` };
         const kind = PET_KINDS[item.pet];
         pet = {
@@ -92,6 +114,23 @@ function buy(garden, username, itemId, options = {}, time = Date.now()) {
 
 function findPet(garden, id) {
     return garden.pets.find(p => p.id === id) || null;
+}
+
+// Mặc / cởi một món bé đã có (ai cũng thay đồ cho bé được)
+function wear(garden, petId, slot, on) {
+    const pet = findPet(garden, petId);
+    if (!pet) return { error: 'Không tìm thấy bé này' };
+    if (!Object.hasOwn(WEAR, slot) || !Object.hasOwn(pet.owned || {}, slot)) return { error: 'Bé chưa có món này' };
+    const hidden = new Set(pet.hidden || []);
+    if (on) hidden.delete(slot); else hidden.add(slot);
+    pet.hidden = [...hidden];
+    return { pet };
+}
+
+// Các món đang mặc: { bow: 'hong', hat: true, ... }
+function wearing(pet) {
+    const hidden = new Set(pet.hidden || []);
+    return Object.fromEntries(Object.entries(pet.owned || {}).filter(([slot]) => Object.hasOwn(WEAR, slot) && !hidden.has(slot)));
 }
 
 // action: 'feed' | 'treat' | 'play'
@@ -148,7 +187,12 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
         myShare: viewer ? HARVEST_BONUS + COINS_PER_WATER * (garden.cycle[viewer] || 0) : 0,
         myWaters: viewer ? garden.cycle[viewer] || 0 : 0,
         wallet: { coins: w.coins, food: w.food, treats: w.treats },
-        shop: SHOP.map(({ id, name, price, pet, note }) => ({ id, name, price, pet: pet || null, note, colors: pet ? PET_KINDS[pet].colors : [] })),
+        shop: SHOP.map(({ id, name, price, pet, wear: slot, note }) => ({
+            id, name, price, note,
+            pet: pet || null,
+            wear: slot || null,
+            colors: pet ? PET_KINDS[pet].colors : slot ? WEAR[slot].colors : []
+        })),
         maxPets: MAX_PETS,
         pets: garden.pets.map(p => {
             const full = fullnessOf(p, time);
@@ -170,10 +214,12 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
                 full,
                 happy,
                 mood: moodOf(full, happy),
-                playIn: Math.max(0, PLAY_COOLDOWN - (time - lastPlay))
+                playIn: Math.max(0, PLAY_COOLDOWN - (time - lastPlay)),
+                wear: wearing(p),
+                owned: Object.keys(p.owned || {}).filter(slot => Object.hasOwn(WEAR, slot))
             };
         })
     };
 }
 
-module.exports = { harvest, harvestReady, buy, care, viewPets, SHOP, PET_KINDS, LEVELS, FRUIT_AT, REGROW, MAX_PETS };
+module.exports = { harvest, harvestReady, buy, care, wear, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, FRUIT_AT, REGROW, MAX_PETS };
