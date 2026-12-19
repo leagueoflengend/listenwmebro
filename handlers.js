@@ -6,6 +6,8 @@ const { createCache } = require('./cache');
 const games = require('./games');
 const { createAccounts } = require('./accounts');
 const gardenLib = require('./garden');
+const { createPhotos, decodePhoto } = require('./photos');
+const petsLib = require('./pets');
 
 const REACTIONS = ['❤️', '🥰', '😘', '🤗', '🔥', '😂', '👏', '🥳', '😮', '🥹', '😢', '😴'];
 const AVATARS = ['🐰', '🐴', '🐱', '🐶', '🐻', '🦊', '🐼'];     // '' = avatar chữ cái mặc định
@@ -43,7 +45,7 @@ function limiter(limit, windowMs) {
 
 function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', loveSince = '', gifSearch = null,
     savedMessages = [], savedFavorites = [], saveMessage = () => {}, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {},
-    savedAccounts = null, savedGarden = null, saveAccounts = () => {}, saveGarden = () => {}, now = Date.now }) {
+    savedAccounts = null, savedGarden = null, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), now = Date.now }) {
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
     const accounts = createAccounts(savedAccounts, { onChange: saveAccounts, now });
     const garden = gardenLib.createGarden(savedGarden);
@@ -78,7 +80,10 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     };
     const isOnline = clientId => [...users.values()].some(u => u.clientId === clientId);
 
-    const gardenView = user => gardenLib.viewGarden(garden, user?.account, accounts.displayName, now());
+    const gardenView = user => ({
+        ...gardenLib.viewGarden(garden, user?.account, accounts.displayName, now()),
+        ...petsLib.viewPets(garden, user?.account, accounts.displayName, now())
+    });
     const sendGarden = () => {
         for (const [id, user] of users) io.to(id).emit('garden', gardenView(user));
     };
@@ -148,6 +153,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const nudgeLimit = limiter(3, 10000);
         const gameLimit = limiter(3, 10000);
         const registerLimit = limiter(3, 60000);
+        const diaryLimit = limiter(8, 60000);
+        const petLimit = limiter(20, 60000);
 
         socket.emit('config', {
             needPassword: Boolean(password),
@@ -548,6 +555,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         on('checkIn', (_, name, user) => {
             if (!user.account) return socket.emit('problem', 'Tạo tài khoản để điểm danh tưới cây nhé 🌱');
             const before = gardenView(user).stage.index;
+            const readyBefore = petsLib.harvestReady(garden);
             const result = gardenLib.checkIn(garden, user.account, now());
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
@@ -556,6 +564,79 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (result.together) notice('🌿 Hôm nay cả hai cùng tưới, cây lớn gấp đôi!');
             const after = gardenView(user).stage;
             if (after.index > before) notice(`🎉 Cây đã lớn lên: ${after.emoji} ${after.name}!`);
+            if (!readyBefore && petsLib.harvestReady(garden)) notice('🍎 Cây có trái rồi! Vào Điểm danh bấm Thu hoạch để nhận xu 🪙');
+        });
+
+        // Nhật ký điểm danh: ghi chú + 1 ảnh cho mỗi người mỗi ngày
+        on('diarySave', (raw, name, user) => {
+            if (!user.account) return socket.emit('problem', 'Tạo tài khoản để viết nhật ký nhé 📝');
+            if (diaryLimit.full()) return socket.emit('problem', 'Lưu chậm thôi nhé, thử lại sau ít phút');
+            let photo;                                  // undefined = giữ ảnh cũ
+            if (raw.photo === null) photo = null;
+            else if (raw.photo !== undefined) {
+                const buf = decodePhoto(raw.photo);
+                if (!buf) return socket.emit('problem', 'Ảnh không hợp lệ hoặc quá lớn');
+                photo = photos.add(buf);
+            }
+            const result = gardenLib.writeDiary(garden, user.account, { date: raw.date, note: raw.note, photo }, now());
+            if (result.error) {
+                if (photo) photos.remove(photo);
+                return socket.emit('problem', result.error);
+            }
+            diaryLimit.hit();
+            if (result.removedPhoto) photos.remove(result.removedPhoto);
+            saveGarden(garden);
+            socket.emit('diarySaved', { removed: result.removed });
+            sendGarden();
+            if (result.created) notice(`📝 ${name} vừa viết nhật ký điểm danh`);
+        });
+
+        // ---------- Thu hoạch, shop, thú cưng ----------
+        const needAccount = user => {
+            if (user.account) return true;
+            socket.emit('problem', 'Tạo tài khoản để nhận xu và nuôi thú cưng nhé 🐾');
+            return false;
+        };
+        const petBusy = () => {
+            if (!petLimit.full()) { petLimit.hit(); return false; }
+            socket.emit('problem', 'Từ từ thôi nhé 😄');
+            return true;
+        };
+
+        on('harvest', (_, name, user) => {
+            if (!needAccount(user) || petBusy()) return;
+            const result = petsLib.harvest(garden, now());
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            for (const [id, u] of users) {
+                const coins = u.account ? result.rewards[u.account] : 0;
+                if (coins) io.to(id).emit('coinsEarned', { coins, reason: 'harvest' });
+            }
+            sendGarden();
+            const parts = Object.entries(result.rewards).map(([u, c]) => `${accounts.displayName(u)} +${c}`);
+            notice(`🍎 ${name} đã thu hoạch cây!${parts.length ? ` Chia xu: ${parts.join(', ')} 🪙` : ''}`);
+        });
+
+        on('shopBuy', (raw, name, user) => {
+            if (!needAccount(user) || petBusy()) return;
+            const result = petsLib.buy(garden, user.account, raw.item, { name: raw.name, color: raw.color }, now());
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            socket.emit('shopBought', { item: result.item.id, pet: result.pet?.id || null });
+            sendGarden();
+            if (result.pet) {
+                notice(`🏡 ${name} vừa đón ${result.pet.kind === 'dog' ? 'một bé cún' : 'một bé mèo'} tên ${result.pet.name} về nhà!`);
+            }
+        });
+
+        on('petCare', (raw, name, user) => {
+            if (!needAccount(user) || petBusy()) return;
+            const result = petsLib.care(garden, user.account, raw.id, raw.action, now());
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            socket.emit('petCared', { id: result.pet.id, action: raw.action });
+            sendGarden();
+            if (result.grew) notice(`🎉 ${result.pet.name} đã lớn thêm một chút!`);
         });
 
         // ---------- Mini game ----------

@@ -722,6 +722,95 @@ test('tài khoản qua socket: cần mật khẩu phòng, token vào thẳng, kh
     assert.strictEqual(garden.growth, 1);
 });
 
+const petsLib = require('../pets');
+
+test('thu hoạch: chia xu theo công tưới, cây lùi về Ra hoa', () => {
+    const g = gardenLib.createGarden(null);
+    assert.ok(petsLib.harvest(g).error);                         // chưa có trái
+    gardenLib.checkIn(g, 'an', noon);
+    gardenLib.checkIn(g, 'binh', noon);
+    gardenLib.checkIn(g, 'an', noon + DAY);
+    assert.deepStrictEqual(g.cycle, { an: 2, binh: 1 });
+    g.growth = petsLib.FRUIT_AT;
+    assert.strictEqual(petsLib.viewPets(g, 'an').myShare, 30);
+    assert.deepStrictEqual(petsLib.harvest(g, noon).rewards, { an: 30, binh: 25 });
+    assert.strictEqual(g.growth, petsLib.FRUIT_AT - petsLib.REGROW);
+    assert.strictEqual(gardenLib.viewGarden(g, 'an', undefined, noon).stage.name, 'Ra hoa');
+    assert.deepStrictEqual(g.cycle, {});
+    assert.ok(petsLib.harvest(g).error);                         // hái rồi thì phải tưới lại
+
+    // Dữ liệu cũ chưa có "cycle" thì lấy tổng số lần tưới
+    const old = gardenLib.createGarden({ growth: 70, people: { an: { total: 4 } } });
+    assert.deepStrictEqual(petsLib.harvest(old).rewards, { an: 40 });
+});
+
+test('shop và thú cưng: mua, cho ăn, cho bánh, chơi có giờ nghỉ, lớn dần', () => {
+    const HOUR = 3600000;
+    const g = gardenLib.createGarden(null);
+    assert.ok(petsLib.buy(g, 'an', 'dog').error);                // chưa có xu
+    assert.ok(petsLib.buy(g, 'an', 'rong-bay').error);
+    g.wallets.an = { coins: 150, food: 0, treats: 0 };
+    const { pet } = petsLib.buy(g, 'an', 'dog', { name: '  Bông\u0007 ', color: 'nau' }, noon);
+    assert.deepStrictEqual([pet.name, pet.color, g.wallets.an.coins], ['Bông', 'nau', 50]);
+    assert.strictEqual(petsLib.buy(g, 'an', 'cat', { color: 'tim' }).error, 'Chưa đủ xu, cần 100 xu 🪙');
+    petsLib.buy(g, 'an', 'food', {}, noon);
+    petsLib.buy(g, 'an', 'treat', {}, noon);
+    assert.deepStrictEqual(g.wallets.an, { coins: 20, food: 5, treats: 1 });
+
+    // Ăn xong còn no thì chưa ăn tiếp được; gần một ngày sau thì đói
+    assert.ok(!petsLib.care(g, 'an', pet.id, 'feed', noon).error);
+    assert.match(petsLib.care(g, 'an', pet.id, 'feed', noon + HOUR).error, /no căng bụng/);
+    const hungry = petsLib.viewPets(g, 'an', u => u, noon + 20 * HOUR).pets[0];
+    assert.strictEqual(hungry.mood, 'hungry');
+    assert.ok(!petsLib.care(g, 'an', pet.id, 'feed', noon + 20 * HOUR).error);
+    assert.strictEqual(g.wallets.an.food, 3);
+
+    // Người kia không có bánh; chơi thì mỗi người 1 lần/giờ
+    assert.ok(petsLib.care(g, 'binh', pet.id, 'treat', noon).error);
+    assert.ok(!petsLib.care(g, 'an', pet.id, 'play', noon + 20 * HOUR).error);
+    assert.match(petsLib.care(g, 'an', pet.id, 'play', noon + 20.5 * HOUR).error, /30 phút/);
+    assert.ok(!petsLib.care(g, 'binh', pet.id, 'play', noon + 20.5 * HOUR).error);
+    assert.ok(petsLib.care(g, 'an', 'khong-co', 'play').error);
+
+    // Chăm đủ thì lên cấp
+    pet.xp = 55;
+    assert.strictEqual(petsLib.care(g, 'an', pet.id, 'treat', noon + 21 * HOUR).grew, true);
+    const view = petsLib.viewPets(g, 'binh', u => u.toUpperCase(), noon + 21 * HOUR);
+    assert.deepStrictEqual([view.pets[0].levelName, view.pets[0].owner, view.wallet.coins], ['Nhỡ nhỡ', 'AN', 0]);
+    assert.ok(!('played' in view.pets[0]));                       // không gửi dữ liệu thô ra ngoài
+});
+
+test('thú cưng qua socket: khách không mua được, thu hoạch báo xu cho từng người', () => {
+    const { io, log, connect } = fakeServer();
+    let saved = null;
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false, now: () => noon,
+        savedGarden: { growth: 59, people: {}, cycle: {} }, saveGarden: g => { saved = g; } });
+    const last = (event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
+
+    const a = connect('a');
+    a('register', { username: 'an', password: 'matkhau', displayName: 'An' });
+    a('join', { token: last('authResult', 'a').token, clientId: 'a' });
+    const b = connect('b');
+    b('join', { name: 'Khách', clientId: 'b' });
+
+    a('checkIn');
+    assert.match(log.findLast(e => e.event === 'notice').data, /Thu hoạch/);
+    assert.strictEqual(last('garden', 'a').harvestReady, true);
+    b('harvest');
+    assert.match(last('problem', 'b'), /Tạo tài khoản/);
+    a('harvest');
+    assert.deepStrictEqual(last('coinsEarned', 'a'), { coins: 25, reason: 'harvest' });
+    assert.strictEqual(last('coinsEarned', 'b'), undefined);
+    assert.strictEqual(saved.wallets.an.coins, 25);
+    assert.match(log.findLast(e => e.event === 'notice').data, /An \+25/);
+
+    a('shopBuy', { item: 'food' });
+    assert.ok(last('shopBought', 'a'));
+    assert.strictEqual(last('garden', 'a').wallet.food, 5);
+    a('shopBuy', { item: 'dog' });
+    assert.match(last('problem', 'a'), /Chưa đủ xu/);
+});
+
 const { createPhotos, decodePhoto } = require('../photos');
 const jpeg = (size = 100) => 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(size)]).toString('base64');
 

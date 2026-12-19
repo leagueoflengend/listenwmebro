@@ -1485,9 +1485,10 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
             el("strong", {}, g.stage.name)),
         el("div", { className: "ck-progress" }, fill),
         el("div", { className: "muted small" }, g.next
-            ? `Còn ${g.next.left} lần tưới nữa để lên ${g.next.name}`
+            ? `Còn ${g.next.left} điểm nữa để lên ${g.next.name}`
             : "Cây đã kết trái rồi, hai bạn giỏi quá! 🎉"),
-        g.thirsty ? el("div", { className: "ck-warn" }, "Mấy ngày rồi chưa ai tưới, cây đang khát nước 🥀") : null);
+        g.thirsty ? el("div", { className: "ck-warn" }, "Mấy ngày rồi chưa ai tưới, cây đang khát nước 🥀") : null,
+        harvestBox(g));
 
     // Nút điểm danh + số liệu của mình
     let action;
@@ -1529,14 +1530,210 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
             el("li", {}, "Mỗi người điểm danh 1 lần mỗi ngày (giờ Việt Nam), mỗi lần +1 điểm cho cây."),
             el("li", {}, "Hai người cùng tưới trong một ngày: cây được ×2."),
             el("li", {}, "Tròn mỗi 7 ngày liên tiếp: thưởng thêm +2."),
-            el("li", {}, "Quá 3 ngày không ai tưới cây sẽ héo, nhưng không bị mất cấp.")),
+            el("li", {}, "Quá 3 ngày không ai tưới cây sẽ héo, nhưng không bị mất cấp."),
+            el("li", {}, "Cây kết trái thì bấm Thu hoạch: ai góp công tưới cũng được 20 xu + 5 xu mỗi lần tưới. Hái xong cây về Ra hoa, tưới tiếp để có trái lại."),
+            el("li", {}, "Dùng xu mua cún, mèo, thức ăn và bánh trong Shop, rồi cùng nhau chăm bé.")),
         myAccount ? el("div", { className: "ck-account small muted" },
             `Đang đăng nhập: @${myAccount.username} · `,
             el("button", { type: "button", className: "link-btn", onclick: logout }, "Đăng xuất")) : null);
 
+    $("checkinCoins").textContent = `🪙 ${g.wallet.coins}`;
+    $("checkinCoins").hidden = !myAccount;
+    const tabs = renderCheckinTabs(g);
+    if (ckTab === "pets") return $("checkin").replaceChildren(tabs, ...renderPets(g));
+    if (ckTab === "shop") return $("checkin").replaceChildren(tabs, ...renderShop(g));
     syncDiaryEditor();
-    $("checkin").replaceChildren(hero, action, diaryCard(), renderCalendar(g), renderJournal(g), people, rules);
+    $("checkin").replaceChildren(tabs, hero, action, diaryCard(), renderCalendar(g), renderJournal(g), people, rules);
 }
+
+// ---------- Tab trong trang Điểm danh: Vườn / Thú cưng / Shop ----------
+let ckTab = sessionStorage.getItem("ckTab") || "garden";
+let lastCare = null;        // { id, action, at } để bé nhún nhảy sau khi được chăm
+let buying = null;          // món đang chọn tên/màu trước khi mua
+function setCkTab(tab) {
+    if (ckTab === "garden" && tab !== "garden" && diaryDirty) {
+        if (!confirm("Ghi chú đang viết dở chưa lưu. Vẫn chuyển tab?")) return;
+        diaryDirty = false;
+    }
+    ckTab = tab;
+    sessionStorage.setItem("ckTab", tab);
+    renderCheckin();
+    $("checkinPage").scrollTop = 0;
+}
+
+function renderCheckinTabs(g) {
+    const tab = (id, label, badge) => {
+        const b = el("button", { type: "button", className: `ck-tab ${ckTab === id ? "active" : ""}`, onclick: () => setCkTab(id) }, label,
+            badge ? el("span", { className: "ck-tab-badge" }, badge) : null);
+        b.setAttribute("aria-pressed", String(ckTab === id));
+        return b;
+    };
+    const hungry = g.pets.filter(p => p.mood === "hungry" || p.mood === "sad").length;
+    return el("div", { className: "ck-tabs" },
+        tab("garden", "🌱 Vườn", g.harvestReady ? "🍎" : ""),
+        tab("pets", "🐾 Thú cưng", hungry ? String(hungry) : ""),
+        tab("shop", "🛍️ Shop", ""));
+}
+
+function harvestBox(g) {
+    if (g.harvestReady) {
+        return el("div", { className: "ck-harvest ready" },
+            el("div", {}, el("strong", {}, "Cây có trái rồi! 🍎"),
+                el("div", { className: "muted small" }, myAccount
+                    ? `Phần của bạn: ${g.myShare} xu (tưới ${g.myWaters} lần)`
+                    : "Ai góp công tưới đều được chia xu")),
+            el("button", { type: "button", className: "ck-harvest-btn", disabled: !myAccount, onclick: () => socket.emit("harvest") }, "Thu hoạch"));
+    }
+    // Dòng "còn N điểm nữa để lên …" phía trên đã nói lúc nào có trái, ở đây chỉ nhắc chuyện xu
+    return el("div", { className: "ck-harvest" },
+        el("span", { className: "muted small" }, g.harvests
+            ? `🍎 Đã thu hoạch ${g.harvests} lần · cây kết trái thì hái được xu`
+            : "🍎 Cây kết trái thì thu hoạch được xu để mua thú cưng"));
+}
+
+function walletBar(g) {
+    const w = g.wallet;
+    return el("div", { className: "ck-wallet" },
+        el("div", {}, el("b", {}, `🪙 ${w.coins}`), el("span", {}, "xu")),
+        el("div", {}, el("b", {}, `🍖 ${w.food}`), el("span", {}, "bữa ăn")),
+        el("div", {}, el("b", {}, `🍪 ${w.treats}`), el("span", {}, "bánh thưởng")));
+}
+
+function needAccountCard(text) {
+    return card("ck-action",
+        el("p", { className: "muted" }, text),
+        el("button", { type: "button", className: "ck-btn", onclick: () => showJoinScreen("register") }, "Tạo tài khoản"));
+}
+
+function statBar(label, value, cls) {
+    const fill = el("div", { className: `ck-stat-fill ${cls}` });
+    fill.style.width = `${value}%`;
+    return el("div", { className: "ck-stat" },
+        el("span", { className: "small" }, label),
+        el("div", { className: "ck-stat-track" }, fill),
+        el("span", { className: "small muted" }, String(value)));
+}
+
+const MOOD_TEXT = { happy: "Đang rất vui 💕", ok: "Bình thường", sad: "Hơi buồn, chơi với bé nhé", hungry: "Đói bụng rồi 🥺" };
+
+function renderPets(g) {
+    if (!myAccount) return [needAccountCard("Tạo tài khoản để nuôi thú cưng cùng nhau nhé 🐾")];
+    if (!g.pets.length) {
+        const art = el("div", { className: "ck-pets-empty-art" });
+        art.innerHTML = petSvg("dog", "vang", 1, "ok") + petSvg("cat", "cam", 1, "ok");
+        return [walletBar(g), card("ck-pets-empty",
+            art,
+            el("h3", {}, "Nhà chưa có bé nào"),
+            el("p", { className: "muted small" }, g.wallet.coins >= 100
+                ? "Bạn đủ xu rồi, ghé Shop đón một bé về nhé!"
+                : "Thu hoạch cây để có xu, rồi ghé Shop đón cún hoặc mèo về nuôi."),
+            el("button", { type: "button", className: "ck-btn", onclick: () => setCkTab("shop") }, "Ghé Shop"))];
+    }
+    const cards = g.pets.map(p => {
+        const art = el("div", { className: `ck-pet-art mood-${p.mood}` });
+        art.innerHTML = petSvg(p.kind, p.color, p.level, p.mood);     // SVG dựng từ số liệu cố định trong pet-art.js
+        if (lastCare?.id === p.id && Date.now() - lastCare.at < 1500) art.classList.add(`cared-${lastCare.action}`);
+        const fill = el("div", { className: "ck-progress-fill pet" });
+        fill.style.width = `${Math.round(p.progress * 100)}%`;
+        const playMins = Math.ceil(p.playIn / 60000);
+        const careBtn = (action, label, disabled, title) => {
+            const b = el("button", { type: "button", className: "btn ck-care", disabled, onclick: () => socket.emit("petCare", { id: p.id, action }) }, label);
+            if (title) b.title = title;
+            return b;
+        };
+        return card("ck-pet",
+            art,
+            el("div", { className: "ck-pet-head" },
+                el("strong", {}, p.name),
+                el("span", { className: "ck-level" }, p.levelName)),
+            el("div", { className: "muted small" }, `${MOOD_TEXT[p.mood]} · ${p.days ? `về nhà ${p.days} ngày` : "mới về nhà"} · của ${p.owner}`),
+            el("div", { className: "ck-progress" }, fill),
+            statBar("No bụng", p.full, "full"),
+            statBar("Vui vẻ", p.happy, "happy"),
+            el("div", { className: "ck-care-row" },
+                careBtn("feed", `🍖 Cho ăn`, g.wallet.food < 1 || p.full >= 90,
+                    g.wallet.food < 1 ? "Hết thức ăn, mua thêm ở Shop" : p.full >= 90 ? "Bé no rồi" : ""),
+                careBtn("treat", `🍪 Bánh`, g.wallet.treats < 1, g.wallet.treats < 1 ? "Hết bánh, mua thêm ở Shop" : ""),
+                careBtn("play", p.playIn ? `🎾 ${playMins}p` : "🎾 Chơi", p.playIn > 0, p.playIn ? `Bé đang nghỉ, ${playMins} phút nữa chơi tiếp` : "")));
+    });
+    return [walletBar(g), el("div", { className: "ck-pet-grid" }, ...cards),
+        el("p", { className: "muted small ck-pet-hint" }, "Cho ăn khi bé đói (khoảng 1 ngày 1 bữa), chơi mỗi giờ một lần. Chăm nhiều thì bé lớn nhanh 🐾")];
+}
+
+function renderShop(g) {
+    if (!myAccount) return [needAccountCard("Tạo tài khoản để nhận xu và mua đồ trong Shop nhé 🛍️")];
+    const items = g.shop.map(item => {
+        const art = el("div", { className: "ck-shop-art" });
+        if (item.pet) art.innerHTML = petSvg(item.pet, (buying?.id === item.id && buying.color) || item.colors[0], 0, "happy");
+        else art.textContent = item.id === "food" ? "🍖" : "🍪";
+        const short = g.wallet.coins < item.price;
+        const full = item.pet && g.pets.length >= g.maxPets;
+        let form = null;
+        if (buying?.id === item.id) {
+            const nameInput = el("input", { className: "ck-pet-name", maxLength: 16, placeholder: item.pet === "dog" ? "Tên bé, ví dụ: Cún" : "Tên bé, ví dụ: Mướp", value: buying.name || "" });
+            nameInput.oninput = () => { buying.name = nameInput.value; };
+            const colors = el("div", { className: "ck-colors" }, ...item.colors.map(col => {
+                const pal = PET_COLORS[item.pet][col];
+                const b = el("button", { type: "button", className: `ck-color ${buying.color === col ? "active" : ""}`, title: pal.label,
+                    onclick: () => { buying.color = col; renderCheckin(); } });
+                b.style.background = pal.fur;
+                b.setAttribute("aria-label", `Màu ${pal.label}`);
+                return b;
+            }));
+            form = el("div", { className: "ck-buy-form" }, nameInput, colors,
+                el("div", { className: "ck-diary-actions" },
+                    el("button", { type: "button", className: "btn", onclick: () => { buying = null; renderCheckin(); } }, "Thôi"),
+                    el("button", { type: "button", className: "btn primary ck-save",
+                        onclick: () => socket.emit("shopBuy", { item: item.id, name: buying.name, color: buying.color }) }, `Đón về · ${item.price} xu`)));
+            setTimeout(() => nameInput.focus(), 0);
+        }
+        const buyBtn = el("button", {
+            type: "button",
+            className: "ck-buy",
+            disabled: short || full,
+            onclick: () => {
+                if (item.pet) { buying = { id: item.id, color: item.colors[0], name: "" }; renderCheckin(); }
+                else socket.emit("shopBuy", { item: item.id });
+            }
+        }, full ? "Nhà đã đủ bé" : `🪙 ${item.price}`);
+        return card(`ck-shop-item ${item.pet ? "pet" : ""}`,
+            art,
+            el("div", { className: "ck-shop-info" },
+                el("strong", {}, item.name),
+                el("span", { className: "muted small" }, item.note),
+                buying?.id === item.id ? null : buyBtn),
+            form);
+    });
+    return [walletBar(g), el("div", { className: "ck-shop" }, ...items),
+        el("p", { className: "muted small ck-pet-hint" }, "Xu có được khi thu hoạch cây ở tab Vườn 🍎")];
+}
+
+socket.on("coinsEarned", ({ coins }) => {
+    toast(`+${coins} xu 🪙`);
+    const rain = el("div", { className: "ck-coin-rain" }, ...Array.from({ length: 14 }, (_, i) => {
+        const c = el("span", {}, "🪙");
+        c.style.left = `${5 + Math.random() * 90}%`;
+        c.style.animationDelay = `${i * 0.07}s`;
+        return c;
+    }));
+    document.body.append(rain);
+    setTimeout(() => rain.remove(), 2600);
+});
+socket.on("shopBought", ({ pet }) => {
+    buying = null;
+    if (pet) {
+        toast("Đã đón bé về nhà 🏡");
+        lastCare = { id: pet, action: "play", at: Date.now() };
+        setCkTab("pets");
+    } else {
+        toast("Đã mua, cất vào túi rồi 🛍️");
+    }
+});
+socket.on("petCared", ({ id, action }) => { lastCare = { id, action, at: Date.now() }; });
+// Đang xem thú cưng thì cập nhật mỗi phút (bé đói dần, hết giờ nghỉ chơi)
+setInterval(() => {
+    if (!$("checkinPage").hidden && ckTab === "pets" && !document.hidden) socket.emit("gardenGet");
+}, 60000);
 
 // ---------- Nhật ký điểm danh: ghi chú + ảnh ----------
 const NOTE_MAX = 500;

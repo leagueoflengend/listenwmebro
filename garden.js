@@ -22,7 +22,15 @@ function createGarden(saved) {
         people: saved?.people && typeof saved.people === 'object' ? saved.people : {},
         days: saved?.days && typeof saved.days === 'object' ? saved.days : {},
         // Nhật ký: { 'YYYY-MM-DD': { username: { note, photo, at } } }, giữ mãi
-        diary: saved?.diary && typeof saved.diary === 'object' ? saved.diary : {}
+        diary: saved?.diary && typeof saved.diary === 'object' ? saved.diary : {},
+        // Số lần mỗi người tưới kể từ lần thu hoạch trước (để chia xu).
+        // Dữ liệu cũ chưa có thì tính từ tổng số lần đã tưới.
+        cycle: saved?.cycle && typeof saved.cycle === 'object'
+            ? saved.cycle
+            : Object.fromEntries(Object.entries(saved?.people || {}).map(([u, p]) => [u, p.total || 0])),
+        harvests: Number.isFinite(saved?.harvests) ? saved.harvests : 0,
+        wallets: saved?.wallets && typeof saved.wallets === 'object' ? saved.wallets : {},
+        pets: Array.isArray(saved?.pets) ? saved.pets : []
     };
 }
 
@@ -67,6 +75,7 @@ function checkIn(garden, username, time = Date.now()) {
     person.total++;
     person.last = today;
     garden.people[username] = person;
+    garden.cycle[username] = (garden.cycle[username] || 0) + 1;
 
     const todayList = garden.days[today] || [];
     todayList.push(username);

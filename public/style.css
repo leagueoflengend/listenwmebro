@@ -1173,8 +1173,114 @@ button.ck-day:active { transform: scale(0.95); }
 }
 .ck-lightbox img { max-width: 100%; max-height: 100%; border-radius: 12px; }
 
+/* ---------- Tab Vườn / Thú cưng / Shop ---------- */
+.ck-coins { padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #b7791f; background: rgba(250, 204, 21, 0.18); }
+:root:not(.light) .ck-coins { color: #fcd34d; }
+.ck-tabs {
+    position: sticky;
+    top: 56px;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 4px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(20px);
+}
+.ck-tab { position: relative; padding: 10px 6px; border-radius: 12px; font-weight: 600; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.ck-tab.active { color: var(--text); background: var(--raised); box-shadow: inset 0 1px 0 var(--shine); }
+.ck-tab-badge { position: absolute; top: 2px; right: 6px; min-width: 18px; padding: 0 4px; border-radius: 999px; font-size: 11px; line-height: 18px; color: #fff; background: var(--danger); }
+
+/* Thu hoạch */
+.ck-harvest { display: flex; align-items: center; justify-content: center; gap: 12px; text-align: left; }
+.ck-harvest.ready {
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.14), rgba(250, 204, 21, 0.16));
+    border: 1px solid rgba(239, 68, 68, 0.3);
+}
+.ck-harvest-btn {
+    flex: none;
+    padding: 11px 18px;
+    border-radius: 14px;
+    font-weight: 700;
+    color: #fff;
+    background: linear-gradient(135deg, #ef4444, #f59e0b);
+    box-shadow: 0 8px 20px rgba(239, 68, 68, 0.35);
+    animation: ckPulse 1.8s ease-in-out infinite;
+}
+@keyframes ckPulse { 50% { transform: scale(1.05); } }
+.ck-coin-rain { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; }
+.ck-coin-rain span { position: absolute; top: -40px; font-size: 26px; animation: ckCoin 1.6s ease-in forwards; }
+@keyframes ckCoin { to { transform: translateY(110vh) rotate(540deg); } }
+
+/* Ví */
+.ck-wallet { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ck-wallet div { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+.ck-wallet b { font-size: 18px; }
+.ck-wallet span { font-size: 11.5px; color: var(--muted); }
+
+/* Thú cưng */
+.ck-pet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.ck-pet { display: flex; flex-direction: column; gap: 8px; }
+.ck-pet-art { margin: -16px -16px 4px; height: 190px; border-radius: 22px 22px 0 0; background: linear-gradient(#ffe9f2, #e6f7ec); overflow: hidden; }
+:root:not(.light) .ck-pet-art { background: linear-gradient(#3a2d4a, #24384a); }
+.ck-pet-art svg { display: block; height: 100%; margin: 0 auto; }
+.ck-pet-art .p-tail { transform-origin: 132px 162px; animation: petWag 0.9s ease-in-out infinite; }
+.ck-pet-art.mood-happy .p-tail { animation-duration: 0.45s; }
+.ck-pet-art.mood-sad .p-tail, .ck-pet-art.mood-hungry .p-tail { animation: none; }
+.ck-pet-art .p-head { transform-origin: 100px 130px; animation: petTilt 4s ease-in-out infinite; }
+@keyframes petWag { 50% { transform: rotate(14deg); } }
+@keyframes petTilt { 0%, 70%, 100% { transform: rotate(0); } 80% { transform: rotate(-6deg); } 90% { transform: rotate(4deg); } }
+.ck-pet-art.cared-feed svg, .ck-pet-art.cared-treat svg, .ck-pet-art.cared-play svg { animation: petHop 0.5s ease-out 2; }
+@keyframes petHop { 40% { transform: translateY(-16px); } }
+.ck-pet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ck-pet-head strong { font-size: 18px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-progress-fill.pet { background: linear-gradient(90deg, #f9a8d4, #a78bfa); }
+.ck-stat { display: grid; grid-template-columns: 64px 1fr 28px; align-items: center; gap: 8px; }
+.ck-stat-track { height: 8px; border-radius: 999px; background: var(--raised); overflow: hidden; }
+.ck-stat-fill { height: 100%; border-radius: 999px; transition: width 0.6s; }
+.ck-stat-fill.full { background: linear-gradient(90deg, #fdba74, #f97316); }
+.ck-stat-fill.happy { background: linear-gradient(90deg, #f9a8d4, #ec4899); }
+.ck-stat .muted { text-align: right; }
+.ck-care-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 4px; }
+.ck-care { justify-content: center; padding: 10px 4px; font-size: 13.5px; }
+.ck-care:disabled { opacity: 0.45; }
+.ck-pet-hint { margin: 0; text-align: center; }
+.ck-pets-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.ck-pets-empty h3 { margin: 0; }
+.ck-pets-empty p { margin: 0 0 6px; }
+.ck-pets-empty-art { display: flex; justify-content: center; height: 150px; }
+.ck-pets-empty-art svg { height: 100%; }
+
+/* Shop */
+.ck-shop { display: flex; flex-direction: column; gap: 12px; }
+.ck-shop-item { display: grid; grid-template-columns: 88px 1fr; align-items: center; gap: 14px; }
+.ck-shop-art { display: grid; place-items: center; width: 88px; height: 88px; border-radius: 18px; font-size: 44px; background: var(--raised); overflow: hidden; }
+.ck-shop-art svg { width: 100%; height: 100%; }
+.ck-shop-info { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.ck-buy {
+    margin-top: 4px;
+    padding: 8px 16px;
+    border-radius: 12px;
+    font-weight: 700;
+    color: #78350f;
+    background: linear-gradient(135deg, #fde68a, #fbbf24);
+}
+.ck-buy:disabled { opacity: 0.45; filter: grayscale(0.5); }
+.ck-buy-form { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; }
+.ck-pet-name { width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); color: inherit; font: inherit; }
+.ck-colors { display: flex; gap: 10px; }
+.ck-color { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); }
+.ck-color.active { outline: 3px solid #f472b6; outline-offset: 2px; }
+
 @media (prefers-reduced-motion: reduce) {
-    .checkin-page, .ck-tree, .ck-tree .t-plant, .ck-cloud, .ck-rain span, .ck-lightbox { animation: none !important; }
+    .checkin-page, .ck-tree, .ck-tree .t-plant, .ck-cloud, .ck-rain span, .ck-lightbox,
+    .ck-harvest-btn, .ck-pet-art svg, .ck-pet-art .p-tail, .ck-pet-art .p-head, .ck-coin-rain { animation: none !important; }
+    .ck-coin-rain { display: none; }
 }
 
 /* ---------- Tối ưu điện thoại ---------- */

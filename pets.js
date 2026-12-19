@@ -1,0 +1,179 @@
+// Thu hoạch cây ra xu, shop, và nuôi chó mèo chung.
+// Dữ liệu nằm chung trong khối "garden": wallets, pets, cycle, harvests.
+const crypto = require('crypto');
+const { STAGES } = require('./garden');
+
+const FRUIT_AT = STAGES[STAGES.length - 1].at;        // cây kết trái thì thu hoạch được
+const REGROW = 20;                                     // thu hoạch xong cây lùi về "Ra hoa", tưới thêm 20 điểm thì có trái lại
+const HARVEST_BONUS = 20;                              // mỗi người góp công được 20 xu + 5 xu mỗi lần tưới
+const COINS_PER_WATER = 5;
+const MAX_PETS = 6;
+const PLAY_COOLDOWN = 60 * 60 * 1000;                  // mỗi người chơi với một bé 1 lần/giờ
+const HOUR = 3600 * 1000;
+
+const PET_KINDS = {
+    dog: { name: 'Chó', defaultName: 'Cún', colors: ['vang', 'nau', 'trang'] },
+    cat: { name: 'Mèo', defaultName: 'Mèo', colors: ['cam', 'xam', 'den'] }
+};
+const SHOP = [
+    { id: 'dog', name: 'Cún con', price: 100, pet: 'dog', note: 'Một bé cún để nuôi chung' },
+    { id: 'cat', name: 'Mèo con', price: 100, pet: 'cat', note: 'Một bé mèo để nuôi chung' },
+    { id: 'food', name: 'Túi thức ăn', price: 20, give: { food: 5 }, note: '5 bữa ăn, cho bé no bụng' },
+    { id: 'treat', name: 'Bánh thưởng', price: 10, give: { treats: 1 }, note: 'Bé vui hơn hẳn và lớn nhanh' }
+];
+const LEVELS = [
+    { at: 0, name: 'Bé con' },
+    { at: 60, name: 'Nhỡ nhỡ' },
+    { at: 180, name: 'Trưởng thành' }
+];
+
+const clamp = n => Math.max(0, Math.min(100, Math.round(n)));
+const wallet = (garden, username) => {
+    garden.wallets[username] ||= { coins: 0, food: 0, treats: 0 };
+    return garden.wallets[username];
+};
+// No bụng giảm 4 điểm/giờ (khoảng 1 ngày là đói), vui vẻ giảm 2 điểm/giờ
+const fullnessOf = (pet, time) => clamp(pet.full - ((time - pet.fullAt) / HOUR) * 4);
+const happinessOf = (pet, time) => clamp(pet.happy - ((time - pet.happyAt) / HOUR) * 2);
+
+function harvestReady(garden) {
+    return garden.growth >= FRUIT_AT;
+}
+
+// Ai bấm cũng được, xu chia cho mọi người đã góp công tưới từ lần thu hoạch trước
+function harvest(garden, time = Date.now()) {
+    if (!harvestReady(garden)) return { error: 'Cây chưa có trái để hái, tưới thêm nhé 🌱' };
+    const rewards = {};
+    for (const [username, count] of Object.entries(garden.cycle)) {
+        if (!count) continue;
+        rewards[username] = HARVEST_BONUS + COINS_PER_WATER * count;
+        wallet(garden, username).coins += rewards[username];
+    }
+    garden.cycle = {};
+    garden.growth = FRUIT_AT - REGROW;
+    garden.harvests++;
+    garden.lastHarvest = time;
+    return { rewards };
+}
+
+function cleanName(raw, fallback) {
+    const name = typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 16) : '';
+    return name || fallback;
+}
+
+// options: { name, color } khi mua thú cưng
+function buy(garden, username, itemId, options = {}, time = Date.now()) {
+    const item = SHOP.find(i => i.id === itemId);
+    if (!item) return { error: 'Không có món này trong shop' };
+    const w = wallet(garden, username);
+    if (w.coins < item.price) return { error: `Chưa đủ xu, cần ${item.price} xu 🪙` };
+    let pet = null;
+    if (item.pet) {
+        if (garden.pets.length >= MAX_PETS) return { error: `Nhà chỉ nuôi được ${MAX_PETS} bé thôi` };
+        const kind = PET_KINDS[item.pet];
+        pet = {
+            id: crypto.randomBytes(6).toString('hex'),
+            kind: item.pet,
+            color: kind.colors.includes(options.color) ? options.color : kind.colors[0],
+            name: cleanName(options.name, kind.defaultName),
+            owner: username,
+            born: time,
+            xp: 0,
+            full: 80, fullAt: time,
+            happy: 90, happyAt: time,
+            played: {}
+        };
+        garden.pets.push(pet);
+    }
+    w.coins -= item.price;
+    for (const [key, n] of Object.entries(item.give || {})) w[key] = (w[key] || 0) + n;
+    return { item, pet };
+}
+
+function findPet(garden, id) {
+    return garden.pets.find(p => p.id === id) || null;
+}
+
+// action: 'feed' | 'treat' | 'play'
+function care(garden, username, petId, action, time = Date.now()) {
+    const pet = findPet(garden, petId);
+    if (!pet) return { error: 'Không tìm thấy bé này' };
+    const w = wallet(garden, username);
+    const levelBefore = levelOf(pet.xp);
+    if (action === 'feed') {
+        if (w.food < 1) return { error: 'Hết thức ăn rồi, ghé Shop mua thêm nhé 🛍️' };
+        if (fullnessOf(pet, time) >= 90) return { error: `${pet.name} no căng bụng rồi 😋` };
+        w.food--;
+        pet.full = 100; pet.fullAt = time;
+        pet.xp += 10;
+    } else if (action === 'treat') {
+        if (w.treats < 1) return { error: 'Hết bánh thưởng rồi, ghé Shop mua thêm nhé 🛍️' };
+        w.treats--;
+        pet.happy = clamp(happinessOf(pet, time) + 40); pet.happyAt = time;
+        pet.xp += 8;
+    } else if (action === 'play') {
+        const last = pet.played[username] || 0;
+        if (time - last < PLAY_COOLDOWN) {
+            const mins = Math.ceil((PLAY_COOLDOWN - (time - last)) / 60000);
+            return { error: `${pet.name} đang nghỉ mệt, ${mins} phút nữa chơi tiếp nhé` };
+        }
+        pet.played[username] = time;
+        pet.happy = clamp(happinessOf(pet, time) + 25); pet.happyAt = time;
+        pet.xp += 5;
+    } else {
+        return { error: 'Không hiểu thao tác' };
+    }
+    return { pet, grew: levelOf(pet.xp) > levelBefore };
+}
+
+function levelOf(xp) {
+    let index = 0;
+    LEVELS.forEach((l, i) => { if (xp >= l.at) index = i; });
+    return index;
+}
+
+function moodOf(full, happy) {
+    if (full < 25) return 'hungry';
+    if (happy < 30) return 'sad';
+    if (happy >= 70 && full >= 50) return 'happy';
+    return 'ok';
+}
+
+function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
+    const w = (viewer && garden.wallets[viewer]) || { coins: 0, food: 0, treats: 0 };
+    return {
+        harvestReady: harvestReady(garden),
+        harvests: garden.harvests,
+        nextHarvest: harvestReady(garden) ? 0 : FRUIT_AT - garden.growth,
+        myShare: viewer ? HARVEST_BONUS + COINS_PER_WATER * (garden.cycle[viewer] || 0) : 0,
+        myWaters: viewer ? garden.cycle[viewer] || 0 : 0,
+        wallet: { coins: w.coins, food: w.food, treats: w.treats },
+        shop: SHOP.map(({ id, name, price, pet, note }) => ({ id, name, price, pet: pet || null, note, colors: pet ? PET_KINDS[pet].colors : [] })),
+        maxPets: MAX_PETS,
+        pets: garden.pets.map(p => {
+            const full = fullnessOf(p, time);
+            const happy = happinessOf(p, time);
+            const level = levelOf(p.xp);
+            const next = LEVELS[level + 1];
+            const lastPlay = viewer ? p.played[viewer] || 0 : 0;
+            return {
+                id: p.id,
+                kind: p.kind,
+                color: p.color,
+                name: p.name,
+                owner: displayName(p.owner),
+                days: Math.floor((time - p.born) / (24 * HOUR)),
+                level,
+                levelName: LEVELS[level].name,
+                levelCount: LEVELS.length,
+                progress: next ? (p.xp - LEVELS[level].at) / (next.at - LEVELS[level].at) : 1,
+                full,
+                happy,
+                mood: moodOf(full, happy),
+                playIn: Math.max(0, PLAY_COOLDOWN - (time - lastPlay))
+            };
+        })
+    };
+}
+
+module.exports = { harvest, harvestReady, buy, care, viewPets, SHOP, PET_KINDS, LEVELS, FRUIT_AT, REGROW, MAX_PETS };
