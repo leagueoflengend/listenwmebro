@@ -644,6 +644,39 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (result.grew) notice(`🎉 ${result.pet.name} đã lớn thêm một chút!`);
         });
 
+        // ---------- Admin: tặng xu, cho cây ra trái để thử ----------
+        const needAdmin = user => {
+            if (user.isAdmin) return true;
+            socket.emit('problem', 'Chỉ Admin mới làm được việc này');
+            return false;
+        };
+        on('adminAccounts', (_, __, user) => {
+            if (!needAdmin(user)) return;
+            socket.emit('adminAccounts', accounts.list());
+        });
+        on('adminGive', (raw, name, user) => {
+            if (!needAdmin(user) || petBusy()) return;
+            const to = typeof raw?.to === 'string' ? raw.to : '';
+            if (!accounts.exists(to)) return socket.emit('problem', 'Không có tài khoản này');
+            const result = petsLib.adminGive(garden, to, raw);
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            sendGarden();
+            const { coins, food, treats } = result.gift;
+            const parts = [coins && `${coins} xu`, food && `${food} bữa ăn`, treats && `${treats} bánh`].filter(Boolean);
+            socket.emit('adminDone', `Đã tặng ${accounts.displayName(to)} ${parts.join(', ')}`);
+            notice(`👑 Admin ${name} vừa tặng ${accounts.displayName(to)} ${parts.join(', ')}`);
+        });
+        on('adminRipen', (_, name, user) => {
+            if (!needAdmin(user) || petBusy()) return;
+            const result = petsLib.adminRipen(garden);
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            sendGarden();
+            socket.emit('adminDone', 'Cây đã có trái, vào tab Vườn để thu hoạch');
+            notice(`👑 Admin ${name} vừa cho cây ra trái 🍎`);
+        });
+
         on('petWear', (raw, _, user) => {
             if (!needAccount(user) || petBusy()) return;
             const result = petsLib.wear(garden, raw.id, raw.slot, Boolean(raw.on));

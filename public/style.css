@@ -1277,6 +1277,13 @@ button.ck-day:active { transform: scale(0.95); }
 .ck-color { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); }
 .ck-color.active { outline: 3px solid #f472b6; outline-offset: 2px; }
 .ck-shop-title { margin: 6px 2px -2px; font-size: 15px; }
+.ck-admin { display: flex; flex-direction: column; gap: 10px; border-color: rgba(251, 191, 36, 0.45); background: linear-gradient(135deg, rgba(251, 191, 36, 0.1), rgba(167, 139, 250, 0.08)); }
+.ck-admin h3 { margin: 0; }
+.ck-admin-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ck-admin-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ck-admin-field.wide { grid-column: 1 / -1; }
+.ck-admin-input { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); color: inherit; font: inherit; }
+.ck-admin-note { margin: 0; }
 .ck-pick-pets { display: flex; flex-wrap: wrap; gap: 6px; }
 .ck-pick, .ck-wear {
     padding: 7px 12px;

@@ -232,7 +232,9 @@ socket.on("sessionExpired", text => {
     showJoinScreen("login", text);
 });
 
+let roomHasAdmin = false;
 socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch }) => {
+    roomHasAdmin = Boolean(hasAdmin);
     $("passInput").hidden = !needPassword;
     $("passInput").required = needPassword;
     $("adminToggle").hidden = !hasAdmin;
@@ -262,6 +264,8 @@ socket.on("joined", data => {
     else sessionStorage.removeItem("adminPassword");
     $("join").hidden = true;
     renderAvatarChoice();
+    if (isAdmin) socket.emit("adminAccounts");
+    renderCheckin();
 });
 socket.on("joinError", text => {
     myName = "";
@@ -1536,7 +1540,9 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
             el("li", {}, "Dùng xu mua cún, mèo, thỏ, thức ăn, bánh và đồ cho bé trong Shop, rồi cùng nhau chăm bé.")),
         myAccount ? el("div", { className: "ck-account small muted" },
             `Đang đăng nhập: @${myAccount.username} · `,
-            el("button", { type: "button", className: "link-btn", onclick: logout }, "Đăng xuất")) : null);
+            el("button", { type: "button", className: "link-btn", onclick: logout }, "Đăng xuất"),
+            roomHasAdmin && !isAdmin ? " · " : null,
+            roomHasAdmin && !isAdmin ? el("button", { type: "button", className: "link-btn", onclick: becomeAdmin }, "Quyền Admin") : null) : null);
 
     $("checkinCoins").textContent = `🪙 ${g.wallet.coins}`;
     $("checkinCoins").hidden = !myAccount;
@@ -1708,8 +1714,54 @@ function wearForm(g, item, art) {
                 owned ? `${pet.name} có rồi` : `Tặng · ${item.price} xu`)));
 }
 
+// ---------- Admin: tặng xu, cho cây ra trái để thử ----------
+let adminAccounts = [];
+const adminForm = { to: "", coins: "500", food: "", treats: "" };
+
+// Đang đăng nhập sẵn mà muốn thêm quyền Admin: nhập mật khẩu rồi vào lại phòng
+function becomeAdmin() {
+    const pass = prompt("Mật khẩu Admin");
+    if (!pass) return;
+    adminPassword = pass;
+    join();
+}
+
+socket.on("adminAccounts", list => {
+    adminAccounts = Array.isArray(list) ? list : [];
+    if (!adminAccounts.some(a => a.username === adminForm.to)) adminForm.to = myAccount?.username || adminAccounts[0]?.username || "";
+    renderCheckin();
+});
+socket.on("adminDone", text => toast(text));
+
+function adminCard() {
+    if (!isAdmin) return null;
+    const who = el("select", { className: "ck-admin-input", onchange: e => { adminForm.to = e.target.value; } },
+        ...adminAccounts.map(a => {
+            const o = el("option", { value: a.username }, `${a.displayName} (@${a.username})`);
+            o.selected = a.username === adminForm.to;
+            return o;
+        }));
+    who.setAttribute("aria-label", "Tặng cho tài khoản");
+    const num = (key, label) => {
+        const input = el("input", { className: "ck-admin-input", type: "number", min: 0, max: 10000, inputMode: "numeric", placeholder: "0", value: adminForm[key] });
+        input.oninput = () => { adminForm[key] = input.value; };
+        return el("label", { className: "ck-admin-field" }, el("span", { className: "small muted" }, label), input);
+    };
+    return card("ck-admin",
+        el("h3", {}, "👑 Admin · để thử"),
+        adminAccounts.length ? el("div", { className: "ck-admin-grid" },
+            el("label", { className: "ck-admin-field wide" }, el("span", { className: "small muted" }, "Tặng cho"), who),
+            num("coins", "🪙 Xu"), num("food", "🍖 Bữa ăn"), num("treats", "🍪 Bánh"))
+            : el("p", { className: "muted small" }, "Chưa có tài khoản nào để tặng."),
+        el("div", { className: "ck-diary-actions" },
+            el("button", { type: "button", className: "btn", onclick: () => socket.emit("adminRipen") }, "🍎 Cho cây ra trái"),
+            el("button", { type: "button", className: "btn primary ck-save", disabled: !adminAccounts.length,
+                onclick: () => socket.emit("adminGive", { to: adminForm.to, coins: adminForm.coins, food: adminForm.food, treats: adminForm.treats }) }, "Tặng")),
+        el("p", { className: "muted small ck-admin-note" }, "Mỗi lần tặng, chat sẽ báo cho cả phòng biết."));
+}
+
 function renderShop(g) {
-    if (!myAccount) return [needAccountCard("Tạo tài khoản để nhận xu và mua đồ trong Shop nhé 🛍️")];
+    if (!myAccount) return [adminCard(), needAccountCard("Tạo tài khoản để nhận xu và mua đồ trong Shop nhé 🛍️")].filter(Boolean);
     const shopItem = item => {
         const art = el("div", { className: "ck-shop-art" });
         if (item.pet) art.innerHTML = petSvg(item.pet, (buying?.id === item.id && buying.color) || item.colors[0], 0, "happy");
@@ -1758,11 +1810,11 @@ function renderShop(g) {
             form);
     };
     const section = (title, list) => list.length ? [el("h3", { className: "ck-shop-title" }, title), el("div", { className: "ck-shop" }, ...list.map(shopItem))] : [];
-    return [walletBar(g),
+    return [walletBar(g), adminCard(),
         ...section("🐾 Thú cưng", g.shop.filter(i => i.pet)),
         ...section("🍖 Đồ ăn", g.shop.filter(i => !i.pet && !i.wear)),
         ...section("🎀 Đồ cho bé", g.shop.filter(i => i.wear)),
-        el("p", { className: "muted small ck-pet-hint" }, "Xu có được khi thu hoạch cây ở tab Vườn 🍎 · Đồ mua cho bé nào thì bé đó mặc, thay ra mặc lại miễn phí")];
+        el("p", { className: "muted small ck-pet-hint" }, "Xu có được khi thu hoạch cây ở tab Vườn 🍎 · Đồ mua cho bé nào thì bé đó mặc, thay ra mặc lại miễn phí")].filter(Boolean);
 }
 
 socket.on("coinsEarned", ({ coins }) => {

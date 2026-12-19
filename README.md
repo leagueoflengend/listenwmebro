@@ -21,6 +21,7 @@ Nghe nhạc YouTube chung theo thời gian thực.
 - Thu hoạch & thú cưng: cây kết trái thì thu hoạch, ai góp công tưới được 20 xu + 5 xu mỗi lần tưới (cây lùi về Ra hoa, tưới tiếp để có trái lại); dùng xu mua cún/mèo/thỏ (100 xu, chọn tên và màu lông), thức ăn, bánh thưởng trong Shop; cùng nhau cho ăn, cho bánh, chơi để bé vui và lớn dần qua 3 cấp
 - Đồ cho bé: mua nơ (chọn màu), mũ tiệc, kính tròn, vòng cổ chuông cho từng bé; bé mặc luôn, thay ra mặc lại miễn phí
 - Bé chạy chơi trong phòng nhạc: các bé đi lon ton dưới khung nhạc, bấm vào thì bé nhảy lên và nói chuyện
+- Admin (đặt `ADMIN_PASSWORD`): vào phòng với "Vào với quyền Admin", hoặc đang đăng nhập thì bấm "Quyền Admin" cuối trang Điểm danh; trong tab Shop có khung 👑 Admin để tặng xu / bữa ăn / bánh cho bất kỳ tài khoản nào (tối đa 10.000 mỗi lần) và cho cây ra trái ngay; mỗi lần làm chat đều báo cho cả phòng
 - Mini game cho 2 người (tab Game): Oẳn tù tì thắng 2 ván, Tic-tac-toe 3×3; người khác vào xem được, kết quả đăng lên chat
 
 ## Chạy

@@ -116,6 +116,27 @@ function findPet(garden, id) {
     return garden.pets.find(p => p.id === id) || null;
 }
 
+// Admin tặng xu / thức ăn / bánh để thử. Mỗi loại tối đa 10.000 một lần.
+const ADMIN_MAX = 10000;
+function adminGive(garden, username, amounts = {}) {
+    const gift = {};
+    for (const key of ['coins', 'food', 'treats']) {
+        const n = Math.floor(Number(amounts[key]));
+        if (Number.isFinite(n) && n > 0) gift[key] = Math.min(n, ADMIN_MAX);
+    }
+    if (!Object.keys(gift).length) return { error: 'Nhập số xu, thức ăn hoặc bánh muốn tặng' };
+    const w = wallet(garden, username);
+    for (const [key, n] of Object.entries(gift)) w[key] = (w[key] || 0) + n;
+    return { gift };
+}
+
+// Admin cho cây ra trái ngay để thử thu hoạch
+function adminRipen(garden) {
+    if (harvestReady(garden)) return { error: 'Cây đang có trái rồi' };
+    garden.growth = FRUIT_AT;
+    return {};
+}
+
 // Mặc / cởi một món bé đã có (ai cũng thay đồ cho bé được)
 function wear(garden, petId, slot, on) {
     const pet = findPet(garden, petId);
@@ -222,4 +243,4 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
     };
 }
 
-module.exports = { harvest, harvestReady, buy, care, wear, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, FRUIT_AT, REGROW, MAX_PETS };
+module.exports = { harvest, harvestReady, buy, care, wear, adminGive, adminRipen, ADMIN_MAX, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, FRUIT_AT, REGROW, MAX_PETS };

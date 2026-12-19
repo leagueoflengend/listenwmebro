@@ -866,6 +866,44 @@ test('đồ cho bé qua socket: tặng đồ có thông báo, khách không thay
     assert.deepStrictEqual(last('garden', 'b').pets[0].wear, {});
 });
 
+test('admin: tặng xu cho tài khoản, cho cây ra trái; người thường không làm được', () => {
+    const { io, log, connect } = fakeServer();
+    let saved = null;
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false, now: () => noon, adminPassword: 'boss-pass',
+        savedGarden: { growth: 3, people: {}, cycle: {} }, saveGarden: g => { saved = g; } });
+    const last = (event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
+
+    const a = connect('a');
+    a('register', { username: 'an', password: 'matkhau', displayName: 'An' });
+    a('join', { token: last('authResult', 'a').token, clientId: 'a' });
+    a('adminGive', { to: 'an', coins: 500 });
+    assert.match(last('problem', 'a'), /Chỉ Admin/);
+    a('adminRipen');
+    assert.match(last('problem', 'a'), /Chỉ Admin/);
+    a('adminAccounts');
+    assert.strictEqual(last('adminAccounts', 'a'), undefined);
+
+    const boss = connect('boss');
+    boss('join', { name: 'Boss', clientId: 'boss', adminPassword: 'boss-pass' });
+    boss('adminAccounts');
+    assert.deepStrictEqual(last('adminAccounts', 'boss'), [{ username: 'an', displayName: 'An' }]);   // không lộ mật khẩu
+    boss('adminGive', { to: 'khong-co', coins: 5 });
+    assert.match(last('problem', 'boss'), /Không có tài khoản/);
+    boss('adminGive', { to: '__proto__', coins: 5 });
+    assert.match(last('problem', 'boss'), /Không có tài khoản/);
+    boss('adminGive', { to: 'an', coins: -5, food: 'abc' });
+    assert.match(last('problem', 'boss'), /Nhập số/);
+    boss('adminGive', { to: 'an', coins: 999999, food: 3.7, treats: 0 });
+    assert.deepStrictEqual(saved.wallets.an, { coins: 10000, food: 3, treats: 0 });
+    assert.strictEqual(last('garden', 'a').wallet.coins, 10000);
+    assert.match(log.findLast(e => e.event === 'notice').data, /Admin Boss vừa tặng An 10000 xu, 3 bữa ăn/);
+
+    boss('adminRipen');
+    assert.strictEqual(last('garden', 'a').harvestReady, true);
+    boss('adminRipen');
+    assert.match(last('problem', 'boss'), /có trái rồi/);
+});
+
 const { createPhotos, decodePhoto } = require('../photos');
 const jpeg = (size = 100) => 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(size)]).toString('base64');
 
