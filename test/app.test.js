@@ -1121,6 +1121,10 @@ test('thú cưng mới đắt hơn, mua được và hiện đúng loài', () =>
     const { pet } = petsLib.buy(g, 'an', 'panda', { color: 'hong' }, noon);
     assert.deepStrictEqual([pet.kind, pet.color, pet.name, g.wallets.an.coins], ['panda', 'hong', 'Trúc', 0]);
     assert.strictEqual(petsLib.viewPets(g, 'an').pets[0].kind, 'panda');
+    // Capybara là bé đắt nhất shop
+    assert.strictEqual(Math.max(...Object.values(prices)), prices.capybara);
+    g.wallets.an.coins = prices.capybara;
+    assert.strictEqual(petsLib.buy(g, 'an', 'capybara', { color: 'tim' }, noon).pet.color, 'nau');
 });
 
 const flowersLib = require('../flowers');

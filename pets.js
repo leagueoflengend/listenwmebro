@@ -19,7 +19,8 @@ const PET_KINDS = {
     hamster: { name: 'Hamster', defaultName: 'Hams', colors: ['vang', 'trang', 'xam'] },
     fox: { name: 'Cáo', defaultName: 'Cáo', colors: ['cam', 'tuyet', 'bac'] },
     penguin: { name: 'Chim cánh cụt', defaultName: 'Cụt', colors: ['den', 'xanh', 'hong'] },
-    panda: { name: 'Gấu trúc', defaultName: 'Trúc', colors: ['den', 'nau', 'hong'] }
+    panda: { name: 'Gấu trúc', defaultName: 'Trúc', colors: ['den', 'nau', 'hong'] },
+    capybara: { name: 'Capybara', defaultName: 'Capy', colors: ['nau', 'cafe', 'vang'] }
 };
 // Đồ cho bé: mua cho một bé cụ thể, bé mặc luôn; cởi/mặc lại miễn phí
 const WEAR = {
@@ -35,7 +36,8 @@ const SHOP = [
     { id: 'hamster', name: 'Hamster', price: 200, pet: 'hamster', note: 'Bé chuột má phính, hay giấu hạt trong má' },
     { id: 'fox', name: 'Cáo nhỏ', price: 350, pet: 'fox', note: 'Bé cáo đuôi bông xù, tinh nghịch' },
     { id: 'penguin', name: 'Chim cánh cụt', price: 500, pet: 'penguin', note: 'Bé đi lạch bạch, mê cá' },
-    { id: 'panda', name: 'Gấu trúc', price: 800, pet: 'panda', note: 'Bé hiếm nhất nhà, mê ăn tre' },
+    { id: 'panda', name: 'Gấu trúc', price: 800, pet: 'panda', note: 'Bé hiếm, mê ăn tre' },
+    { id: 'capybara', name: 'Capybara', price: 1500, pet: 'capybara', note: 'Bé đắt nhất shop, chill nhất hệ mặt trời, đội cam trên đầu' },
     { id: 'food', name: 'Túi thức ăn', price: 20, give: { food: 5 }, note: '5 bữa ăn, cho bé no bụng' },
     { id: 'treat', name: 'Bánh thưởng', price: 10, give: { treats: 1 }, note: 'Bé vui hơn hẳn và lớn nhanh' },
     { id: 'bow', name: 'Nơ xinh', price: 30, wear: 'bow', note: 'Cài lên đầu bé, chọn màu nơ' },

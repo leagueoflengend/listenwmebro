@@ -1363,6 +1363,13 @@ button.ck-day:active { transform: scale(0.95); }
 .yard-pet.jump .yard-art { animation: yardJump 0.6s ease-out; }
 @keyframes yardJump { 35% { transform: translateY(-26px) scale(1.06); } 70% { transform: translateY(0) scale(1.08, 0.92); } }
 .yard-pet.walking .p-tail { transform-origin: 132px 162px; animation: petWag 0.5s ease-in-out infinite; }
+/* Bé nhìn nghiêng (capybara): quay mặt theo hướng đi, 4 chân bước so le */
+.yard-pet .yard-art svg.pet-side { transform: scaleX(var(--dir, 1)); transition: transform 0.2s; }
+.pet-side .p-leg { transform-box: fill-box; transform-origin: 50% 8%; }
+.yard-pet.walking .pet-side .p-leg-a { animation: capyStep 0.36s ease-in-out infinite; }
+.yard-pet.walking .pet-side .p-leg-b { animation: capyStep 0.36s ease-in-out -0.18s infinite; }
+@keyframes capyStep { 0%, 100% { transform: rotate(16deg); } 50% { transform: rotate(-16deg); } }
+.ck-pet-art .pet-side .p-head { transform-origin: 126px 118px; }
 /* Đang mở trang Điểm danh (che kín phòng nhạc) thì cho các bé đứng yên */
 body.checkin-open .pet-yard * { animation-play-state: paused !important; }
 .yard-bubble {
@@ -1392,7 +1399,7 @@ body.checkin-open .pet-yard * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) {
     .checkin-page, .ck-tree, .ck-tree .t-plant, .ck-cloud, .ck-rain span, .ck-lightbox,
     .ck-harvest-btn, .ck-pet-art svg, .ck-pet-art .p-tail, .ck-pet-art .p-head, .ck-coin-rain,
-    .p-ears, .ck-pet-art .p-puff, .yard-pet .yard-art, .yard-pet .p-tail { animation: none !important; }
+    .p-ears, .ck-pet-art .p-puff, .yard-pet .yard-art, .yard-pet .p-tail, .pet-side .p-leg { animation: none !important; }
     .yard-pet { transition: none !important; }
     .ck-coin-rain { display: none; }
 }
