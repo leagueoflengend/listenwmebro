@@ -1110,3 +1110,56 @@ test('admin quản lý tài khoản: thu xu, đổi tên, đặt lại mật kh�
     boss('adminLogoutAccount', { username: '__proto__' });
     assert.match(last('problem', 'boss'), /Không có tài khoản/);
 });
+
+test('thú cưng mới đắt hơn, mua được và hiện đúng loài', () => {
+    const g = gardenLib.createGarden(null);
+    const prices = Object.fromEntries(petsLib.SHOP.filter(i => i.pet).map(i => [i.id, i.price]));
+    for (const kind of ['hamster', 'fox', 'penguin', 'panda']) assert.ok(prices[kind] > prices.dog, kind);
+    g.wallets.an = { coins: prices.panda - 1, food: 0, treats: 0 };
+    assert.match(petsLib.buy(g, 'an', 'panda').error, /Chưa đủ xu/);
+    g.wallets.an.coins = prices.panda;
+    const { pet } = petsLib.buy(g, 'an', 'panda', { color: 'hong' }, noon);
+    assert.deepStrictEqual([pet.kind, pet.color, pet.name, g.wallets.an.coins], ['panda', 'hong', 'Trúc', 0]);
+    assert.strictEqual(petsLib.viewPets(g, 'an').pets[0].kind, 'panda');
+});
+
+const flowersLib = require('../flowers');
+
+test('vườn hoa: mua hạt là gieo, tưới có giờ nghỉ, nở thì hái, xu về người gieo', () => {
+    const HOUR = 3600000;
+    const g = gardenLib.createGarden(null);
+    const rose = flowersLib.FLOWER_KINDS.rose;
+    assert.ok(rose.reward > rose.price);
+    g.wallets.an = { coins: rose.price, food: 0, treats: 0 };
+    const { flower } = petsLib.buy(g, 'an', 'seed-rose', {}, noon);
+    assert.strictEqual(g.wallets.an.coins, 0);
+    assert.strictEqual(petsLib.viewPets(g, 'an', u => u, noon).flowers[0].stageName, 'Hạt mới gieo');
+    assert.match(flowersLib.pick(g, flower.id).error, /chưa nở/);
+
+    let t = noon;
+    assert.ok(!flowersLib.water(g, flower.id, t).error);
+    assert.match(flowersLib.water(g, flower.id, t + HOUR).error, /phút nữa/);   // 2 tiếng một lần
+    for (let i = 1; i < rose.waters; i++) {
+        t += 2 * HOUR;
+        const r = flowersLib.water(g, flower.id, t);
+        assert.ok(!r.error);
+        assert.strictEqual(r.bloomed, i === rose.waters - 1);
+    }
+    assert.strictEqual(petsLib.viewPets(g, 'an', u => u, t).flowers[0].stage, 3);
+    assert.match(flowersLib.water(g, flower.id, t + 3 * HOUR).error, /nở rồi/);
+
+    const picked = flowersLib.pick(g, flower.id);              // ai hái cũng được, xu về người gieo
+    assert.deepStrictEqual([picked.owner, picked.reward, g.wallets.an.coins], ['an', rose.reward, rose.reward]);
+    assert.strictEqual(g.flowers.length, 0);
+    assert.ok(flowersLib.water(g, 'khong-co').error);
+
+    // Hết chậu thì không mua hạt được, và không bị trừ xu
+    g.wallets.an.coins = 10000;
+    for (let i = 0; i < flowersLib.MAX_FLOWERS; i++) assert.ok(!petsLib.buy(g, 'an', 'seed-daisy').error);
+    const before = g.wallets.an.coins;
+    assert.match(petsLib.buy(g, 'an', 'seed-daisy').error, /chậu/);
+    assert.strictEqual(g.wallets.an.coins, before);
+
+    // Dữ liệu cũ chưa có vườn hoa vẫn đọc được
+    assert.deepStrictEqual(gardenLib.createGarden({ growth: 3 }).flowers, []);
+});
