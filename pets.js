@@ -2,6 +2,7 @@
 // Dữ liệu nằm chung trong khối "garden": wallets, pets, cycle, harvests.
 const crypto = require('crypto');
 const { STAGES } = require('./garden');
+const flowersLib = require('./flowers');
 
 const FRUIT_AT = STAGES[STAGES.length - 1].at;        // cây kết trái thì thu hoạch được
 const REGROW = 20;                                     // thu hoạch xong cây lùi về "Ra hoa", tưới thêm 20 điểm thì có trái lại
@@ -14,7 +15,11 @@ const HOUR = 3600 * 1000;
 const PET_KINDS = {
     dog: { name: 'Chó', defaultName: 'Cún', colors: ['vang', 'nau', 'trang'] },
     cat: { name: 'Mèo', defaultName: 'Mèo', colors: ['cam', 'xam', 'den'] },
-    rabbit: { name: 'Thỏ', defaultName: 'Thỏ', colors: ['trang', 'xam', 'nau'] }
+    rabbit: { name: 'Thỏ', defaultName: 'Thỏ', colors: ['trang', 'xam', 'nau'] },
+    hamster: { name: 'Hamster', defaultName: 'Hams', colors: ['vang', 'trang', 'xam'] },
+    fox: { name: 'Cáo', defaultName: 'Cáo', colors: ['cam', 'tuyet', 'bac'] },
+    penguin: { name: 'Chim cánh cụt', defaultName: 'Cụt', colors: ['den', 'xanh', 'hong'] },
+    panda: { name: 'Gấu trúc', defaultName: 'Trúc', colors: ['den', 'nau', 'hong'] }
 };
 // Đồ cho bé: mua cho một bé cụ thể, bé mặc luôn; cởi/mặc lại miễn phí
 const WEAR = {
@@ -27,12 +32,21 @@ const SHOP = [
     { id: 'dog', name: 'Cún con', price: 100, pet: 'dog', note: 'Một bé cún để nuôi chung' },
     { id: 'cat', name: 'Mèo con', price: 100, pet: 'cat', note: 'Một bé mèo để nuôi chung' },
     { id: 'rabbit', name: 'Thỏ con', price: 100, pet: 'rabbit', note: 'Một bé thỏ tai dài để nuôi chung' },
+    { id: 'hamster', name: 'Hamster', price: 200, pet: 'hamster', note: 'Bé chuột má phính, hay giấu hạt trong má' },
+    { id: 'fox', name: 'Cáo nhỏ', price: 350, pet: 'fox', note: 'Bé cáo đuôi bông xù, tinh nghịch' },
+    { id: 'penguin', name: 'Chim cánh cụt', price: 500, pet: 'penguin', note: 'Bé đi lạch bạch, mê cá' },
+    { id: 'panda', name: 'Gấu trúc', price: 800, pet: 'panda', note: 'Bé hiếm nhất nhà, mê ăn tre' },
     { id: 'food', name: 'Túi thức ăn', price: 20, give: { food: 5 }, note: '5 bữa ăn, cho bé no bụng' },
     { id: 'treat', name: 'Bánh thưởng', price: 10, give: { treats: 1 }, note: 'Bé vui hơn hẳn và lớn nhanh' },
     { id: 'bow', name: 'Nơ xinh', price: 30, wear: 'bow', note: 'Cài lên đầu bé, chọn màu nơ' },
     { id: 'hat', name: 'Mũ tiệc', price: 40, wear: 'hat', note: 'Mũ chóp sọc cho bé đi tiệc' },
     { id: 'glasses', name: 'Kính tròn', price: 35, wear: 'glasses', note: 'Bé đeo kính trông rất trí thức' },
-    { id: 'collar', name: 'Vòng cổ chuông', price: 25, wear: 'collar', note: 'Vòng cổ có chuông leng keng' }
+    { id: 'collar', name: 'Vòng cổ chuông', price: 25, wear: 'collar', note: 'Vòng cổ có chuông leng keng' },
+    // Hạt hoa: mua là gieo luôn vào vườn hoa
+    ...Object.entries(flowersLib.FLOWER_KINDS).map(([kind, f]) => ({
+        id: `seed-${kind}`, name: `Hạt ${f.name.toLowerCase()}`, price: f.price, flower: kind,
+        note: `Tưới ${f.waters} lần là nở, hái được ${f.reward} xu`
+    }))
 ];
 const LEVELS = [
     { at: 0, name: 'Bé con' },
@@ -81,7 +95,12 @@ function buy(garden, username, itemId, options = {}, time = Date.now()) {
     const w = wallet(garden, username);
     if (w.coins < item.price) return { error: `Chưa đủ xu, cần ${item.price} xu 🪙` };
     let pet = null;
-    if (item.wear) {
+    let flower = null;
+    if (item.flower) {
+        const planted = flowersLib.plant(garden, username, item.flower, time);
+        if (planted.error) return planted;
+        flower = planted.flower;
+    } else if (item.wear) {
         pet = findPet(garden, options.petId);
         if (!pet) return { error: 'Chọn một bé để mặc đồ nhé' };
         const colors = WEAR[item.wear].colors;
@@ -109,7 +128,7 @@ function buy(garden, username, itemId, options = {}, time = Date.now()) {
     }
     w.coins -= item.price;
     for (const [key, n] of Object.entries(item.give || {})) w[key] = (w[key] || 0) + n;
-    return { item, pet };
+    return { item, pet, flower };
 }
 
 function findPet(garden, id) {
@@ -225,13 +244,16 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
         myShare: viewer ? HARVEST_BONUS + COINS_PER_WATER * (garden.cycle[viewer] || 0) : 0,
         myWaters: viewer ? garden.cycle[viewer] || 0 : 0,
         wallet: { coins: w.coins, food: w.food, treats: w.treats },
-        shop: SHOP.map(({ id, name, price, pet, wear: slot, note }) => ({
+        shop: SHOP.map(({ id, name, price, pet, wear: slot, flower, note }) => ({
             id, name, price, note,
             pet: pet || null,
             wear: slot || null,
+            flower: flower || null,
             colors: pet ? PET_KINDS[pet].colors : slot ? WEAR[slot].colors : []
         })),
         maxPets: MAX_PETS,
+        flowers: flowersLib.viewFlowers(garden, displayName, time),
+        maxFlowers: flowersLib.MAX_FLOWERS,
         pets: garden.pets.map(p => {
             const full = fullnessOf(p, time);
             const happy = happinessOf(p, time);

@@ -30,7 +30,8 @@ function createGarden(saved) {
             : Object.fromEntries(Object.entries(saved?.people || {}).map(([u, p]) => [u, p.total || 0])),
         harvests: Number.isFinite(saved?.harvests) ? saved.harvests : 0,
         wallets: saved?.wallets && typeof saved.wallets === 'object' ? saved.wallets : {},
-        pets: Array.isArray(saved?.pets) ? saved.pets : []
+        pets: Array.isArray(saved?.pets) ? saved.pets : [],
+        flowers: Array.isArray(saved?.flowers) ? saved.flowers : []
     };
 }
 

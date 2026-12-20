@@ -1570,7 +1570,8 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
             el("li", {}, "Tròn mỗi 7 ngày liên tiếp: thưởng thêm +2."),
             el("li", {}, "Quá 3 ngày không ai tưới cây sẽ héo, nhưng không bị mất cấp."),
             el("li", {}, "Cây kết trái thì bấm Thu hoạch: ai góp công tưới cũng được 20 xu + 5 xu mỗi lần tưới. Hái xong cây về Ra hoa, tưới tiếp để có trái lại."),
-            el("li", {}, "Dùng xu mua cún, mèo, thỏ, thức ăn, bánh và đồ cho bé trong Shop, rồi cùng nhau chăm bé.")),
+            el("li", {}, "Dùng xu mua thú cưng (cún, mèo, thỏ, hamster, cáo, chim cánh cụt, gấu trúc), thức ăn, bánh và đồ cho bé trong Shop, rồi cùng nhau chăm bé."),
+            el("li", {}, "Mua hạt giống hoa trong Shop là gieo luôn ở tab Hoa. Tưới đủ thì hoa nở, hái hoa được nhiều xu hơn tiền hạt.")),
         myAccount ? el("div", { className: "ck-account small muted" },
             `Đang đăng nhập: @${myAccount.username} · `,
             el("button", { type: "button", className: "link-btn", onclick: logout }, "Đăng xuất"),
@@ -1582,6 +1583,7 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
     const tabs = renderCheckinTabs(g);
     if (ckTab === "pets") return $("checkin").replaceChildren(tabs, ...renderPets(g));
     if (ckTab === "shop") return $("checkin").replaceChildren(tabs, ...renderShop(g));
+    if (ckTab === "flowers") return $("checkin").replaceChildren(tabs, ...renderFlowers(g));
     syncDiaryEditor();
     $("checkin").replaceChildren(tabs, hero, action, diaryCard(), renderCalendar(g), renderJournal(g), people, rules);
 }
@@ -1612,7 +1614,41 @@ function renderCheckinTabs(g) {
     return el("div", { className: "ck-tabs" },
         tab("garden", "🌱 Vườn", g.harvestReady ? "🍎" : ""),
         tab("pets", "🐾 Thú cưng", hungry ? String(hungry) : ""),
+        tab("flowers", "🌷 Hoa", g.flowers.some(f => f.stage === 3) ? "💐" : ""),
         tab("shop", "🛍️ Shop", ""));
+}
+
+// ---------- Vườn hoa ----------
+function renderFlowers(g) {
+    if (!myAccount) return [needAccountCard("Tạo tài khoản để trồng hoa cùng nhau nhé 🌷")];
+    if (!g.flowers.length) {
+        const art = el("div", { className: "ck-pets-empty-art" });
+        art.innerHTML = flowerSvg("sunflower", 3) + flowerSvg("rose", 3) + flowerSvg("tulip", 3);   // SVG từ số liệu cố định trong pet-art.js
+        return [walletBar(g), card("ck-pets-empty",
+            art,
+            el("h3", {}, "Vườn hoa còn trống"),
+            el("p", { className: "muted small" }, "Mua hạt giống trong Shop là gieo luôn. Tưới đủ lần thì hoa nở, hái hoa được nhiều xu hơn tiền hạt."),
+            el("button", { type: "button", className: "ck-btn", onclick: () => setCkTab("shop") }, "Mua hạt giống"))];
+    }
+    const pots = g.flowers.map(f => {
+        const art = el("div", { className: `ck-flower-art ${f.stage === 3 ? "bloomed" : ""}` });
+        art.innerHTML = flowerSvg(f.kind, f.stage);     // SVG từ số liệu cố định trong pet-art.js
+        const fill = el("div", { className: "ck-progress-fill flower" });
+        fill.style.width = `${Math.round((f.waters / f.need) * 100)}%`;
+        const mins = Math.ceil(f.waterIn / 60000);
+        const action = f.stage === 3
+            ? el("button", { type: "button", className: "btn primary ck-care", onclick: () => socket.emit("flowerPick", { id: f.id }) }, `💐 Hái · +${f.reward} xu`)
+            : el("button", { type: "button", className: "btn ck-care", disabled: f.waterIn > 0, onclick: () => socket.emit("flowerWater", { id: f.id }) },
+                f.waterIn > 0 ? `💧 ${mins >= 60 ? `${Math.ceil(mins / 60)} giờ` : `${mins}p`}` : "💧 Tưới");
+        return card("ck-flower",
+            art,
+            el("div", { className: "ck-pet-head" }, el("strong", {}, f.name), el("span", { className: "ck-level" }, f.stageName)),
+            el("div", { className: "muted small" }, `của ${f.owner} · tưới ${f.waters}/${f.need}`),
+            el("div", { className: "ck-progress" }, fill),
+            action);
+    });
+    return [walletBar(g), el("div", { className: "ck-flower-grid" }, ...pots),
+        el("p", { className: "muted small ck-pet-hint" }, `Ai cũng tưới được, mỗi chậu 2 tiếng tưới một lần. Hoa nở thì ai hái cũng được, xu về người gieo hạt 🌷 · ${g.flowers.length}/${g.maxFlowers} chậu`)];
 }
 
 function harvestBox(g) {
@@ -1666,7 +1702,7 @@ function renderPets(g) {
             el("h3", {}, "Nhà chưa có bé nào"),
             el("p", { className: "muted small" }, g.wallet.coins >= 100
                 ? "Bạn đủ xu rồi, ghé Shop đón một bé về nhé!"
-                : "Thu hoạch cây để có xu, rồi ghé Shop đón cún, mèo hoặc thỏ về nuôi."),
+                : "Thu hoạch cây hoặc hái hoa để có xu, rồi ghé Shop đón một bé về nuôi."),
             el("button", { type: "button", className: "ck-btn", onclick: () => setCkTab("shop") }, "Ghé Shop"))];
     }
     const cards = g.pets.map(p => {
@@ -1704,7 +1740,7 @@ function renderPets(g) {
 const WEAR_ICON = { bow: "🎀", hat: "🥳", glasses: "👓", collar: "🔔" };
 const WEAR_NAME = { bow: "Nơ", hat: "Mũ", glasses: "Kính", collar: "Vòng cổ" };
 const COLOR_NAME = { hong: "Hồng", do: "Đỏ", xanh: "Xanh" };
-const NAME_HINT = { dog: "Cún", cat: "Mướp", rabbit: "Bông" };
+const NAME_HINT = { dog: "Cún", cat: "Mướp", rabbit: "Bông", hamster: "Bánh Bao", fox: "Cam Cam", penguin: "Pin Pin", panda: "Tròn Tròn" };
 
 // Hàng nút mặc / cởi đồ bé đã có
 function wardrobe(p) {
@@ -1798,9 +1834,10 @@ function renderShop(g) {
     const shopItem = item => {
         const art = el("div", { className: "ck-shop-art" });
         if (item.pet) art.innerHTML = petSvg(item.pet, (buying?.id === item.id && buying.color) || item.colors[0], 0, "happy");
+        else if (item.flower) art.innerHTML = flowerSvg(item.flower, 3);
         else art.textContent = item.wear ? WEAR_ICON[item.wear] : item.id === "food" ? "🍖" : "🍪";
         const short = g.wallet.coins < item.price;
-        const full = item.pet && g.pets.length >= g.maxPets;
+        const full = (item.pet && g.pets.length >= g.maxPets) || (item.flower && g.flowers.length >= g.maxFlowers);
         const noPet = item.wear && !g.pets.length;
         let form = null;
         if (buying?.id === item.id && item.wear && g.pets.length) {
@@ -1833,7 +1870,7 @@ function renderShop(g) {
                 else return socket.emit("shopBuy", { item: item.id });
                 renderCheckin();
             }
-        }, full ? "Nhà đã đủ bé" : noPet ? "Chưa có bé" : `🪙 ${item.price}`);
+        }, full ? (item.flower ? "Hết chậu trống" : "Nhà đã đủ bé") : noPet ? "Chưa có bé" : `🪙 ${item.price}`);
         return card(`ck-shop-item ${item.pet || form ? "pet" : ""}`,
             art,
             el("div", { className: "ck-shop-info" },
@@ -1845,9 +1882,10 @@ function renderShop(g) {
     const section = (title, list) => list.length ? [el("h3", { className: "ck-shop-title" }, title), el("div", { className: "ck-shop" }, ...list.map(shopItem))] : [];
     return [walletBar(g), adminCard(),
         ...section("🐾 Thú cưng", g.shop.filter(i => i.pet)),
-        ...section("🍖 Đồ ăn", g.shop.filter(i => !i.pet && !i.wear)),
+        ...section("🍖 Đồ ăn", g.shop.filter(i => !i.pet && !i.wear && !i.flower)),
         ...section("🎀 Đồ cho bé", g.shop.filter(i => i.wear)),
-        el("p", { className: "muted small ck-pet-hint" }, "Xu có được khi thu hoạch cây ở tab Vườn 🍎 · Đồ mua cho bé nào thì bé đó mặc, thay ra mặc lại miễn phí")].filter(Boolean);
+        ...section("🌷 Hạt giống hoa", g.shop.filter(i => i.flower)),
+        el("p", { className: "muted small ck-pet-hint" }, "Xu có được khi thu hoạch cây ở tab Vườn 🍎 hoặc hái hoa ở tab Hoa 🌷 · Đồ mua cho bé nào thì bé đó mặc, thay ra mặc lại miễn phí")].filter(Boolean);
 }
 
 socket.on("coinsEarned", ({ coins }) => {
@@ -1861,9 +1899,12 @@ socket.on("coinsEarned", ({ coins }) => {
     document.body.append(rain);
     setTimeout(() => rain.remove(), 2600);
 });
-socket.on("shopBought", ({ pet, adopted }) => {
+socket.on("shopBought", ({ pet, flower, adopted }) => {
     buying = null;
-    if (pet) {
+    if (flower) {
+        toast("Đã gieo hạt, nhớ tưới nhé 🌱");
+        setCkTab("flowers");
+    } else if (pet) {
         toast(adopted ? "Đã đón bé về nhà 🏡" : "Bé mặc luôn rồi, xinh quá 🎀");
         lastCare = { id: pet, action: "play", at: Date.now() };
         setCkTab("pets");
@@ -1879,7 +1920,11 @@ const calmMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const SAYS = {
     dog: ["Gâu gâu! 🐶", "Chơi ném bóng hông? 🎾", "Bài này hay ghê 🎶"],
     cat: ["Meo~ 🐱", "Gãi cằm cho mình đi 😽", "Nghe nhạc buồn ngủ ghê 💤"],
-    rabbit: ["Hí hí 🐰", "Có cà rốt hông? 🥕", "Nhún nhảy theo nhạc nè 🎵"]
+    rabbit: ["Hí hí 🐰", "Có cà rốt hông? 🥕", "Nhún nhảy theo nhạc nè 🎵"],
+    hamster: ["Chít chít 🐹", "Má mình đầy hạt rồi nè 🌻", "Chạy vòng vòng nè 🎡"],
+    fox: ["Cáo đây! 🦊", "Đuôi mình bông chưa? ✨", "Bài này nhảy được nè 💃"],
+    penguin: ["Lạch bạch~ 🐧", "Có cá hông? 🐟", "Ở đây ấm quá à 🥵"],
+    panda: ["Ư ư~ 🐼", "Cho mình miếng tre đi 🎋", "Ôm một cái nha 🤗"]
 };
 
 function renderYard() {

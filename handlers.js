@@ -8,6 +8,7 @@ const { createAccounts } = require('./accounts');
 const gardenLib = require('./garden');
 const { createPhotos, decodePhoto } = require('./photos');
 const petsLib = require('./pets');
+const flowersLib = require('./flowers');
 
 const REACTIONS = ['❤️', '🥰', '😘', '🤗', '🔥', '😂', '👏', '🥳', '😮', '🥹', '😢', '😴'];
 const AVATARS = ['🐰', '🐴', '🐱', '🐶', '🐻', '🦊', '🐼'];     // '' = avatar chữ cái mặc định
@@ -672,11 +673,13 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
             const adopted = Boolean(result.item.pet);
-            socket.emit('shopBought', { item: result.item.id, pet: result.pet?.id || null, adopted });
+            socket.emit('shopBought', { item: result.item.id, pet: result.pet?.id || null, flower: result.flower?.id || null, adopted });
             sendGarden();
             if (adopted) {
-                const kind = { dog: 'một bé cún', cat: 'một bé mèo', rabbit: 'một bé thỏ' }[result.pet.kind];
+                const kind = `một bé ${petsLib.PET_KINDS[result.pet.kind].name.toLowerCase()}`;
                 notice(`🏡 ${name} vừa đón ${kind} tên ${result.pet.name} về nhà!`);
+            } else if (result.flower) {
+                notice(`🌱 ${name} vừa gieo một chậu ${flowersLib.FLOWER_KINDS[result.flower.kind].name.toLowerCase()}, nhớ tưới giúp nhé!`);
             } else if (result.item.wear) {
                 notice(`🎁 ${name} vừa tặng ${result.pet.name} ${result.item.name.toLowerCase()}!`);
             }
@@ -690,6 +693,29 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('petCared', { id: result.pet.id, action: raw.action });
             sendGarden();
             if (result.grew) notice(`🎉 ${result.pet.name} đã lớn thêm một chút!`);
+        });
+
+        // ---------- Vườn hoa: ai cũng tưới / hái được, xu về người gieo ----------
+        on('flowerWater', (raw, name, user) => {
+            if (!needAccount(user) || petBusy()) return;
+            const result = flowersLib.water(garden, raw.id, now());
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            socket.emit('flowerWatered', { id: result.flower.id, bloomed: result.bloomed });
+            sendGarden();
+            if (result.bloomed) notice(`🌸 Chậu ${flowersLib.FLOWER_KINDS[result.flower.kind].name.toLowerCase()} của ${accounts.displayName(result.flower.owner)} đã nở!`);
+        });
+
+        on('flowerPick', (raw, name, user) => {
+            if (!needAccount(user) || petBusy()) return;
+            const result = flowersLib.pick(garden, raw.id);
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            for (const [id, u] of users) {
+                if (u.account === result.owner) io.to(id).emit('coinsEarned', { coins: result.reward, reason: 'flower' });
+            }
+            sendGarden();
+            notice(`💐 ${name} đã hái ${flowersLib.FLOWER_KINDS[result.flower.kind].name.toLowerCase()}, ${accounts.displayName(result.owner)} +${result.reward} xu 🪙`);
         });
 
         // ---------- Admin: tặng xu, cho cây ra trái để thử ----------

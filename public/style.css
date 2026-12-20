@@ -1191,7 +1191,7 @@ button.ck-day:active { transform: scale(0.95); }
     top: 56px;
     z-index: 2;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 4px;
     padding: 4px;
     border-radius: 16px;
@@ -1249,6 +1249,21 @@ button.ck-day:active { transform: scale(0.95); }
 .ck-pet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ck-pet-head strong { font-size: 18px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-progress-fill.pet { background: linear-gradient(90deg, #f9a8d4, #a78bfa); }
+/* Vườn hoa */
+.ck-flower-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }
+.ck-flower { display: flex; flex-direction: column; gap: 8px; }
+.ck-flower .ck-pet-head { flex-direction: column; align-items: flex-start; gap: 4px; }
+.ck-flower .ck-pet-head strong { font-size: 16px; max-width: 100%; }
+@media (max-width: 520px) {
+    .ck-tab { font-size: 12.5px; padding: 9px 2px; }
+}
+.ck-flower-art { margin: -16px -16px 4px; height: 150px; border-radius: 22px 22px 0 0; background: linear-gradient(#e0f2fe, #ecfccb); overflow: hidden; }
+:root:not(.light) .ck-flower-art { background: linear-gradient(#24304a, #22382c); }
+.ck-flower-art svg { display: block; height: 100%; margin: 0 auto; }
+.ck-flower-art.bloomed .f-bloom { transform-origin: 60px 44px; animation: flowerSway 3s ease-in-out infinite; }
+@keyframes flowerSway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+.ck-progress-fill.flower { background: linear-gradient(90deg, #7dd3fc, #4ade80); }
+@media (prefers-reduced-motion: reduce) { .ck-flower-art .f-bloom { animation: none !important; } }
 .ck-stat { display: grid; grid-template-columns: 64px 1fr 28px; align-items: center; gap: 8px; }
 .ck-stat-track { height: 8px; border-radius: 999px; background: var(--raised); overflow: hidden; }
 .ck-stat-fill { height: 100%; border-radius: 999px; transition: width 0.6s; }
