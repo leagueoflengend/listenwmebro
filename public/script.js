@@ -759,17 +759,6 @@ $("clearChatBtn").onclick = () => {
     if (confirm("Xoá toàn bộ lịch sử chat của phòng?")) socket.emit("clearChat");
 };
 
-$("inviteBtn").onclick = async () => {
-    const link = location.href;
-    const text = password ? `${link}\nMật khẩu phòng: ${password}` : link;
-    try {
-        await navigator.clipboard.writeText(text);
-        toast("Đã copy link mời vào phòng 🔗");
-    } catch {
-        toast("Không copy được tự động, hãy copy trên thanh địa chỉ", "error");
-    }
-};
-
 socket.on("messageDeleted", id => {
     const wrap = document.querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
     if (wrap) (wrap.closest(".msg-row") || wrap).remove();
@@ -1088,13 +1077,31 @@ applyStatus(myStatus);
 $("statusBtn").onclick = e => {
     e.stopPropagation();
     $("sleepMenu").hidden = true;
+    $("installMenu").hidden = true;
     $("statusMenu").hidden = !$("statusMenu").hidden;
+};
+
+// ---------- Thêm vào màn hình chính (iPhone / iPad) ----------
+// iOS không cho web tự cài, nên nút này chỉ hiện hướng dẫn bấm Chia sẻ → Thêm vào MH chính.
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isStandalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+$("installWrap").hidden = !isIOS || isStandalone;
+$("installBtn").onclick = e => {
+    e.stopPropagation();
+    $("sleepMenu").hidden = true;
+    $("statusMenu").hidden = true;
+    const open = $("installMenu").hidden;
+    $("installMenu").hidden = !open;
+    $("installBtn").setAttribute("aria-expanded", open);
 };
 
 document.addEventListener("click", e => {
     if (!e.target.closest(".popover-wrap")) {
         $("sleepMenu").hidden = true;
         $("statusMenu").hidden = true;
+        $("installMenu").hidden = true;
+        $("installBtn").setAttribute("aria-expanded", false);
     }
 });
 
