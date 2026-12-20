@@ -417,6 +417,14 @@ header { position: relative; z-index: 50; }
     font-size: 13.5px;
 }
 .popover-item:hover, .popover-item.active { background: var(--accent-soft); color: var(--accent); }
+.install-menu { width: 260px; max-width: calc(100vw - 24px); padding: 12px 14px; gap: 8px; }
+.install-title { font-weight: 600; font-size: 14px; }
+.install-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.45; }
+.install-steps i { color: var(--accent); }
+.install-menu p { margin: 0; }
+@media (max-width: 520px) {
+    .install-menu { position: fixed; top: 64px; left: 12px; right: 12px; width: auto; max-width: none; }
+}
 .popover-input {
     width: 100%;
     padding: 7px 10px;

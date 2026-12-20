@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#0b0b12">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Listen With Me">
     <title>Listen With Me</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎧</text></svg>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -57,7 +60,18 @@
                     <button id="statusBtn" class="icon-btn" type="button" title="Trạng thái tâm trạng" aria-label="Trạng thái tâm trạng" aria-expanded="false"><i class="fas fa-face-smile"></i></button>
                     <div id="statusMenu" class="card popover" hidden></div>
                 </div>
-                <button id="inviteBtn" class="icon-btn" type="button" title="Copy link mời vào phòng" aria-label="Copy link mời"><i class="fas fa-share-nodes"></i></button>
+                <div id="installWrap" class="popover-wrap" hidden>
+                    <button id="installBtn" class="icon-btn" type="button" title="Thêm vào màn hình chính" aria-label="Thêm vào màn hình chính" aria-expanded="false"><i class="fas fa-square-plus"></i></button>
+                    <div id="installMenu" class="card popover install-menu" hidden>
+                        <div class="install-title">Thêm Listen With Me vào màn hình chính</div>
+                        <ol class="install-steps">
+                            <li>Bấm nút <b>Chia sẻ</b> <i class="fas fa-arrow-up-from-bracket"></i> ở thanh dưới của Safari</li>
+                            <li>Kéo xuống, chọn <b>Thêm vào MH chính</b> <i class="far fa-square-plus"></i></li>
+                            <li>Bấm <b>Thêm</b> ở góc phải trên</li>
+                        </ol>
+                        <p class="muted small">Chỉ làm được trong Safari. Đang mở bằng app khác thì mở lại link bằng Safari nhé.</p>
+                    </div>
+                </div>
                 <button id="soundBtn" class="icon-btn" type="button" title="Âm thanh thông báo" aria-label="Âm thanh thông báo" aria-pressed="true"><i class="fas fa-bell"></i></button>
                 <button id="ambienceBtn" class="icon-btn" type="button" title="Hiệu ứng nền (Tuyết / Mưa / Sao)" aria-label="Hiệu ứng nền" aria-pressed="false"><i class="fas fa-wand-magic-sparkles"></i></button>
                 <button id="themeBtn" class="icon-btn" title="Đổi giao diện sáng / tối" aria-label="Đổi giao diện"><i class="fas fa-sun"></i></button>
