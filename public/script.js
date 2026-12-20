@@ -1570,7 +1570,7 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
             el("li", {}, "Tròn mỗi 7 ngày liên tiếp: thưởng thêm +2."),
             el("li", {}, "Quá 3 ngày không ai tưới cây sẽ héo, nhưng không bị mất cấp."),
             el("li", {}, "Cây kết trái thì bấm Thu hoạch: ai góp công tưới cũng được 20 xu + 5 xu mỗi lần tưới. Hái xong cây về Ra hoa, tưới tiếp để có trái lại."),
-            el("li", {}, "Dùng xu mua thú cưng (cún, mèo, thỏ, hamster, cáo, chim cánh cụt, gấu trúc), thức ăn, bánh và đồ cho bé trong Shop, rồi cùng nhau chăm bé."),
+            el("li", {}, "Dùng xu mua thú cưng (cún, mèo, thỏ, hamster, cáo, chim cánh cụt, gấu trúc, capybara), thức ăn, bánh và đồ cho bé trong Shop, rồi cùng nhau chăm bé."),
             el("li", {}, "Mua hạt giống hoa trong Shop là gieo luôn ở tab Hoa. Tưới đủ thì hoa nở, hái hoa được nhiều xu hơn tiền hạt.")),
         myAccount ? el("div", { className: "ck-account small muted" },
             `Đang đăng nhập: @${myAccount.username} · `,
@@ -1740,7 +1740,7 @@ function renderPets(g) {
 const WEAR_ICON = { bow: "🎀", hat: "🥳", glasses: "👓", collar: "🔔" };
 const WEAR_NAME = { bow: "Nơ", hat: "Mũ", glasses: "Kính", collar: "Vòng cổ" };
 const COLOR_NAME = { hong: "Hồng", do: "Đỏ", xanh: "Xanh" };
-const NAME_HINT = { dog: "Cún", cat: "Mướp", rabbit: "Bông", hamster: "Bánh Bao", fox: "Cam Cam", penguin: "Pin Pin", panda: "Tròn Tròn" };
+const NAME_HINT = { dog: "Cún", cat: "Mướp", rabbit: "Bông", hamster: "Bánh Bao", fox: "Cam Cam", penguin: "Pin Pin", panda: "Tròn Tròn", capybara: "Chill" };
 
 // Hàng nút mặc / cởi đồ bé đã có
 function wardrobe(p) {
@@ -1834,7 +1834,7 @@ function renderShop(g) {
     const shopItem = item => {
         const art = el("div", { className: "ck-shop-art" });
         if (item.pet) art.innerHTML = petSvg(item.pet, (buying?.id === item.id && buying.color) || item.colors[0], 0, "happy");
-        else if (item.flower) art.innerHTML = flowerSvg(item.flower, 3);
+        else if (item.flower) art.innerHTML = seedPacketSvg(item.flower);     // SVG từ số liệu cố định trong pet-art.js
         else art.textContent = item.wear ? WEAR_ICON[item.wear] : item.id === "food" ? "🍖" : "🍪";
         const short = g.wallet.coins < item.price;
         const full = (item.pet && g.pets.length >= g.maxPets) || (item.flower && g.flowers.length >= g.maxFlowers);
@@ -1924,7 +1924,8 @@ const SAYS = {
     hamster: ["Chít chít 🐹", "Má mình đầy hạt rồi nè 🌻", "Chạy vòng vòng nè 🎡"],
     fox: ["Cáo đây! 🦊", "Đuôi mình bông chưa? ✨", "Bài này nhảy được nè 💃"],
     penguin: ["Lạch bạch~ 🐧", "Có cá hông? 🐟", "Ở đây ấm quá à 🥵"],
-    panda: ["Ư ư~ 🐼", "Cho mình miếng tre đi 🎋", "Ôm một cái nha 🤗"]
+    panda: ["Ư ư~ 🐼", "Cho mình miếng tre đi 🎋", "Ôm một cái nha 🤗"],
+    capybara: ["Chill thôi~ 😌", "Ok I pull up 🍊", "Ngâm suối nước nóng hông? ♨️"]
 };
 
 function renderYard() {

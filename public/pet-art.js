@@ -1,4 +1,4 @@
-// Vẽ chó / mèo / thỏ / hamster / cáo / chim cánh cụt / gấu trúc ngồi, đồ cho bé và chậu hoa bằng SVG. Chỉ dùng số liệu cố định trong file, không có dữ liệu người dùng.
+// Vẽ chó / mèo / thỏ / hamster / cáo / chim cánh cụt / gấu trúc ngồi, capybara đứng 4 chân nhìn nghiêng, đồ cho bé và chậu hoa bằng SVG. Chỉ dùng số liệu cố định trong file, không có dữ liệu người dùng.
 (function () {
     const PALETTES = {
         dog: {
@@ -35,6 +35,11 @@
             den: { fur: "#f8f7f4", dark: "#2f2f38", light: "#ffffff", label: "Đen trắng" },
             nau: { fur: "#f8f4ee", dark: "#7a5236", light: "#ffffff", label: "Nâu" },
             hong: { fur: "#fff8fa", dark: "#e07aa3", light: "#ffffff", label: "Hồng" }
+        },
+        capybara: {
+            nau: { fur: "#b07a4f", dark: "#7a5032", light: "#d2a37a", label: "Nâu" },
+            cafe: { fur: "#8a6a55", dark: "#5c4535", light: "#b89880", label: "Cà phê" },
+            vang: { fur: "#d4a56a", dark: "#a07440", light: "#ecc99a", label: "Vàng" }
         }
     };
     const INK = "#2b2430";
@@ -126,7 +131,8 @@
         hamster: { hatY: 60, bow: [72, 66] },
         fox: { hatY: 60, bow: [74, 66] },
         penguin: { hatY: 58, bow: [74, 64] },
-        panda: { hatY: 56, bow: [74, 62] }
+        panda: { hatY: 56, bow: [74, 62] },
+        capybara: { hatY: 78, bow: [134, 76] }     // dáng nghiêng: mũ dời sang phải bằng translate
     };
 
     function hat(kind) {
@@ -247,22 +253,87 @@
     }
 
     function panda(c, mood, extra) {
+        // Mắt nằm trong mảng lông tối: mở mắt thì có lòng trắng, vui thì vẽ cung trắng cho nổi
+        const pandaEyes = mood === "happy"
+            ? `<path d="M77 93 q7 -9 14 0 M109 93 q7 -9 14 0" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round"/>`
+            : `<circle cx="84" cy="90" r="8.5" fill="#fff"/><circle cx="116" cy="90" r="8.5" fill="#fff"/>${eyes(mood, false, c)}`;
         return `
-<ellipse cx="100" cy="152" rx="42" ry="34" fill="${c.fur}"/>
-<path d="M60 140 Q100 122 140 140 L136 156 Q100 142 64 156 Z" fill="${c.dark}"/>
-<ellipse cx="82" cy="180" rx="14" ry="9" fill="${c.dark}"/><ellipse cx="118" cy="180" rx="14" ry="9" fill="${c.dark}"/>
+<ellipse cx="100" cy="152" rx="40" ry="33" fill="${c.fur}"/>
+<ellipse cx="100" cy="158" rx="22" ry="20" fill="${c.light}"/>
+<ellipse cx="66" cy="150" rx="13" ry="24" transform="rotate(14 66 150)" fill="${c.dark}"/>
+<ellipse cx="134" cy="150" rx="13" ry="24" transform="rotate(-14 134 150)" fill="${c.dark}"/>
+<ellipse cx="80" cy="179" rx="16" ry="10" fill="${c.dark}"/><ellipse cx="120" cy="179" rx="16" ry="10" fill="${c.dark}"/>
+<ellipse cx="80" cy="180" rx="7" ry="4.5" fill="#f4b6c8" opacity=".55"/><ellipse cx="120" cy="180" rx="7" ry="4.5" fill="#f4b6c8" opacity=".55"/>
 <g class="p-head">
   <circle cx="66" cy="60" r="15" fill="${c.dark}"/><circle cx="134" cy="60" r="15" fill="${c.dark}"/>
   <ellipse cx="100" cy="94" rx="44" ry="39" fill="${c.fur}"/>
   <ellipse cx="83" cy="91" rx="12" ry="15" transform="rotate(25 83 91)" fill="${c.dark}"/>
   <ellipse cx="117" cy="91" rx="12" ry="15" transform="rotate(-25 117 91)" fill="${c.dark}"/>
-  <circle cx="84" cy="90" r="8.5" fill="#fff"/><circle cx="116" cy="90" r="8.5" fill="#fff"/>
   <ellipse cx="100" cy="110" rx="16" ry="11" fill="${c.light}"/>
   <ellipse cx="100" cy="104" rx="6" ry="4" fill="${INK}"/>
-  ${eyes(mood, false, c)}
+  ${pandaEyes}
   ${mouth(mood, true)}
   ${blush}
   ${extra}
+</g>`;
+    }
+
+    // Capybara: nhìn nghiêng quay sang phải, đứng 4 chân, đổ bóng khối cho ra chất 3D.
+    // Chân chia 2 nhóm so le (p-leg-a / p-leg-b) để CSS cho bước đi khi bé di chuyển.
+    // Đồ cho bé đặt riêng theo dáng nghiêng; không đội mũ thì đội trái cam.
+    function capybara(c, mood, wear, key) {
+        const id = s => `capy${s}-${key}`;     // id gradient theo màu lông, các hình cùng màu dùng chung được
+        const defs = `<defs>
+  <radialGradient id="${id("B")}" cx=".38" cy=".22" r=".85"><stop offset="0" stop-color="${c.light}"/><stop offset=".5" stop-color="${c.fur}"/><stop offset="1" stop-color="${c.dark}"/></radialGradient>
+  <radialGradient id="${id("H")}" cx=".42" cy=".2" r=".9"><stop offset="0" stop-color="${c.light}"/><stop offset=".55" stop-color="${c.fur}"/><stop offset="1" stop-color="${c.dark}"/></radialGradient>
+  <linearGradient id="${id("L")}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.fur}"/><stop offset="1" stop-color="${c.dark}"/></linearGradient>
+  <radialGradient id="${id("O")}" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#ffd29a"/><stop offset=".55" stop-color="#fb923c"/><stop offset="1" stop-color="#c2410c"/></radialGradient>
+</defs>`;
+        const leg = (x, cls, far) => `<g class="p-leg ${cls}">
+  <rect x="${x}" y="146" width="17" height="38" rx="8" fill="${far ? c.dark : `url(#${id("L")})`}"${far ? ` opacity=".85"` : ""}/>
+  <ellipse cx="${x + 9}" cy="184" rx="11" ry="4.5" fill="${INK}" opacity="${far ? ".55" : ".75"}"/>
+  ${far ? "" : `<path d="M${x + 5} 181 v4 M${x + 9} 181 v4 M${x + 13} 181 v4" stroke="${c.fur}" stroke-width="1.4" stroke-linecap="round" opacity=".6"/>`}
+</g>`;
+        let eye;
+        if (mood === "happy") eye = `<path d="M150 96 q6 -8 12 0" stroke="${INK}" stroke-width="3.2" fill="none" stroke-linecap="round"/>`;
+        else if (mood === "ok") eye = `<path d="M149 93 q7 5 14 0" stroke="${INK}" stroke-width="3.4" fill="none" stroke-linecap="round"/><path d="M151 96 q5 2 10 0" stroke="${INK}" stroke-width="1.5" fill="none" opacity=".45"/>`;
+        else eye = `<circle cx="156" cy="94" r="5.2" fill="${INK}"/><circle cx="157.8" cy="92" r="1.8" fill="#fff"/>`
+            + (mood === "sad" ? `<path d="M148 85 l13 3" stroke="${INK}" stroke-width="2.6" stroke-linecap="round"/><path d="M154 103 q-3 6 0 9 q3 -3 0 -9 Z" fill="#7cc6f5"/>` : "");
+        const mouthPath = mood === "happy" ? `<path d="M170 124 q7 7 14 0" stroke="${INK}" stroke-width="2.4" fill="none" stroke-linecap="round"/>`
+            : mood === "hungry" ? `<ellipse cx="177" cy="127" rx="4.5" ry="5" fill="${INK}"/><ellipse cx="177" cy="129.5" rx="2.6" ry="2" fill="#ff7d9a"/>`
+            : mood === "sad" ? `<path d="M171 129 q6 -6 12 0" stroke="${INK}" stroke-width="2.4" fill="none" stroke-linecap="round"/>`
+            : `<path d="M172 126 h11" stroke="${INK}" stroke-width="2.2" stroke-linecap="round"/>`;
+
+        // Đồ cho bé theo dáng nghiêng
+        const W = WEAR_COLORS;
+        const orange = `<g class="capy-orange"><circle cx="152" cy="66" r="12" fill="url(#${id("O")})"/><circle cx="148" cy="62" r="3" fill="#fff" opacity=".45"/><path d="M152 54 q6 -8 12 -4 q-6 4 -12 4 Z" fill="#4ade80"/></g>`;
+        const onHead = (wear.hat ? `<g transform="translate(52 0)">${hat("capybara")}</g>` : orange)
+            + (wear.glasses ? `<g fill="rgba(255,255,255,0.22)" stroke="#3b2f2f" stroke-width="3"><circle cx="156" cy="94" r="10.5"/><path d="M145.5 92 L134 86" fill="none" stroke-linecap="round"/></g>` : "")
+            + (wear.bow ? bow("capybara", wear.bow) : "");
+        const collarC = W[wear.collar] || "#ef4444";
+        const collarArt = wear.collar ? `<path d="M130 94 C117 106 115 128 127 142" stroke="${collarC}" stroke-width="7" fill="none" stroke-linecap="round"/>
+<circle cx="120" cy="134" r="6" fill="#fbbf24" stroke="#d97706" stroke-width="1.3"/><path d="M116.5 135.5 h7" stroke="#b45309" stroke-width="1.4" stroke-linecap="round"/>` : "";
+
+        return `${defs}
+${leg(42, "p-leg-b", true)}${leg(116, "p-leg-a", true)}
+<ellipse cx="84" cy="128" rx="62" ry="42" fill="url(#${id("B")})"/>
+<ellipse cx="54" cy="138" rx="26" ry="26" fill="${c.dark}" opacity=".18"/>
+<ellipse cx="70" cy="100" rx="30" ry="8" transform="rotate(-8 70 100)" fill="#fff" opacity=".2"/>
+<path d="M42 108 l6 -3 M56 98 l6 -3 M72 92 l6 -2 M90 90 l6 -1 M108 92 l6 0" stroke="${c.dark}" stroke-width="2" stroke-linecap="round" opacity=".35"/>
+<ellipse cx="86" cy="166" rx="46" ry="6" fill="#000" opacity=".12"/>
+${leg(54, "p-leg-a", false)}${leg(128, "p-leg-b", false)}
+<ellipse cx="124" cy="132" rx="14" ry="10" fill="${c.dark}" opacity=".28"/>
+${collarArt}
+<g class="p-head">
+  <ellipse cx="136" cy="80" rx="8.5" ry="6.5" fill="${c.dark}"/><ellipse cx="137" cy="81" rx="4.5" ry="3" fill="#6b4a3a" opacity=".6"/>
+  <path d="M122 106 C122 86 138 76 158 76 C176 76 186 86 186 102 L186 120 C186 132 176 138 162 138 C144 138 128 132 124 122 Z" fill="url(#${id("H")})"/>
+  <path d="M168 84 C180 84 186 92 186 102 L186 120 C186 130 178 136 168 136 C173 120 173 100 168 84 Z" fill="${c.dark}" opacity=".35"/>
+  <ellipse cx="150" cy="84" rx="15" ry="4.5" fill="#fff" opacity=".22"/>
+  <ellipse cx="181" cy="98" rx="2.2" ry="3.4" fill="${INK}"/>
+  ${eye}
+  ${mouthPath}
+  <ellipse cx="160" cy="113" rx="8" ry="4.5" fill="#ff9db5" opacity=".5"/>
+  ${onHead}
 </g>`;
     }
 
@@ -300,6 +371,24 @@
             + `<circle cx="60" cy="44" r="6" fill="${f.core}"/>`;
     }
 
+    // Gói hạt giống cho Shop: gói giấy màu theo loại hoa, giữa gói in hình bông hoa đó, có vài hạt rơi ra
+    const PACKET_BG = { daisy: "#a7d8f0", sunflower: "#86c66b", tulip: "#fde68a", rose: "#fbcfe8", lotus: "#a5e8d8" };
+    window.seedPacketSvg = kind => {
+        const f = FLOWER_COLORS[kind] || FLOWER_COLORS.daisy;
+        const bg = PACKET_BG[kind] || "#e5e7eb";
+        const zig = Array.from({ length: 8 }, (_, i) => `L${28 + i * 8 + 4} ${i % 2 ? 22 : 16}`).join(" ");
+        return `<svg viewBox="0 0 120 140" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<ellipse cx="62" cy="132" rx="38" ry="5" fill="#000" opacity=".15"/>
+<path d="M28 22 ${zig} L92 22 L96 122 Q60 128 24 122 Z" fill="${bg}" stroke="#00000022" stroke-width="1.5"/>
+<path d="M28 22 ${zig} L92 22 L92 30 L28 30 Z" fill="#fff" opacity=".35"/>
+<rect x="30" y="36" width="60" height="68" rx="12" fill="#fff" opacity=".5"/>
+<g transform="translate(60 70) scale(0.95) translate(-60 -44)">${bloom(kind, f)}</g>
+<rect x="38" y="109" width="44" height="6" rx="3" fill="#ffffff" opacity=".7"/>
+<path d="M30 30 L32 118" stroke="#fff" stroke-width="3" opacity=".35" stroke-linecap="round"/>
+<ellipse cx="100" cy="126" rx="3" ry="2" fill="#8b5a2b"/><ellipse cx="108" cy="122" rx="2.6" ry="1.8" fill="#8b5a2b"/><ellipse cx="104" cy="131" rx="2.4" ry="1.7" fill="#8b5a2b"/>
+</svg>`;
+    };
+
     window.flowerSvg = (kind, stage) => {
         const f = FLOWER_COLORS[kind] || FLOWER_COLORS.daisy;
         const water = kind === "lotus";
@@ -326,13 +415,20 @@
     window.petSvg = (kind, color, level = 2, mood = "ok", wear = {}) => {
         if (!PALETTES[kind]) kind = "dog";
         const palette = PALETTES[kind];
-        const c = palette[color] || Object.values(palette)[0];
+        const key = Object.hasOwn(palette, color) ? color : Object.keys(palette)[0];
+        const c = palette[key];
         const s = SCALE[Math.max(0, Math.min(SCALE.length - 1, level))];
-        // Đồ trên đầu nằm trong nhóm đầu để nghiêng theo đầu; vòng cổ nằm ngoài
-        const onHead = (wear.glasses ? glasses() : "") + (wear.hat ? hat(kind) : "") + (wear.bow ? bow(kind, wear.bow) : "");
-        const draw = { dog, cat, rabbit, hamster, fox, penguin, panda }[kind];
-        const art = draw(c, mood, onHead) + (wear.collar ? collar(wear.collar) : "");
-        return `<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        let art;
+        if (kind === "capybara") {
+            art = capybara(c, mood, wear, key);         // dáng nghiêng tự đặt đồ cho bé
+        } else {
+            // Đồ trên đầu nằm trong nhóm đầu để nghiêng theo đầu; vòng cổ nằm ngoài
+            const onHead = (wear.glasses ? glasses() : "") + (wear.hat ? hat(kind) : "") + (wear.bow ? bow(kind, wear.bow) : "");
+            const draw = { dog, cat, rabbit, hamster, fox, penguin, panda }[kind];
+            art = draw(c, mood, onHead) + (wear.collar ? collar(wear.collar) : "");
+        }
+        // Bé nhìn nghiêng có class "pet-side" để phòng nhạc lật hình theo hướng đi
+        return `<svg ${kind === "capybara" ? `class="pet-side" ` : ""}viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
 <ellipse cx="100" cy="188" rx="${54 * s}" ry="${8 * s}" fill="#000" opacity=".18"/>
 <g class="p-body" transform="translate(${100 - 100 * s} ${190 - 190 * s}) scale(${s})">${art}</g></svg>`;
     };
