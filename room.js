@@ -51,9 +51,9 @@ class Room {
     }
 
     // Trả về { item, started } hoặc null nếu hàng đợi đã đầy.
-    add({ id, title, note = '' }, addedBy) {
+    add({ id, title, note = '', artist = '' }, addedBy) {
         if (this.queue.length >= MAX_QUEUE) return null;
-        const item = { uid: this.nextUid++, id, title, addedBy, ...(note ? { note } : {}) };
+        const item = { uid: this.nextUid++, id, title, addedBy, ...(note ? { note } : {}), ...(artist ? { artist } : {}) };
         this.queue.push(item);
         const started = !this.current;
         if (started) this._advance(false);

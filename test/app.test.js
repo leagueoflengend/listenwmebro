@@ -1193,3 +1193,142 @@ test('vườn hoa: mua hạt là gieo, tưới có giờ nghỉ, nở thì hái,
     // Dữ liệu cũ chưa có vườn hoa vẫn đọc được
     assert.deepStrictEqual(gardenLib.createGarden({ growth: 3 }).flowers, []);
 });
+
+const listeningLib = require('../listening');
+
+test('đoán ca sĩ từ tên kênh và tiêu đề', () => {
+    const { artistOf } = listeningLib;
+    assert.strictEqual(artistOf('Chạy Ngay Đi', 'Sơn Tùng M-TP - Topic'), 'Sơn Tùng M-TP');
+    assert.strictEqual(artistOf('SƠN TÙNG M-TP | ĐỪNG LÀM TRÁI TIM ANH ĐAU | OFFICIAL MV', 'Sơn Tùng M-TP Official'), 'Sơn Tùng M-TP');
+    assert.strictEqual(artistOf('Nàng Thơ | Hoàng Dũng | Official MV', 'Hoàng Dũng'), 'Hoàng Dũng');
+    assert.strictEqual(artistOf('Adele - Hello', 'AdeleVEVO'), 'Adele');
+    assert.strictEqual(artistOf('Đen ft. MIN - Bài Này Chill Phết (lyrics)', 'Kênh Lời Nhạc'), 'Đen');
+    assert.strictEqual(artistOf('Video YouTube (dQw4w9WgXcQ)'), '');
+});
+
+test('lịch sử nghe: bài của ngày, dọn bài nghe lướt, đêm khuya nhất', () => {
+    const data = listeningLib.createListening(null, noon);
+    const a = { ...song(1), artist: 'Đen' };
+    const b = { ...song(2), artist: 'MIN' };
+    listeningLib.record(data, a, 50, true, noon);
+    assert.strictEqual(listeningLib.songOfDay(data, '2026-01-10'), null);       // chưa đủ 1 phút
+    listeningLib.record(data, a, 130, true, noon);
+    listeningLib.record(data, b, 20, true, noon);
+    listeningLib.record(data, b, 9999, false, noon);                            // nghe một mình không tính
+    assert.deepStrictEqual(listeningLib.songOfDay(data, '2026-01-10'), { id: a.id, title: 'Bài 1', artist: 'Đen', minutes: 3 });
+
+    const late = Date.UTC(2026, 0, 10, 19, 14);     // 02:14 ngày 11 giờ VN
+    listeningLib.record(data, a, 60, true, late);
+    listeningLib.record(data, b, 60, true, Date.UTC(2026, 0, 11, 16, 0));       // 23:00 thì chưa khuya bằng
+    listeningLib.record(data, b, 60, true, Date.UTC(2026, 0, 12, 1, 0));        // 8h sáng không phải là đêm
+    assert.strictEqual(data.late['2026'].at, late);
+    assert.deepStrictEqual(Object.keys(data.days['2026-01-10']), [a.id]);       // bài nghe 20 giây bị bỏ
+
+    // Quá 30 ngày thì bỏ lịch sử nghe một mình, giữ lịch sử nghe chung
+    listeningLib.record(data, a, 60, true, noon + 40 * DAY);
+    assert.deepStrictEqual(data.alone, {});
+    assert.ok(data.days['2026-01-10']);
+    // Lưu rồi tải lại vẫn như cũ
+    assert.deepStrictEqual(listeningLib.createListening(JSON.parse(JSON.stringify(data)), noon + 90 * DAY), data);
+});
+
+test('gu nhạc của bé: đủ 20 phút, chỉ tính từ ngày về nhà và 30 ngày gần nhất', () => {
+    const data = listeningLib.createListening(null, noon);
+    const pet = { id: 'abc', born: noon };
+    listeningLib.record(data, { ...song(1), artist: 'Đen' }, 19 * 60, true, noon);
+    assert.strictEqual(listeningLib.tasteOf(data, pet, noon), null);
+    listeningLib.record(data, { ...song(2), artist: 'ĐEN' }, 60, false, noon);
+    assert.deepStrictEqual(listeningLib.tasteOf(data, pet, noon), { artist: 'Đen', minutes: 20, songs: [song(1).id, song(2).id] });
+    assert.strictEqual(listeningLib.tasteOf(data, { id: 'moi', born: noon + DAY }, noon + DAY), null);
+    assert.strictEqual(listeningLib.tasteOf(data, pet, noon + 31 * DAY), null);
+});
+
+test('tổng kết năm: cộng đúng năm, ảnh nhiều cảm xúc lên trước', () => {
+    const data = listeningLib.createListening(null, noon);
+    const garden = gardenLib.createGarden(null);
+    listeningLib.record(data, { ...song(1), artist: 'Đen' }, 3600, true, noon - 30 * DAY);     // năm 2025
+    listeningLib.record(data, { ...song(1), artist: 'Đen' }, 1200, true, noon);
+    listeningLib.record(data, { ...song(2), artist: 'MIN' }, 2400, true, noon + DAY);
+    gardenLib.writeDiary(garden, 'an', { note: 'a', photo: 'p1' }, noon);
+    gardenLib.writeDiary(garden, 'binh', { note: 'b', photo: 'p2' }, noon + 1000);
+    gardenLib.reactDiary(garden, 'binh', { date: '2026-01-10', at: noon, type: 'love' });
+    const r = listeningLib.recap(data, garden, '2026', u => u.toUpperCase(), noon + DAY);
+    assert.strictEqual(r.minutes, 60);
+    assert.strictEqual(r.days, 2);
+    assert.deepStrictEqual(r.years, ['2026', '2025']);
+    assert.deepStrictEqual(r.topSongs.map(s => [s.title, s.minutes]), [['Bài 2', 40], ['Bài 1', 20]]);
+    assert.deepStrictEqual(r.topArtists.map(a => a.artist), ['MIN', 'Đen']);
+    assert.deepStrictEqual(r.longest, { date: '2026-01-11', minutes: 40 });
+    assert.deepStrictEqual(r.photos.map(p => [p.photo, p.name, p.hearts]), [['p1', 'AN', 1], ['p2', 'BINH', 0]]);
+    assert.strictEqual(listeningLib.recap(data, garden, '2025', undefined, noon).minutes, 60);
+    assert.strictEqual(listeningLib.recap(data, garden, '1999', undefined, noon).year, '2026');
+});
+
+test('nghe chung qua socket: cần 2 tài khoản, bé xin bài và được chiều', async () => {
+    const { io, log, connect } = fakeServer();
+    let time = noon;
+    const saves = [];
+    const room = new Room(() => time);
+    const { tick } = attachHandlers({ io, room, youtube: {}, hasKey: false, now: () => time,
+        savedGarden: { pets: [{ id: 'be1', kind: 'dog', color: 'vang', name: 'Cún', owner: 'an', born: noon, xp: 0, full: 80, fullAt: noon, happy: 50, happyAt: noon, played: {} }] },
+        saveListening: d => saves.push(JSON.parse(JSON.stringify(d))) });
+    const lastOf = (event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
+    const run = seconds => { for (let i = 0; i < seconds; i += 15) { time += 15000; tick(); } };
+    assert.strictEqual(saves.length, 1);            // nhớ ngày bắt đầu ghi
+
+    const enter = (sid, username) => {
+        const send = connect(sid);
+        send('register', { username, password: 'matkhau', displayName: username });
+        send('join', { token: lastOf('authResult', sid).token, clientId: sid });
+        return send;
+    };
+    const a = enter('a', 'an');
+    room.add({ ...song(1), artist: 'Đen' }, 'An');
+    room.add({ ...song(2), artist: 'Đen' }, 'An');
+    run(300);
+    assert.deepStrictEqual(saves.at(-1).days, {});              // mới có một mình An
+    const guest = connect('k');
+    guest('join', { name: 'Khách', clientId: 'k' });
+    run(60);
+    assert.deepStrictEqual(saves.at(-1).days, {});              // khách không tính
+    const b = enter('b', 'binh');
+    run(240);
+    assert.strictEqual(saves.at(-1).days['2026-01-10'][song(1).id], 240);
+    a('diarySave', { note: 'Hôm nay vui' });
+    assert.strictEqual(lastOf('garden', 'b').diary[0].song.title, 'Bài 1');
+    assert.strictEqual(lastOf('petAsk'), undefined);            // bé chưa có gu
+
+    room.setPlayback(room.turn, false, 0);
+    run(600);
+    b('recapGet', {});
+    assert.strictEqual(lastOf('recap', 'b').minutes, 4);        // tạm dừng thì không tính
+    guest('recapGet', {});
+    assert.match(lastOf('problem', 'k'), /Tạo tài khoản/);
+
+    room.setPlayback(room.turn, true, 0);
+    run(900);
+    assert.strictEqual(lastOf('garden', 'a').pets[0].taste, null);
+    a('gardenGet');
+    assert.strictEqual(lastOf('garden', 'a').pets[0].taste.artist, 'Đen');
+    assert.strictEqual(lastOf('petAsk'), undefined);            // bài ruột đang nằm sẵn trong hàng đợi
+
+    room.clearQueue();
+    listeningAdd(room);
+    run(15);
+    const ask = lastOf('petAsk');
+    assert.strictEqual(ask.song.title, 'Bài 1');
+    guest('petAskGrant', { petId: 'be1' });
+    assert.match(lastOf('problem', 'k'), /Tạo tài khoản/);
+    b('petAskGrant', { petId: 'be1' });
+    assert.strictEqual(lastOf('petAsk'), null);
+    assert.deepStrictEqual([room.queue.at(-1).title, room.queue.at(-1).addedBy], ['Bài 1', 'Cún']);
+    a('petAskGrant', { petId: 'be1' });
+    assert.match(lastOf('problem', 'a'), /hết xin/);
+    assert.strictEqual(room.queue.filter(v => v.title === 'Bài 1').length, 1);
+});
+
+// Chuyển sang một bài lạ để bài ruột của bé không còn đang phát
+function listeningAdd(room) {
+    room.add({ id: 'video000009', title: 'Lạ - Bài lạ', artist: 'Lạ' }, 'An');
+    room.dropCurrent(room.turn);
+}

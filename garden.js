@@ -117,7 +117,7 @@ function stageOf(growth) {
 }
 
 // displayName: username -> tên hiển thị
-function viewGarden(garden, viewer, displayName = u => u, time = Date.now()) {
+function viewGarden(garden, viewer, displayName = u => u, time = Date.now(), avatarOf = () => '') {
     const today = vnDate(time);
     const index = stageOf(garden.growth);
     const stage = STAGES[index];
@@ -135,7 +135,7 @@ function viewGarden(garden, viewer, displayName = u => u, time = Date.now()) {
             const reactions = Object.entries(e.reactions || {})
                 .filter(([, type]) => REACTIONS.includes(type))
                 .map(([who, type]) => ({ type, name: displayName(who), me: who === viewer }));
-            diary.push({ date: day, name: displayName(username), mine: username === viewer, note: e.note, photo: e.photo || null, at: e.at, reactions });
+            diary.push({ date: day, name: displayName(username), avatar: avatarOf(username), mine: username === viewer, note: e.note, photo: e.photo || null, at: e.at, reactions });
         }
         if (dayDiff(day, today) < KEEP_DAYS) calendar[day] = { ...(calendar[day] || { me: false, count: 0 }), note: true };
     }

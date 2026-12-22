@@ -1,0 +1,192 @@
+// Lịch sử nghe nhạc: bài hát của ngày, gu nhạc của thú cưng, tổng kết năm.
+// "Nghe chung" = nhạc đang phát và có từ 2 tài khoản khác nhau trong phòng.
+// Ngày tính theo giờ Việt Nam, giống khu vườn.
+const { vnDate } = require('./garden');
+
+const DAY = 24 * 3600 * 1000;
+const TASTE_DAYS = 30;              // gu của bé tính theo 30 ngày gần nhất
+const TASTE_MIN = 20 * 60;          // nghe đủ 20 phút một ca sĩ thì bé mới mê
+const SONG_OF_DAY_MIN = 60;         // nghe chung dưới 1 phút thì chưa gọi là bài của ngày
+const KEEP_MIN = 30;                // qua ngày thì bỏ các bài chỉ nghe lướt
+const VIDEO_RE = /^[\w-]{11}$/;
+
+const isObject = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+function createListening(saved, time = Date.now()) {
+    return {
+        since: typeof saved?.since === 'string' ? saved.since : vnDate(time),
+        days: isObject(saved?.days) ? saved.days : {},      // nghe chung: { ngày: { videoId: giây } }, giữ mãi
+        alone: isObject(saved?.alone) ? saved.alone : {},   // nghe một mình: chỉ để tính gu của bé, giữ 30 ngày
+        songs: isObject(saved?.songs) ? saved.songs : {},   // videoId -> { title, artist }
+        late: isObject(saved?.late) ? saved.late : {}       // năm -> { at, id, minute }: lúc nghe chung khuya nhất
+    };
+}
+
+// ---------- Đoán tên ca sĩ ----------
+const plain = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const cleanChannel = channel => channel
+    .replace(/\s+-\s+Topic$/i, '')
+    .replace(/VEVO$/i, '')
+    .replace(/\s*\(?\bofficial\b( (music|channel))?\)?\s*$/i, '')
+    .trim();
+
+// Tên kênh thường là ca sĩ. Nếu kênh lạ (kênh lời bài hát, hãng đĩa) thì lấy phần trước dấu "-" trong tiêu đề.
+function artistOf(title = '', channel = '') {
+    const parts = title.split(/\s+[-–—|]\s+|\s*\|\s*/).map(s => s.trim()).filter(Boolean);
+    const name = cleanChannel(channel);
+    const key = plain(name);
+    if (key && (name !== channel.trim() || parts.some(p => plain(p).includes(key)))) return name.slice(0, 60);
+    if (parts.length > 1) {
+        const first = parts[0].replace(/\s*[([].*$/, '').replace(/\s+(ft|feat|x)\b\.?.*$/i, '').trim();
+        if (first) return first.slice(0, 60);
+    }
+    return name.slice(0, 60);
+}
+const artistKey = artist => plain(artist || '') || (artist || '').toLowerCase();
+
+// ---------- Ghi ----------
+const nightMinute = time => {
+    // Số phút tính từ 18h (giờ VN), để 2h sáng được coi là khuya hơn 23h
+    const minutes = Math.floor((time + 7 * 3600 * 1000) / 60000) % 1440;
+    return (minutes - 18 * 60 + 1440) % 1440;
+};
+
+function record(data, song, seconds, together, time = Date.now()) {
+    if (!song || !VIDEO_RE.test(song.id) || !(seconds > 0)) return;
+    const today = vnDate(time);
+    const book = together ? data.days : data.alone;
+    if (!book[today]) {
+        prune(data, today, time);
+        book[today] = {};
+    }
+    book[today][song.id] = Math.round(((book[today][song.id] || 0) + seconds) * 10) / 10;
+    const old = data.songs[song.id];
+    data.songs[song.id] = { title: song.title, artist: song.artist || old?.artist || artistOf(song.title) };
+
+    if (!together) return;
+    const minute = nightMinute(time);
+    const year = today.slice(0, 4);
+    if (minute < 12 * 60 && minute > (data.late[year]?.minute ?? -1)) data.late[year] = { at: time, id: song.id, minute };
+}
+
+// Sang ngày mới thì dọn: bài nghe lướt, lịch sử nghe một mình đã cũ, tên bài không còn dùng
+function prune(data, today, time) {
+    const oldest = vnDate(time - TASTE_DAYS * DAY);
+    for (const day of Object.keys(data.alone)) if (day < oldest) delete data.alone[day];
+    const used = new Set(Object.values(data.late).map(l => l.id));
+    for (const book of [data.days, data.alone]) {
+        for (const [day, songs] of Object.entries(book)) {
+            if (day < today) for (const [id, sec] of Object.entries(songs)) if (sec < KEEP_MIN) delete songs[id];
+            if (!Object.keys(songs).length) delete book[day];
+            else Object.keys(songs).forEach(id => used.add(id));
+        }
+    }
+    for (const id of Object.keys(data.songs)) if (!used.has(id)) delete data.songs[id];
+}
+
+// ---------- Bài hát của ngày ----------
+const songInfo = (data, id) => ({ id, title: data.songs[id]?.title || `Video YouTube (${id})`, artist: data.songs[id]?.artist || '' });
+
+function songOfDay(data, day) {
+    const top = Object.entries(data.days[day] || {}).sort((a, b) => b[1] - a[1])[0];
+    if (!top || top[1] < SONG_OF_DAY_MIN) return null;
+    return { ...songInfo(data, top[0]), minutes: Math.max(1, Math.round(top[1] / 60)) };
+}
+
+// ---------- Gu nhạc của thú cưng ----------
+// Mỗi bé hợp mỗi ca sĩ một mức khác nhau (0,7 – 1,3), nên các bé nghe chung vẫn có gu riêng
+function affinity(petId, key) {
+    let h = 2166136261;
+    for (const ch of petId + key) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+    return 0.7 + ((h >>> 0) % 1000) / 1000 * 0.6;
+}
+
+// Trả về null hoặc { artist, minutes, songs: [id] }. Chỉ tính nhạc phát từ ngày bé về nhà.
+function tasteOf(data, pet, time = Date.now()) {
+    const from = [vnDate(pet.born), vnDate(time - (TASTE_DAYS - 1) * DAY)].sort().pop();
+    const artists = new Map();
+    for (const book of [data.days, data.alone]) {
+        for (const [day, songs] of Object.entries(book)) {
+            if (day < from) continue;
+            for (const [id, sec] of Object.entries(songs)) {
+                const artist = data.songs[id]?.artist;
+                if (!artist) continue;
+                const key = artistKey(artist);
+                const a = artists.get(key) || { key, artist, seconds: 0, songs: new Map() };
+                a.seconds += sec;
+                a.songs.set(id, (a.songs.get(id) || 0) + sec);
+                artists.set(key, a);
+            }
+        }
+    }
+    const best = [...artists.values()]
+        .filter(a => a.seconds >= TASTE_MIN)
+        .sort((a, b) => b.seconds * affinity(pet.id, b.key) - a.seconds * affinity(pet.id, a.key))[0];
+    if (!best) return null;
+    return {
+        artist: best.artist,
+        minutes: Math.round(best.seconds / 60),
+        songs: [...best.songs].sort((a, b) => b[1] - a[1]).map(([id]) => id)
+    };
+}
+
+// ---------- Tổng kết năm ----------
+function recap(data, garden, year, displayName = u => u, time = Date.now()) {
+    const thisYear = vnDate(time).slice(0, 4);
+    const years = [...new Set([thisYear, ...Object.keys(data.days).map(d => d.slice(0, 4)), ...Object.keys(garden.diary).map(d => d.slice(0, 4))])].sort().reverse();
+    const y = years.includes(year) ? year : thisYear;
+
+    const songs = new Map();
+    const artists = new Map();
+    let seconds = 0;
+    let days = 0;
+    let longest = null;
+    for (const [day, list] of Object.entries(data.days)) {
+        if (!day.startsWith(y)) continue;
+        let sum = 0;
+        for (const [id, sec] of Object.entries(list)) {
+            sum += sec;
+            songs.set(id, (songs.get(id) || 0) + sec);
+            const artist = data.songs[id]?.artist;
+            if (!artist) continue;
+            const a = artists.get(artistKey(artist)) || { artist, seconds: 0 };
+            a.seconds += sec;
+            artists.set(artistKey(artist), a);
+        }
+        if (sum < 60) continue;
+        seconds += sum;
+        days++;
+        if (!longest || sum > longest.seconds) longest = { date: day, seconds: sum };
+    }
+    const minutes = sec => Math.max(1, Math.round(sec / 60));
+
+    let pages = 0;
+    const photos = [];
+    for (const [day, entries] of Object.entries(garden.diary)) {
+        if (!day.startsWith(y)) continue;
+        for (const [username, e] of Object.entries(entries)) {
+            pages++;
+            if (e.photo) photos.push({ photo: e.photo, date: day, name: displayName(username), hearts: Object.keys(e.reactions || {}).length, at: e.at });
+        }
+    }
+    // Ảnh nổi bật: nhiều cảm xúc nhất, bằng nhau thì ảnh mới hơn
+    photos.sort((a, b) => b.hearts - a.hearts || b.at - a.at);
+    const late = data.late[y];
+    return {
+        year: y,
+        years,
+        since: data.since,
+        minutes: Math.round(seconds / 60),
+        days,
+        songCount: songs.size,
+        topSongs: [...songs].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, sec]) => ({ ...songInfo(data, id), minutes: minutes(sec) })),
+        topArtists: [...artists.values()].sort((a, b) => b.seconds - a.seconds).slice(0, 3).map(a => ({ artist: a.artist, minutes: minutes(a.seconds) })),
+        longest: longest && { date: longest.date, minutes: minutes(longest.seconds) },
+        latest: late ? { at: late.at, song: songInfo(data, late.id) } : null,
+        pages,
+        photoCount: photos.length,
+        photos: photos.slice(0, 6).map(({ at, ...p }) => p)
+    };
+}
+
+module.exports = { createListening, record, songOfDay, tasteOf, recap, artistOf, artistKey };

@@ -50,6 +50,9 @@
         if (mood === "happy") {
             return `<path d="M77 92 q7 -9 14 0 M109 92 q7 -9 14 0" stroke="${INK}" stroke-width="4" fill="none" stroke-linecap="round"/>`;
         }
+        if (mood === "sleepy") {
+            return `<path d="M77 90 q7 6 14 0 M109 90 q7 6 14 0" stroke="${ink}" stroke-width="4" fill="none" stroke-linecap="round"/>`;
+        }
         const r = cat ? 7.5 : 6.5;
         const pupils = `<circle cx="84" cy="90" r="${r}" fill="${ink}"/><circle cx="116" cy="90" r="${r}" fill="${ink}"/>`
             + (cat && ink !== INK ? `<ellipse cx="84" cy="90" rx="2.2" ry="5.5" fill="${INK}"/><ellipse cx="116" cy="90" rx="2.2" ry="5.5" fill="${INK}"/>` : "")
@@ -256,6 +259,8 @@
         // Mắt nằm trong mảng lông tối: mở mắt thì có lòng trắng, vui thì vẽ cung trắng cho nổi
         const pandaEyes = mood === "happy"
             ? `<path d="M77 93 q7 -9 14 0 M109 93 q7 -9 14 0" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round"/>`
+            : mood === "sleepy"
+            ? `<path d="M77 90 q7 6 14 0 M109 90 q7 6 14 0" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round"/>`
             : `<circle cx="84" cy="90" r="8.5" fill="#fff"/><circle cx="116" cy="90" r="8.5" fill="#fff"/>${eyes(mood, false, c)}`;
         return `
 <ellipse cx="100" cy="152" rx="40" ry="33" fill="${c.fur}"/>
@@ -291,7 +296,7 @@
             + `</g>`;
         let eye;
         if (mood === "happy") eye = `<path d="M149 101 q5 -6 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
-        else if (mood === "ok") eye = `<path d="M149 100 q5 3 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+        else if (mood === "ok" || mood === "sleepy") eye = `<path d="M149 100 q5 3 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
         else eye = `<circle cx="154" cy="100" r="4" fill="${INK}"/><circle cx="155.4" cy="98.6" r="1.4" fill="#fff"/>`
             + (mood === "sad" ? `<path d="M147 92 l11 3" stroke="${INK}" stroke-width="2.4" stroke-linecap="round"/><path d="M152 108 q-3 6 0 9 q3 -3 0 -9 Z" fill="#7cc6f5"/>` : "");
         const mouthPath = mood === "happy" ? `<path d="M168 130 q5 5 10 0" stroke="${INK}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`

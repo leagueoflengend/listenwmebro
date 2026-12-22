@@ -175,6 +175,15 @@ function adminRipen(garden) {
     return {};
 }
 
+// Bé được chiều (cho nghe bài bé xin) thì vui hơn
+function cheer(garden, petId, amount, time = Date.now()) {
+    const pet = findPet(garden, petId);
+    if (!pet) return null;
+    pet.happy = clamp(happinessOf(pet, time) + amount);
+    pet.happyAt = time;
+    return pet;
+}
+
 // Mặc / cởi một món bé đã có (ai cũng thay đồ cho bé được)
 function wear(garden, petId, slot, on) {
     const pet = findPet(garden, petId);
@@ -284,4 +293,4 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
     };
 }
 
-module.exports = { harvest, harvestReady, buy, care, wear, adminGive, adminTake, adminRipen, ADMIN_MAX, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, FRUIT_AT, REGROW, MAX_PETS };
+module.exports = { harvest, harvestReady, buy, care, cheer, wear, adminGive, adminTake, adminRipen, ADMIN_MAX, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, FRUIT_AT, REGROW, MAX_PETS };

@@ -9,12 +9,18 @@ const gardenLib = require('./garden');
 const { createPhotos, decodePhoto } = require('./photos');
 const petsLib = require('./pets');
 const flowersLib = require('./flowers');
+const listeningLib = require('./listening');
 
 const REACTIONS = ['❤️', '🥰', '😂', '🔥', '😢'];
 const AVATARS = ['🐰', '🐴', '🐱', '🐶', '🐻', '🦊', '🐼'];     // '' = avatar chữ cái mặc định
 const cleanAvatar = value => (AVATARS.includes(value) ? value : '');
 const HISTORY_SIZE = 100;
 const MAX_FAVORITES = 100;
+const TICK_MS = 15 * 1000;                  // cứ 15 giây ghi lại đang nghe bài gì
+const SAVE_LISTENING_MS = 2 * 60 * 1000;    // lưu lịch sử nghe tối đa 2 phút một lần, đỡ tốn lượt gọi Upstash
+const ASK_FIRST = 10 * 60;                  // phát nhạc đủ 10 phút thì có bé xin bài, sau đó 30 phút một lần
+const ASK_EVERY = 30 * 60;
+const ASK_TTL = 2 * 60 * 1000;
 
 const clean = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
@@ -46,11 +52,14 @@ function limiter(limit, windowMs) {
 
 function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', loveSince = '', gifSearch = null,
     savedMessages = [], savedFavorites = [], saveMessage = () => {}, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {},
-    savedAccounts = null, savedGarden = null, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), now = Date.now }) {
+    savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), now = Date.now }) {
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
     const accounts = createAccounts(savedAccounts, { onChange: saveAccounts, now });
     const garden = gardenLib.createGarden(savedGarden);
+    const listening = listeningLib.createListening(savedListening, now());
+    if (!savedListening) saveListening(listening);          // nhớ ngày bắt đầu ghi
     const titles = new Map();       // videoId -> tiêu đề, đỡ gọi API lại
+    const channels = new Map();     // videoId -> tên kênh, để đoán ca sĩ
     const history = savedMessages.slice(-HISTORY_SIZE);     // tin nhắn gần đây cho người vào sau
     let favorites = Array.isArray(savedFavorites) ? savedFavorites.slice(0, MAX_FAVORITES) : [];
     let pinnedMessage = null;
@@ -105,10 +114,23 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     };
     const isOnline = clientId => [...users.values()].some(u => u.clientId === clientId);
 
-    const gardenView = user => ({
-        ...gardenLib.viewGarden(garden, user?.account, accounts.displayName, now()),
-        ...petsLib.viewPets(garden, user?.account, accounts.displayName, now())
-    });
+    const gardenView = user => {
+        const time = now();
+        const view = {
+            ...gardenLib.viewGarden(garden, user?.account, accounts.displayName, time, accounts.avatarOf),
+            ...petsLib.viewPets(garden, user?.account, accounts.displayName, time)
+        };
+        // Bài hát của ngày trên từng trang nhật ký
+        for (const entry of view.diary) {
+            const song = listeningLib.songOfDay(listening, entry.date);
+            if (song) entry.song = song;
+        }
+        view.pets.forEach((p, i) => {
+            const taste = listeningLib.tasteOf(listening, garden.pets[i], time);
+            p.taste = taste && { artist: taste.artist, minutes: taste.minutes };
+        });
+        return view;
+    };
     const sendGarden = () => {
         for (const [id, user] of users) io.to(id).emit('garden', gardenView(user));
     };
@@ -140,10 +162,57 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         likedBy: likes.map(l => l.name)
     });
 
-    function remember(id, title) {
+    function remember(id, title, channel = '') {
         titles.set(id, title);
-        if (titles.size > 500) titles.delete(titles.keys().next().value);
+        if (channel) channels.set(id, channel);
+        for (const cache of [titles, channels]) if (cache.size > 500) cache.delete(cache.keys().next().value);
     }
+    // Biết tên kênh thì đoán chắc hơn; không thì dùng tên đã ghi lần trước
+    const artistFor = (id, title) => (!channels.has(id) && listening.songs[id]?.artist) || listeningLib.artistOf(title, channels.get(id));
+
+    // ---------- Lịch sử nghe & thú cưng xin bài ----------
+    let lastTick = now();
+    let lastSaved = now();
+    let unsaved = false;
+    let playedSinceAsk = ASK_EVERY - ASK_FIRST;
+    let petAsk = null;              // { petId, name, song, until }
+    const sendPetAsk = () => joined().emit('petAsk', petAsk && { petId: petAsk.petId, name: petAsk.name, song: petAsk.song });
+
+    function askForSong(time) {
+        const hour = new Date(time + 7 * 3600 * 1000).getUTCHours();
+        if (hour >= 23 || hour < 5) return;                 // khuya các bé buồn ngủ, không xin nữa
+        const busy = new Set([room.current, ...room.queue].map(v => v.id));
+        const wishes = garden.pets.flatMap(pet => {
+            const id = listeningLib.tasteOf(listening, pet, time)?.songs.find(s => !busy.has(s));
+            return id ? [{ petId: pet.id, name: pet.name, song: { id, ...listening.songs[id] } }] : [];
+        });
+        if (!wishes.length) return;
+        playedSinceAsk = 0;
+        petAsk = { ...wishes[Math.floor(Math.random() * wishes.length)], until: time + ASK_TTL };
+        sendPetAsk();
+    }
+
+    function tick() {
+        const time = now();
+        const seconds = Math.min(Math.max(0, time - lastTick), 2 * TICK_MS) / 1000;    // máy chủ ngủ rồi dậy thì không tính bù
+        lastTick = time;
+        if (petAsk && time > petAsk.until) { petAsk = null; sendPetAsk(); }
+        const online = new Set([...users.values()].map(u => u.account).filter(Boolean));
+        const active = Boolean(room.current && room.playing && online.size);
+        if (active) {
+            const { id, title, artist } = room.current;
+            listeningLib.record(listening, { id, title, artist }, seconds, online.size >= 2, time);
+            unsaved = true;
+            playedSinceAsk += seconds;
+            if (!petAsk && playedSinceAsk >= ASK_EVERY) askForSong(time);
+        }
+        if (unsaved && (!active || time - lastSaved >= SAVE_LISTENING_MS)) {
+            saveListening(listening);
+            lastSaved = time;
+            unsaved = false;
+        }
+    }
+    setInterval(tick, TICK_MS).unref();
 
     // null = video không tồn tại
     async function lookupTitle(id) {
@@ -154,7 +223,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const res = await youtube.videos.list({ part: 'snippet', id });
             const video = res.data.items?.[0];
             if (!video) return null;
-            remember(id, video.snippet.title);
+            remember(id, video.snippet.title, video.snippet.channelTitle);
             return video.snippet.title;
         } catch (e) {
             console.error('Không lấy được tiêu đề:', e.message);
@@ -166,7 +235,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const res = await youtube.search.list({ part: 'snippet', q, maxResults: 8, type: 'video' });
         return res.data.items.map(v => {
             const title = decodeEntities(v.snippet.title);
-            remember(v.id.videoId, title);
+            remember(v.id.videoId, title, decodeEntities(v.snippet.channelTitle || ''));
             return { id: v.id.videoId, title, channel: decodeEntities(v.snippet.channelTitle || '') };
         });
     }
@@ -281,6 +350,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('pinnedMessage', pinnedMessage);
             socket.emit('history', history.map(m => forViewer(m, clientId)));
             socket.emit('game', games.viewGame(game, clientId));
+            if (petAsk) socket.emit('petAsk', { petId: petAsk.petId, name: petAsk.name, song: petAsk.song });
             if (isNew) socket.to('room').emit('notice', `${name} vừa vào phòng`);
         });
 
@@ -290,7 +360,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             try {
                 if (!hasKey) throw new Error('missing key');
                 const items = await searchCache(q, () => searchYouTube(q));
-                items.forEach(v => remember(v.id, v.title));
+                items.forEach(v => remember(v.id, v.title, v.channel));
                 socket.emit('searchResults', { q, items });
             } catch (e) {
                 socket.emit('searchResults', { q, error: searchErrorCode(e, hasKey) });
@@ -322,15 +392,16 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                     const items = (res.data.items || [])
                         .map(v => ({
                             id: v.snippet?.resourceId?.videoId,
-                            title: v.snippet?.title
+                            title: v.snippet?.title,
+                            channel: v.snippet?.videoOwnerChannelTitle
                         }))
                         .filter(v => isVideoId(v.id) && v.title && v.title !== 'Private video' && v.title !== 'Deleted video');
                     if (!items.length) return socket.emit('problem', 'Playlist trống hoặc không công khai');
                     let addedCount = 0;
                     let anyStarted = false;
                     for (const v of items) {
-                        remember(v.id, v.title);
-                        const result = room.add({ id: v.id, title: v.title, note }, name);
+                        remember(v.id, v.title, v.channel);
+                        const result = room.add({ id: v.id, title: v.title, note, artist: artistFor(v.id, v.title) }, name);
                         if (!result) break;
                         addedCount++;
                         if (result.started) anyStarted = true;
@@ -349,7 +420,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (!id) return socket.emit('problem', 'Link YouTube không hợp lệ');
             const title = await lookupTitle(id);
             if (title === null) return socket.emit('problem', 'Không tìm thấy video này');
-            const result = room.add({ id, title, note }, name);
+            const result = room.add({ id, title, note, artist: artistFor(id, title) }, name);
             if (!result) return socket.emit('problem', 'Hàng đợi đã đầy');
             notice(`${name} đã thêm "${title}"`);
             if (result.started) sendPlayback();
@@ -707,6 +778,30 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (result.grew) notice(`🎉 ${result.pet.name} đã lớn thêm một chút!`);
         });
 
+        // Chiều bé: thêm bài bé đang xin vào hàng đợi
+        on('petAskGrant', (raw, name, user) => {
+            if (!petAsk || raw.petId !== petAsk.petId) return socket.emit('problem', 'Bé hết xin bài này rồi');
+            if (!needAccount(user) || !canControl(user)) return;
+            const { petId, song } = petAsk;
+            const pet = petsLib.cheer(garden, petId, 10, now());
+            petAsk = null;
+            sendPetAsk();
+            if (!pet) return;
+            const result = room.add(song, pet.name);
+            if (!result) return socket.emit('problem', 'Hàng đợi đã đầy');
+            saveGarden(garden);
+            notice(`🎧 ${name} chiều ${pet.name}, thêm "${song.title}"`);
+            if (result.started) sendPlayback();
+            sendQueue();
+            sendGarden();
+        });
+
+        // ---------- Tổng kết năm ----------
+        on('recapGet', (raw, _, user) => {
+            if (!user.account) return socket.emit('problem', 'Tạo tài khoản để xem tổng kết nhé 🎁');
+            socket.emit('recap', listeningLib.recap(listening, garden, String(raw.year || ''), accounts.displayName, now()));
+        });
+
         // ---------- Vườn hoa: ai cũng tưới / hái được, xu về người gieo ----------
         on('flowerWater', (raw, name, user) => {
             if (!needAccount(user) || petBusy()) return;
@@ -1018,6 +1113,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             notice(`${user.name} đã rời phòng`);
         });
     });
+
+    return { tick };
 }
 
 module.exports = { attachHandlers, decodeEntities, searchErrorCode, REACTIONS, AVATARS, HISTORY_SIZE, MAX_FAVORITES };

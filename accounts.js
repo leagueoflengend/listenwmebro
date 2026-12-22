@@ -107,6 +107,7 @@ function createAccounts(saved, { onChange = () => {}, now = Date.now } = {}) {
         },
 
         displayName: username => data.users[username]?.displayName || username,
+        avatarOf: username => data.users[username]?.avatar || '',
         exists: username => typeof username === 'string' && Object.hasOwn(data.users, username),
         // Danh sách tên để Admin chọn người nhận, không kèm mật khẩu hay phiên
         list: () => Object.values(data.users).map(u => ({ username: u.username, displayName: u.displayName })),

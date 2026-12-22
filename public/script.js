@@ -383,6 +383,7 @@ function renderPlaying() {
     const active = Boolean(remote.current && remote.playing);
     document.querySelector(".now").classList.toggle("playing", active);
     $("playPauseBtn").replaceChildren(icon(active ? "pause" : "play"));
+    updateYardMusic();
 }
 
 function updateFavButton() {
@@ -419,6 +420,39 @@ function updateProgress() {
 }
 setInterval(updateProgress, 500);
 
+// Nền mờ theo ảnh bìa. Thu ảnh xuống vài chấm rồi phóng to lại là đã mờ sẵn, không cần filter blur
+// (blur toàn màn hình phải vẽ lại từng khung hình lúc đổi bài nên bị khựng). Hai lớp đổi nhau bằng độ trong suốt.
+let backdropId = null;
+function paintBackdrop(id = null) {
+    if (id === backdropId) return;
+    backdropId = id;
+    const box = $("backdrop");
+    const swap = next => {
+        const old = [...box.children];
+        if (next) {
+            box.append(next);
+            void next.offsetWidth;              // để hiệu ứng hiện dần chạy
+            next.classList.add("on");
+        }
+        setTimeout(() => old.forEach(c => c.remove()), next ? 1100 : 0);
+    };
+    if (!id) return swap(null);
+    const img = new Image();
+    img.onload = () => {
+        if (backdropId !== id) return;          // đã sang bài khác trong lúc tải
+        const tiny = el("canvas", { width: 9, height: 6 });
+        const small = tiny.getContext("2d");
+        small.filter = "saturate(1.7)";         // máy không hỗ trợ thì bỏ qua, chỉ nhạt màu hơn
+        small.drawImage(img, 0, 0, 9, 6);
+        const canvas = el("canvas", { width: 144, height: 96 });
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(tiny, 0.5, 0.5, 8, 5, 0, 0, 144, 96);
+        swap(canvas);
+    };
+    img.src = thumb(id);
+}
+
 function renderNow() {
     const current = remote.current;
     $("idle").hidden = Boolean(current);
@@ -431,7 +465,9 @@ function renderNow() {
     $("skipBtn").disabled = $("dropBtn").disabled = $("playPauseBtn").disabled = $("rewindBtn").disabled = $("forwardBtn").disabled = !current || lockedForMe();
     updateFavButton();
     updateProgress();
-    $("backdrop").style.backgroundImage = current ? `url("${thumb(current.id)}")` : "";
+    $("nowCover").hidden = !current;
+    if (current) $("nowCover").src = thumb(current.id);
+    paintBackdrop(current?.id);
     baseTitle = current ? `♪ ${current.title}` : "Listen With Me";
     updateTitle();
 }
@@ -1444,6 +1480,7 @@ function syncCheckinPage() {
     document.body.classList.toggle("checkin-open", open);
     if (open) {
         renderCheckin();                // trang đóng thì không dựng, mở ra mới dựng theo dữ liệu mới nhất
+        if (myAccount && ckTab === "recap") socket.emit("recapGet", {});
         socket.emit("gardenGet");       // qua nửa đêm thì lấy lại trạng thái "hôm nay"
         $("checkinPage").scrollTop = 0;
     }
@@ -1522,6 +1559,7 @@ function renderCalendar(g) {
         el("p", { className: "muted small ck-calendar-hint" }, "Bấm vào một ngày để xem hoặc viết nhật ký ngày đó"));
 }
 
+let sceneCache = null;
 function renderCheckin({ justWatered = false, grew = false } = {}) {
     const g = gardenState;
     if (!g || $("checkinPage").hidden) return;      // trang đang đóng thì khỏi dựng lại
@@ -1529,13 +1567,16 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
     $("checkinDate").textContent = `${d}/${m}/${y}`;
 
     // Cảnh vườn: trời, mây, cây vẽ SVG
-    const scene = el("div", { className: `ck-scene ${g.thirsty ? "thirsty" : ""} ${justWatered ? "watered" : ""} ${grew ? "grew" : ""}` },
+    // Cây chưa đổi thì dùng lại cảnh cũ: khỏi dựng lại SVG, mây và gió không bị giật về đầu
+    const sceneKey = `${g.stage.index}|${g.thirsty}`;
+    const scene = !justWatered && !grew && sceneCache?.key === sceneKey ? sceneCache.node : el("div", { className: `ck-scene ${g.thirsty ? "thirsty" : ""} ${justWatered ? "watered" : ""} ${grew ? "grew" : ""}` },
         el("span", { className: "ck-sun" }),
         el("span", { className: "ck-cloud c1" }),
         el("span", { className: "ck-cloud c2" }),
         el("div", { className: "ck-rain" }, ...Array.from({ length: 9 }, () => el("span"))),
         el("div", { className: "ck-tree" }));
-    scene.lastChild.innerHTML = treeSvg(g.stage.index);     // SVG dựng từ số liệu cố định trong tree.js
+    if (scene !== sceneCache?.node) scene.lastChild.innerHTML = treeSvg(g.stage.index);     // SVG dựng từ số liệu cố định trong tree.js
+    sceneCache = { key: sceneKey, node: scene };
 
     const fill = el("div", { className: "ck-progress-fill" });
     fill.style.width = `${Math.round(g.progress * 100)}%`;
@@ -1604,11 +1645,16 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
     $("checkinCoins").textContent = `🪙 ${g.wallet.coins}`;
     $("checkinCoins").hidden = !myAccount;
     const tabs = renderCheckinTabs(g);
+    $("checkin").dataset.tab = ckTab;
     if (ckTab === "pets") return $("checkin").replaceChildren(tabs, ...renderPets(g));
     if (ckTab === "shop") return $("checkin").replaceChildren(tabs, ...renderShop(g));
     if (ckTab === "flowers") return $("checkin").replaceChildren(tabs, ...renderFlowers(g));
+    if (ckTab === "recap") return $("checkin").replaceChildren(tabs, ...renderRecap());
     syncDiaryEditor();
-    $("checkin").replaceChildren(tabs, hero, action, diaryCard(), renderCalendar(g), renderJournal(g), people, rules);
+    // Máy tính: hai cột. Điện thoại: một cột, thứ tự do CSS xếp (order)
+    $("checkin").replaceChildren(tabs,
+        el("div", { className: "ck-col" }, hero, action, recapBanner(g), renderCalendar(g), people, rules),
+        el("div", { className: "ck-col" }, diaryCard(), renderJournal(g)));
 }
 
 // ---------- Tab trong trang Điểm danh: Vườn / Thú cưng / Shop ----------
@@ -1622,8 +1668,24 @@ function setCkTab(tab) {
     }
     ckTab = tab;
     sessionStorage.setItem("ckTab", tab);
+    if (tab === "recap") {
+        recapFresh = true;
+        socket.emit("recapGet", {});
+    }
     renderCheckin();
+    enterCheckin();
     $("checkinPage").scrollTop = 0;
+}
+
+// Các khung lần lượt hiện lên khi mở trang / đổi tab (không chạy lại mỗi lần dữ liệu đổi)
+let enterTimer = null;
+function enterCheckin() {
+    const box = $("checkin");
+    box.classList.remove("enter");
+    void box.offsetWidth;
+    box.classList.add("enter");
+    clearTimeout(enterTimer);
+    enterTimer = setTimeout(() => box.classList.remove("enter"), 900);
 }
 
 function renderCheckinTabs(g) {
@@ -1746,6 +1808,9 @@ function renderPets(g) {
                 el("strong", {}, p.name),
                 el("span", { className: "ck-level" }, p.levelName)),
             el("div", { className: "muted small" }, `${MOOD_TEXT[p.mood]} · ${p.days ? `về nhà ${p.days} ngày` : "mới về nhà"} · của ${p.owner}`),
+            el("div", { className: "ck-taste small" }, p.taste
+                ? `🎧 Mê ${p.taste.artist} · đã nghe ${listenTime(p.taste.minutes)}`
+                : "🎧 Chưa có gu nhạc, mở nhạc nhiều cho bé nghe nhé"),
             el("div", { className: "ck-progress" }, fill),
             statBar("No bụng", p.full, "full"),
             statBar("Vui vẻ", p.happy, "happy"),
@@ -1951,6 +2016,18 @@ const SAYS = {
     capybara: ["Chill thôi~ 😌", "Ok I pull up 🍊", "Ngâm suối nước nóng hông? ♨️"]
 };
 
+// Từ 23h đến 5h (giờ Việt Nam) các bé buồn ngủ
+const petBedtime = () => { const h = (new Date().getUTCHours() + 7) % 24; return h >= 23 || h < 5; };
+const sameArtist = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
+const isJam = p => Boolean(remote?.playing) && sameArtist(p.taste?.artist, remote.current?.artist);
+
+// Nhạc đang phát thì các bé nhún nhảy; gặp ca sĩ ruột thì quẩy mạnh hơn
+function updateYardMusic() {
+    $("petYard").classList.toggle("music", Boolean(remote?.current && remote.playing));
+    $("petYard").classList.toggle("bedtime", petBedtime());
+    for (const entry of yardPets.values()) entry.btn.classList.toggle("jam", isJam(entry.pet));
+}
+
 function renderYard() {
     const yard = $("petYard");
     const pets = gardenState?.pets || [];
@@ -1973,13 +2050,17 @@ function renderYard() {
         }
         entry.pet = p;
         entry.btn.setAttribute("aria-label", `${p.name}, bấm để chơi với bé`);
-        const look = JSON.stringify([p.kind, p.color, p.level, p.mood, p.wear]);
+        const mood = petBedtime() && p.mood !== "hungry" && p.mood !== "sad" ? "sleepy" : p.mood;
+        const look = JSON.stringify([p.kind, p.color, p.level, mood, p.wear]);
         if (look !== entry.look) {
             entry.look = look;
-            entry.art.innerHTML = petSvg(p.kind, p.color, p.level, p.mood, p.wear);   // SVG từ số liệu cố định trong pet-art.js
+            entry.art.innerHTML = petSvg(p.kind, p.color, p.level, mood, p.wear);   // SVG từ số liệu cố định trong pet-art.js
         }
     });
+    updateYardMusic();
 }
+setInterval(renderYard, 60000);     // tới giờ ngủ / giờ dậy thì đổi dáng
+
 
 // Vị trí bé tính bằng % chiều ngang sân, đổi ra px để dùng transform (nhẹ hơn đổi left)
 let yardWidth = 0;
@@ -1998,7 +2079,7 @@ window.addEventListener("resize", () => {
 // Đi tới một chỗ ngẫu nhiên, nghỉ một lúc rồi đi tiếp
 function wander(entry) {
     if (!yardPets.has(entry.pet.id)) return;
-    const tired = entry.pet.mood === "hungry" || entry.pet.mood === "sad";
+    const tired = entry.pet.mood === "hungry" || entry.pet.mood === "sad" || petBedtime();
     // Không ai nhìn thấy (ẩn tab, mở trang Điểm danh) thì khỏi đi, đỡ tốn pin
     if (calmMotion.matches || document.hidden || $("petYard").hidden || !$("checkinPage").hidden) {
         entry.timer = setTimeout(() => wander(entry), 5000);
@@ -2016,17 +2097,27 @@ function wander(entry) {
     placePet(entry);
     entry.timer = setTimeout(() => {
         entry.btn.classList.remove("walking");
-        entry.timer = setTimeout(() => wander(entry), (tired ? 5000 : 2000) + Math.random() * 4000);
+        entry.timer = setTimeout(() => wander(entry), (petBedtime() ? 15000 : tired ? 5000 : 2000) + Math.random() * 4000);
     }, secs * 1000);
+}
+
+function petLines(p) {
+    if (p.mood === "hungry") return ["Đói bụng quá 🍖"];
+    if (p.mood === "sad") return ["Chơi với mình đi 🥺"];
+    if (petBedtime()) return ["Buồn ngủ quá à… 😴", "Khuya rồi, ngủ thôi 💤", "Oáp… 🥱"];
+    if (isJam(p)) return ["Bài tủ của mình nè! 💃", `${p.taste.artist} kìa! 😍`];
+    return [...(SAYS[p.kind] || SAYS.dog), ...(p.taste ? [`Mê ${p.taste.artist} lắm luôn 🎧`] : [])];
 }
 
 function poke(entry) {
     const p = entry.pet;
-    const lines = p.mood === "hungry" ? ["Đói bụng quá 🍖"] : p.mood === "sad" ? ["Chơi với mình đi 🥺"] : SAYS[p.kind] || SAYS.dog;
+    const lines = petLines(p);
     entry.btn.querySelector(".yard-bubble")?.remove();
     entry.btn.classList.remove("jump");
     void entry.btn.offsetWidth;                          // chạy lại hiệu ứng nhảy
     entry.btn.classList.add("jump");
+    clearTimeout(entry.jumpTimer);
+    entry.jumpTimer = setTimeout(() => entry.btn.classList.remove("jump"), 650);    // nhảy xong thì nhún theo nhạc tiếp
     const yardBox = $("petYard").getBoundingClientRect();
     const petBox = entry.btn.getBoundingClientRect();
     const middle = (petBox.left + petBox.width / 2 - yardBox.left) / (yardBox.width || 1);
@@ -2041,6 +2132,22 @@ function poke(entry) {
     }
     setTimeout(() => entry.btn.querySelector(".yard-bubble")?.remove(), 2300);
 }
+// Bé xin nghe một bài: ai bấm trước thì bài vào hàng đợi, bé vui hơn
+socket.on("petAsk", ask => {
+    const box = $("petAsk");
+    box.hidden = !ask;
+    if (!ask) return box.replaceChildren();
+    box.replaceChildren(
+        el("img", { src: thumb(ask.song.id), alt: "" }),
+        el("div", { className: "pet-ask-info" },
+            el("strong", {}, `${ask.name} xin nghe 🥺`),
+            el("div", { className: "muted small", title: ask.song.title }, ask.song.title)),
+        el("button", { type: "button", className: "btn primary small", onclick: () => socket.emit("petAskGrant", { petId: ask.petId }) }, "Chiều bé"),
+        iconButton("xmark", "Để sau", () => { box.hidden = true; }));
+});
+// Mất mạng thì lời xin cũ không còn chắc đúng; vào lại phòng server sẽ gửi lại nếu bé còn xin
+socket.on("disconnect", () => { $("petAsk").hidden = true; });
+
 // Đang xem thú cưng thì cập nhật mỗi phút (bé đói dần, hết giờ nghỉ chơi)
 setInterval(() => {
     if (!$("checkinPage").hidden && ckTab === "pets" && !document.hidden) socket.emit("gardenGet");
@@ -2322,27 +2429,135 @@ function diaryReactions(e) {
     return el("div", { className: "ck-reactions" }, ...buttons);
 }
 
+const listenTime = minutes => {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return h ? `${h} giờ${m ? ` ${m} phút` : ""}` : `${m} phút`;
+};
+
+function songRow(song, detail, className = "") {
+    return el("div", { className: `ck-song ${className}` },
+        el("img", { src: thumb(song.id), alt: "", loading: "lazy" }),
+        el("div", { className: "ck-song-info" },
+            el("div", { className: "ck-song-title", title: song.title }, song.title),
+            el("div", { className: "muted small" }, detail)),
+        iconButton("play", "Nghe lại (thêm vào hàng đợi)", () => socket.emit("add", song.id)));
+}
+const daySong = song => songRow(song, `🎵 Bài hát của ngày · ${listenTime(song.minutes)}`, "day");
+
+// ---------- Tổng kết năm của hai đứa ----------
+let recapData = null;
+let recapFresh = false;         // vừa mở: số giờ chạy từ 0 lên
+socket.on("recap", data => {
+    if (data.year !== recapData?.year) recapFresh = true;
+    recapData = data;
+    if (ckTab === "recap") renderCheckin();
+});
+
+function countUp(node, total) {
+    if (calmMotion.matches || total < 2) return;
+    const start = performance.now();
+    const step = t => {
+        const k = Math.min(1, Math.max(0, (t - start) / 1100));
+        node.textContent = listenTime(Math.round(total * (1 - (1 - k) ** 3)));
+        if (k < 1 && node.isConnected) requestAnimationFrame(step);
+        else node.textContent = listenTime(total);
+    };
+    requestAnimationFrame(step);
+}
+
+function recapBanner(g) {
+    if (!myAccount) return null;
+    return el("button", { type: "button", className: "ck-card ck-recap-banner", onclick: () => setCkTab("recap") },
+        el("span", { className: "ck-recap-icon" }, "🎁"),
+        el("span", {}, el("strong", {}, `Tổng kết ${g.date.slice(0, 4)} của hai đứa`),
+            el("span", { className: "muted small" }, "Giờ nghe chung, bài ruột, đêm khuya nhất, ảnh đẹp nhất")),
+        icon("chevron-right"));
+}
+
+function renderRecap() {
+    if (!myAccount) return [needAccountCard("Tạo tài khoản để xem tổng kết của hai đứa nhé 🎁")];
+    const back = el("button", { type: "button", className: "btn ghost ck-recap-back", onclick: () => setCkTab("garden") }, icon("arrow-left"), " Về vườn");
+    const r = recapData;
+    if (!r) socket.emit("recapGet", {});       // tải lại trang ngay ở mục này
+    if (!r) return [back, card("", el("p", { className: "muted" }, "Đang gom kỷ niệm…"))];
+
+    const years = r.years.length > 1 ? el("div", { className: "ck-recap-years" }, ...r.years.map(y => {
+        const b = el("button", { type: "button", className: `ck-pick ${y === r.year ? "active" : ""}`, onclick: () => socket.emit("recapGet", { year: y }) }, y);
+        b.setAttribute("aria-pressed", String(y === r.year));
+        return b;
+    })) : null;
+    const total = el("strong", {}, listenTime(r.minutes));
+    if (recapFresh) countUp(total, r.minutes);
+    recapFresh = false;
+    const hero = card("ck-recap-hero",
+        r.topSongs.length ? el("div", { className: "ck-recap-covers" }, ...r.topSongs.slice(0, 3).map(s => el("img", { src: thumb(s.id), alt: "" }))) : null,
+        el("span", {}, `Năm ${r.year}, hai đứa đã nghe chung`),
+        total,
+        el("span", {}, r.days ? `trong ${r.days} ngày, ${r.songCount} bài hát` : "Mở nhạc cùng nhau để có số đầu tiên nhé"),
+        r.since.startsWith(r.year) ? el("small", {}, `Tính từ ngày ${shortDate(r.since)}, khi cả hai đăng nhập và cùng ở trong phòng`) : null);
+
+    const parts = [];
+    if (r.topSongs.length) parts.push(card("ck-recap-list songs", el("h3", {}, "💿 Bài ruột"),
+        ...r.topSongs.map((s, i) => songRow(s, `${["🥇", "🥈", "🥉"][i] || `#${i + 1}`} nghe chung ${listenTime(s.minutes)}`))));
+    if (r.topArtists.length) parts.push(card("ck-recap-list", el("h3", {}, "🎤 Ca sĩ của hai đứa"),
+        el("ol", { className: "ck-recap-artists" }, ...r.topArtists.map(a => el("li", {}, el("b", {}, a.artist), el("span", { className: "muted small" }, listenTime(a.minutes)))))));
+    if (r.latest) {
+        // Luôn hiện theo giờ Việt Nam, giống lịch điểm danh
+        const [date, clock] = new Date(r.latest.at + 7 * 3600 * 1000).toISOString().split("T");
+        parts.push(card("ck-recap-list night", el("h3", {}, "🌙 Khuya nhất"),
+            el("p", { className: "ck-recap-big" }, `${clock.slice(0, 5)} · ${shortDate(date)}`),
+            songRow(r.latest.song, "Lúc đó hai đứa đang nghe bài này")));
+    }
+    if (r.longest) parts.push(card("ck-recap-list warm", el("h3", {}, "🔥 Ngày nghe nhiều nhất"),
+        el("p", { className: "ck-recap-big" }, `${shortDate(r.longest.date)} · ${listenTime(r.longest.minutes)}`)));
+    parts.push(card("ck-recap-list diary", el("h3", {}, "📖 Nhật ký"),
+        el("p", { className: "muted small" }, r.pages ? `${r.pages} trang, ${r.photoCount} tấm ảnh` : "Năm này chưa có trang nhật ký nào"),
+        r.photos.length ? el("div", { className: "ck-recap-photos" }, ...r.photos.map(p => {
+            const label = `Ảnh của ${p.name}, ${shortDate(p.date)}`;
+            return el("button", { type: "button", title: label, onclick: () => openPhoto(photoUrl(p.photo)) },
+                el("img", { src: photoUrl(p.photo), alt: label, loading: "lazy" }),
+                el("span", {}, `${shortDate(p.date).slice(0, 5)}${p.hearts ? ` · 💗 ${p.hearts}` : ""}`));
+        })) : null));
+    return [back, years, hero, ...parts].filter(Boolean);
+}
+
 function renderJournal(g) {
     const head = el("div", { className: "ck-card-head" }, el("h3", {}, "Nhật ký của hai đứa"),
         el("span", { className: "muted small" }, g.diary.length ? `${g.diary.length} trang` : ""));
     if (!g.diary.length) {
         return card("ck-journal", head, el("p", { className: "muted small" }, "Chưa có trang nhật ký nào. Viết trang đầu tiên ở trên nhé ✍️"));
     }
+    // Trang nào không đổi thì dùng lại khung cũ, thả một cảm xúc không phải dựng lại cả cuốn nhật ký
+    const kept = new Map();
     const items = g.diary.map(e => {
+        const id = `${e.date}|${e.at}`;
+        const look = JSON.stringify([e, e.date === g.date, e.date === diaryDay(), Boolean(myAccount)]);
+        const old = entryCache.get(id);
+        const node = old?.look === look ? old.node : renderEntry(e, g);
+        kept.set(id, { look, node });
+        return node;
+    });
+    entryCache = kept;
+    return card("ck-journal", head, el("div", { className: "ck-entries" }, ...items));
+}
+
+let entryCache = new Map();
+function renderEntry(e, g) {
         const photo = e.photo
             ? el("button", { type: "button", className: "ck-entry-photo", onclick: () => openPhoto(photoUrl(e.photo)) },
-                el("img", { src: photoUrl(e.photo), alt: `Ảnh của ${e.name}`, loading: "lazy" }))
+                el("img", { src: photoUrl(e.photo), alt: `Ảnh của ${e.name}`, loading: "lazy", decoding: "async" }))
             : null;
         return el("article", { className: `ck-entry ${e.mine ? "mine" : ""} ${e.date === diaryDay() ? "selected" : ""}` },
             el("div", { className: "ck-entry-head" },
+                avatar(e.name, e.avatar),
                 el("strong", {}, e.name),
                 el("span", { className: "muted small" }, e.date === g.date ? "Hôm nay" : shortDate(e.date)),
                 e.mine ? el("button", { type: "button", className: "link-btn", onclick: () => pickDiaryDay(e.date) }, "Sửa") : null),
             e.note ? el("p", { className: "ck-entry-note" }, e.note) : null,
             photo,
+            e.song ? daySong(e.song) : null,
             diaryReactions(e));
-    });
-    return card("ck-journal", head, el("div", { className: "ck-entries" }, ...items));
 }
 
 renderGame();
