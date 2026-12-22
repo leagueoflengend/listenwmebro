@@ -26,6 +26,24 @@ function el(tag, props = {}, ...children) {
 }
 const icon = name => el("i", { className: `fas fa-${name}` });
 
+// Emoji Noto của Google: ảnh tĩnh (svg) hoặc có hoạt ảnh (webp).
+// Không tải được ảnh thì dùng emoji của máy.
+const notoCode = emoji => [...emoji].map(c => c.codePointAt(0).toString(16)).join("_");
+const notoUrl = (emoji, animated) =>
+    `https://fonts.gstatic.com/s/e/notoemoji/latest/${notoCode(emoji)}/${animated ? "512.webp" : "emoji.svg"}`;
+function notoImg(emoji, animated, className = "noto") {
+    const img = el("img", { className, src: notoUrl(emoji, animated), alt: emoji, draggable: false });
+    img.onerror = () => img.replaceWith(el("span", { className }, emoji));
+    return img;
+}
+// Rê chuột vào nút thì emoji cử động
+function animateOnHover(button, emoji) {
+    const img = button.querySelector("img");
+    if (!img) return;
+    button.addEventListener("mouseenter", () => { img.src = notoUrl(emoji, true); });
+    button.addEventListener("mouseleave", () => { img.src = notoUrl(emoji, false); });
+}
+
 function iconButton(name, label, onClick, extra = "") {
     const button = el("button", { type: "button", className: `icon-btn ${extra}`, title: label, onclick: onClick }, icon(name));
     button.setAttribute("aria-label", label);
@@ -882,15 +900,20 @@ socket.on("gifResults", ({ q, items, error }) => {
 
 // ---------- Cảm xúc & Gửi ôm ----------
 function spawnFloater(emoji, label) {
-    const node = el("div", { className: "floater" }, emoji, label ? el("small", {}, label) : null);
+    const node = el("div", { className: "floater" }, notoImg(emoji, true, "floater-emoji"), label ? el("small", {}, label) : null);
     node.style.left = `${8 + Math.random() * 78}%`;
     node.onanimationend = () => node.remove();
     $("floaters").append(node);
     while ($("floaters").children.length > 40) $("floaters").firstChild.remove();
 }
 
-$("reactions").replaceChildren(...["❤️", "🥰", "😘", "🤗", "🔥", "😂", "👏", "🥳", "😮", "🥹", "😢", "😴"].map(emoji =>
-    el("button", { type: "button", className: "reaction", onclick: () => socket.emit("react", emoji) }, emoji)));
+$("reactions").replaceChildren(...["❤️", "🥰", "😘", "🤗", "🔥", "😂", "👏", "🥳", "😮", "🥹", "😢", "😴"].map(emoji => {
+    const button = el("button", { type: "button", className: "reaction", title: emoji, onclick: () => socket.emit("react", emoji) },
+        notoImg(emoji, false, "reaction-emoji"));
+    button.setAttribute("aria-label", `Thả ${emoji}`);
+    animateOnHover(button, emoji);
+    return button;
+}));
 
 $("nudgeBtn").onclick = () => socket.emit("nudge");
 
@@ -2199,24 +2222,14 @@ function openPhoto(src) {
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelector(".ck-lightbox")?.remove(); });
 
-// Cảm xúc cho trang nhật ký: like, tim, haha, buồn, wow
-// Dùng bộ emoji Noto của Google: ảnh tĩnh, rê chuột hoặc đã chọn thì cử động
+// Cảm xúc cho trang nhật ký: like, tim, haha, buồn, wow (emoji Noto, xem notoImg)
 const DIARY_REACTIONS = [
-    { type: "like", code: "1f44d", emoji: "👍", label: "Thích" },
-    { type: "love", code: "1f970", emoji: "🥰", label: "Thương" },
-    { type: "haha", code: "1f923", emoji: "🤣", label: "Haha" },
-    { type: "sad", code: "1f97a", emoji: "🥺", label: "Buồn" },
-    { type: "wow", code: "1f62e", emoji: "😮", label: "Wow" }
+    { type: "like", emoji: "👍", label: "Thích" },
+    { type: "love", emoji: "🥰", label: "Thương" },
+    { type: "haha", emoji: "🤣", label: "Haha" },
+    { type: "sad", emoji: "🥺", label: "Buồn" },
+    { type: "wow", emoji: "😮", label: "Wow" }
 ];
-const notoEmoji = (code, animated) =>
-    `https://fonts.gstatic.com/s/e/notoemoji/latest/${code}/${animated ? "512.webp" : "emoji.svg"}`;
-
-function reactionIcon(r, animated) {
-    const img = el("img", { className: "ck-react-emoji", src: notoEmoji(r.code, animated), alt: r.emoji, draggable: false });
-    // Không tải được ảnh thì dùng emoji của máy
-    img.onerror = () => img.replaceWith(el("span", { className: "ck-react-emoji" }, r.emoji));
-    return img;
-}
 
 function diaryReactions(e) {
     const list = e.reactions || [];
@@ -2229,13 +2242,8 @@ function diaryReactions(e) {
             title: who.length ? `${r.label}: ${who.map(x => x.me ? "Bạn" : x.name).join(", ")}` : r.label,
             disabled: !myAccount,
             onclick: () => socket.emit("diaryReact", { date: e.date, at: e.at, type: r.type })
-        }, reactionIcon(r, mine), who.length ? el("span", { className: "ck-react-count" }, String(who.length)) : null);
-        // Rê chuột thì emoji cử động
-        const img = button.querySelector("img");
-        if (img && !mine) {
-            button.onmouseenter = () => { img.src = notoEmoji(r.code, true); };
-            button.onmouseleave = () => { img.src = notoEmoji(r.code, false); };
-        }
+        }, notoImg(r.emoji, mine, "ck-react-emoji"), who.length ? el("span", { className: "ck-react-count" }, String(who.length)) : null);
+        if (!mine) animateOnHover(button, r.emoji);
         button.setAttribute("aria-label", `${r.label}${who.length ? `, ${who.length}` : ""}`);
         button.setAttribute("aria-pressed", String(mine));
         return button;
