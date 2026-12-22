@@ -2215,10 +2215,81 @@ async function compressPhoto(file) {
     }
 }
 
-// Xem ảnh to
+// Xem ảnh to: mở ra vừa màn hình; bấm ảnh, lăn chuột hoặc chụm 2 ngón để phóng, kéo để di chuyển
+const PHOTO_MAX_ZOOM = 5;
+const PHOTO_TAP_ZOOM = 2.5;
 function openPhoto(src) {
-    const box = el("div", { className: "ck-lightbox", onclick: () => box.remove() }, el("img", { src, alt: "Ảnh nhật ký" }));
+    const img = el("img", { src, alt: "Ảnh nhật ký", draggable: false });
+    const closeBtn = el("button", { type: "button", className: "ck-lightbox-close", title: "Đóng", onclick: () => box.remove() }, icon("xmark"));
+    const box = el("div", { className: "ck-lightbox" }, img, closeBtn);
+    const pointers = new Map();                             // ngón/chuột đang nhấn -> vị trí
+    let zoom = 1, x = 0, y = 0;
+    let downOnImg = false, travelled = 0;
+
+    const render = () => {
+        // Không cho kéo ảnh ra khỏi mép màn hình
+        const maxX = Math.max(0, (img.offsetWidth * zoom - box.clientWidth) / 2);
+        const maxY = Math.max(0, (img.offsetHeight * zoom - box.clientHeight) / 2);
+        x = Math.min(maxX, Math.max(-maxX, x));
+        y = Math.min(maxY, Math.max(-maxY, y));
+        img.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+        box.classList.toggle("zoomed", zoom > 1);
+    };
+    // Phóng quanh điểm (cx, cy) trên màn hình: điểm đó đứng yên
+    const zoomAt = (next, cx, cy) => {
+        next = Math.min(PHOTO_MAX_ZOOM, Math.max(1, next));
+        const px = cx - box.clientWidth / 2;
+        const py = cy - box.clientHeight / 2;
+        x = px - (px - x) * next / zoom;
+        y = py - (py - y) * next / zoom;
+        zoom = next;
+        render();
+    };
+    // Tâm và khoảng cách của các ngón đang chạm
+    const gesture = () => {
+        const [p, q = p] = [...pointers.values()];
+        return { cx: (p.x + q.x) / 2, cy: (p.y + q.y) / 2, dist: Math.hypot(p.x - q.x, p.y - q.y) };
+    };
+
+    box.addEventListener("pointerdown", e => {
+        if (e.button !== 0 || closeBtn.contains(e.target) || pointers.size >= 2) return;
+        if (!pointers.size) { downOnImg = e.target === img; travelled = 0; }
+        else travelled = Infinity;                          // chụm 2 ngón thì không tính là bấm
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        box.setPointerCapture(e.pointerId);
+    });
+    box.addEventListener("pointermove", e => {
+        if (!pointers.has(e.pointerId)) return;
+        const before = gesture();
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const after = gesture();
+        travelled += Math.hypot(after.cx - before.cx, after.cy - before.cy);
+        x += after.cx - before.cx;
+        y += after.cy - before.cy;
+        zoomAt(before.dist ? zoom * after.dist / before.dist : zoom, after.cx, after.cy);
+        box.classList.toggle("dragging", zoom > 1);
+    });
+    const release = e => {
+        pointers.delete(e.pointerId);
+        if (!pointers.size) box.classList.remove("dragging");
+    };
+    box.addEventListener("pointerup", release);
+    box.addEventListener("pointercancel", release);
+    box.addEventListener("click", e => {
+        if (closeBtn.contains(e.target) || travelled > 8) return;      // vừa kéo xong, không phải bấm
+        if (!downOnImg) box.remove();
+        else zoomAt(zoom > 1 ? 1 : PHOTO_TAP_ZOOM, e.clientX, e.clientY);
+    });
+    box.addEventListener("wheel", e => {
+        e.preventDefault();
+        const step = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;     // Firefox tính theo dòng
+        zoomAt(zoom * Math.exp(-step * 0.002), e.clientX, e.clientY);
+    }, { passive: false });
+    const onResize = () => box.isConnected ? render() : window.removeEventListener("resize", onResize);
+    window.addEventListener("resize", onResize);
+
     document.body.append(box);
+    closeBtn.focus({ preventScroll: true });
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelector(".ck-lightbox")?.remove(); });
 

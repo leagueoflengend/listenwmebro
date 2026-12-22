@@ -1222,9 +1222,37 @@ button.ck-day:active { transform: scale(0.95); }
     padding: 16px;
     background: rgba(0, 0, 0, 0.85);
     cursor: zoom-out;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
     animation: ckIn 0.2s ease-out;
 }
-.ck-lightbox img { max-width: 100%; max-height: 100%; border-radius: 12px; }
+/* Tính theo màn hình, không dùng 100%: hàng grid tự giãn theo ảnh nên 100% không giới hạn được chiều cao */
+.ck-lightbox img {
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    border-radius: 12px;
+    cursor: zoom-in;
+}
+.ck-lightbox.zoomed img { cursor: grab; }
+.ck-lightbox.dragging, .ck-lightbox.dragging img { cursor: grabbing; }
+.ck-lightbox-close {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.6);
+    cursor: pointer;
+}
+.ck-lightbox-close:hover { background: rgba(0, 0, 0, 0.85); }
 
 /* ---------- Tab Vườn / Thú cưng / Shop ---------- */
 .ck-coins { padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #b7791f; background: rgba(250, 204, 21, 0.18); }
