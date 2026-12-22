@@ -2200,13 +2200,23 @@ function openPhoto(src) {
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelector(".ck-lightbox")?.remove(); });
 
 // Cảm xúc cho trang nhật ký: like, tim, haha, buồn, wow
+// Dùng bộ emoji Noto của Google: ảnh tĩnh, rê chuột hoặc đã chọn thì cử động
 const DIARY_REACTIONS = [
-    { type: "like", emoji: "👍", label: "Thích" },
-    { type: "love", emoji: "❤️", label: "Thương" },
-    { type: "haha", emoji: "😆", label: "Haha" },
-    { type: "sad", emoji: "😢", label: "Buồn" },
-    { type: "wow", emoji: "😮", label: "Wow" }
+    { type: "like", code: "1f44d", emoji: "👍", label: "Thích" },
+    { type: "love", code: "1f970", emoji: "🥰", label: "Thương" },
+    { type: "haha", code: "1f923", emoji: "🤣", label: "Haha" },
+    { type: "sad", code: "1f97a", emoji: "🥺", label: "Buồn" },
+    { type: "wow", code: "1f62e", emoji: "😮", label: "Wow" }
 ];
+const notoEmoji = (code, animated) =>
+    `https://fonts.gstatic.com/s/e/notoemoji/latest/${code}/${animated ? "512.webp" : "emoji.svg"}`;
+
+function reactionIcon(r, animated) {
+    const img = el("img", { className: "ck-react-emoji", src: notoEmoji(r.code, animated), alt: r.emoji, draggable: false });
+    // Không tải được ảnh thì dùng emoji của máy
+    img.onerror = () => img.replaceWith(el("span", { className: "ck-react-emoji" }, r.emoji));
+    return img;
+}
 
 function diaryReactions(e) {
     const list = e.reactions || [];
@@ -2219,7 +2229,13 @@ function diaryReactions(e) {
             title: who.length ? `${r.label}: ${who.map(x => x.me ? "Bạn" : x.name).join(", ")}` : r.label,
             disabled: !myAccount,
             onclick: () => socket.emit("diaryReact", { date: e.date, at: e.at, type: r.type })
-        }, el("span", { className: "ck-react-emoji" }, r.emoji), who.length ? el("span", { className: "ck-react-count" }, String(who.length)) : null);
+        }, reactionIcon(r, mine), who.length ? el("span", { className: "ck-react-count" }, String(who.length)) : null);
+        // Rê chuột thì emoji cử động
+        const img = button.querySelector("img");
+        if (img && !mine) {
+            button.onmouseenter = () => { img.src = notoEmoji(r.code, true); };
+            button.onmouseleave = () => { img.src = notoEmoji(r.code, false); };
+        }
         button.setAttribute("aria-label", `${r.label}${who.length ? `, ${who.length}` : ""}`);
         button.setAttribute("aria-pressed", String(mine));
         return button;

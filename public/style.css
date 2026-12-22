@@ -1174,25 +1174,41 @@ button.ck-day:active { transform: scale(0.95); }
 .ck-react {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    min-height: 30px;
-    padding: 3px 9px;
+    gap: 5px;
+    height: 34px;
+    padding: 0 10px 0 7px;
     border-radius: 999px;
-    border: 1px solid transparent;
-    background: rgba(127, 127, 127, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.05);
     color: inherit;
     font: inherit;
     font-size: 0.85rem;
     cursor: pointer;
-    transition: transform 0.12s ease, background 0.12s ease;
+    transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
 }
-.ck-react .ck-react-emoji { font-size: 1rem; line-height: 1; filter: grayscale(0.6); opacity: 0.7; transition: filter 0.12s ease, opacity 0.12s ease; }
-.ck-react.has .ck-react-emoji, .ck-react:hover .ck-react-emoji { filter: none; opacity: 1; }
-.ck-react:hover:not(:disabled) { transform: translateY(-1px); background: rgba(127, 127, 127, 0.18); }
-.ck-react:active:not(:disabled) { transform: scale(0.92); }
-.ck-react.on { background: rgba(244, 114, 182, 0.16); border-color: rgba(244, 114, 182, 0.55); }
+.ck-react:not(.has) { padding-right: 7px; }
+.ck-react-emoji {
+    width: 22px;
+    height: 22px;
+    font-size: 19px;
+    line-height: 22px;
+    text-align: center;
+    transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.ck-react:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
+.ck-react:hover:not(:disabled) .ck-react-emoji { transform: scale(1.3) translateY(-2px); }
+.ck-react:active:not(:disabled) .ck-react-emoji { transform: scale(0.85); }
+.ck-react.on {
+    background: linear-gradient(135deg, rgba(244, 114, 182, 0.22), rgba(167, 139, 250, 0.22));
+    border-color: rgba(244, 114, 182, 0.6);
+}
+.ck-react.on .ck-react-count { color: #f9a8d4; }
 .ck-react:disabled { cursor: default; }
-.ck-react-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+:root.light .ck-react { background: rgba(20, 20, 50, 0.05); border-color: rgba(20, 20, 50, 0.08); }
+:root.light .ck-react:hover:not(:disabled) { background: rgba(20, 20, 50, 0.09); }
+:root.light .ck-react.on { background: linear-gradient(135deg, rgba(244, 114, 182, 0.18), rgba(167, 139, 250, 0.18)); border-color: rgba(236, 72, 153, 0.5); }
+:root.light .ck-react.on .ck-react-count { color: #db2777; }
+.ck-react-count { font-weight: 700; font-variant-numeric: tabular-nums; }
 .ck-lightbox {
     position: fixed;
     inset: 0;
