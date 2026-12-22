@@ -907,7 +907,7 @@ function spawnFloater(emoji, label) {
     while ($("floaters").children.length > 40) $("floaters").firstChild.remove();
 }
 
-$("reactions").replaceChildren(...["❤️", "🥰", "😘", "🤗", "🔥", "😂", "👏", "🥳", "😮", "🥹", "😢", "😴"].map(emoji => {
+$("reactions").replaceChildren(...["❤️", "🥰", "😂", "🔥", "😢"].map(emoji => {
     const button = el("button", { type: "button", className: "reaction", title: emoji, onclick: () => socket.emit("react", emoji) },
         notoImg(emoji, false, "reaction-emoji"));
     button.setAttribute("aria-label", `Thả ${emoji}`);

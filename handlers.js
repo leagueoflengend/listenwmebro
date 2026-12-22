@@ -10,7 +10,7 @@ const { createPhotos, decodePhoto } = require('./photos');
 const petsLib = require('./pets');
 const flowersLib = require('./flowers');
 
-const REACTIONS = ['❤️', '🥰', '😘', '🤗', '🔥', '😂', '👏', '🥳', '😮', '🥹', '😢', '😴'];
+const REACTIONS = ['❤️', '🥰', '😂', '🔥', '😢'];
 const AVATARS = ['🐰', '🐴', '🐱', '🐶', '🐻', '🦊', '🐼'];     // '' = avatar chữ cái mặc định
 const cleanAvatar = value => (AVATARS.includes(value) ? value : '');
 const HISTORY_SIZE = 100;
