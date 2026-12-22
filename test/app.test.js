@@ -936,6 +936,32 @@ test('nhật ký: ghi chú + ảnh, sửa, xoá, không viết cho ngày tương
     assert.strictEqual(g.diary['2026-01-10'], undefined);
 });
 
+test('nhật ký: thả cảm xúc, đổi, gỡ, giữ khi sửa trang', () => {
+    const g = gardenLib.createGarden(null);
+    gardenLib.writeDiary(g, 'an', { note: 'Hôm nay vui' }, noon);
+    const at = g.diary['2026-01-10'].an.at;
+    const ref = { date: '2026-01-10', at };
+
+    assert.ok(gardenLib.reactDiary(g, 'binh', { ...ref, type: 'angry' }).error);          // loại lạ
+    assert.ok(gardenLib.reactDiary(g, 'binh', { date: '2026-01-10', at: 1, type: 'like' }).error);
+    assert.ok(gardenLib.reactDiary(g, 'binh', { date: '2026-01-09', at, type: 'like' }).error);
+
+    assert.deepStrictEqual(gardenLib.reactDiary(g, 'binh', { ...ref, type: 'love' }), { reaction: 'love', owner: 'an' });
+    assert.strictEqual(gardenLib.reactDiary(g, 'an', { ...ref, type: 'haha' }).reaction, 'haha');
+    // Mỗi người một cảm xúc: đổi sang loại khác
+    gardenLib.reactDiary(g, 'binh', { ...ref, type: 'wow' });
+    // Sửa trang vẫn giữ cảm xúc
+    gardenLib.writeDiary(g, 'an', { note: 'Sửa lại' }, noon + 1000);
+    const view = gardenLib.viewGarden(g, 'binh', u => u.toUpperCase(), noon);
+    assert.deepStrictEqual(view.diary[0].reactions,
+        [{ type: 'wow', name: 'BINH', me: true }, { type: 'haha', name: 'AN', me: false }]);
+    // Thả lại đúng loại đang chọn thì gỡ
+    assert.strictEqual(gardenLib.reactDiary(g, 'binh', { ...ref, type: 'wow' }).reaction, null);
+    assert.strictEqual(gardenLib.reactDiary(g, 'an', { ...ref, type: 'haha' }).reaction, null);
+    assert.strictEqual(g.diary['2026-01-10'].an.reactions, undefined);
+    assert.deepStrictEqual(gardenLib.viewGarden(g, 'an', undefined, noon).diary[0].reactions, []);
+});
+
 test('ảnh: chỉ nhận JPEG thật, có giới hạn dung lượng', async () => {
     assert.ok(decodePhoto(jpeg()));
     assert.strictEqual(decodePhoto('data:image/svg+xml;base64,' + Buffer.from('<svg/>').toString('base64')), null);

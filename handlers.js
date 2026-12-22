@@ -180,6 +180,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const gameLimit = limiter(3, 10000);
         const registerLimit = limiter(3, 60000);
         const diaryLimit = limiter(8, 60000);
+        const diaryReactLimit = limiter(20, 30000);
         const petLimit = limiter(20, 60000);
 
         socket.emit('config', {
@@ -638,6 +639,17 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('diarySaved', { removed: result.removed });
             sendGarden();
             if (result.created) notice(`📝 ${name} vừa viết nhật ký điểm danh`);
+        });
+
+        // Thả cảm xúc vào trang nhật ký: like, tim, haha, buồn, wow
+        on('diaryReact', (raw, _, user) => {
+            if (!user.account) return socket.emit('problem', 'Tạo tài khoản để thả cảm xúc nhé 💬');
+            if (diaryReactLimit.full()) return socket.emit('problem', 'Từ từ thôi nhé 😄');
+            diaryReactLimit.hit();
+            const result = gardenLib.reactDiary(garden, user.account, { date: raw.date, at: raw.at, type: raw.type });
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            sendGarden();
         });
 
         // ---------- Thu hoạch, shop, thú cưng ----------

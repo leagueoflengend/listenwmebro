@@ -1170,6 +1170,29 @@ button.ck-day:active { transform: scale(0.95); }
 .ck-entry-note { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .ck-entry-photo { display: block; margin-top: 10px; padding: 0; border: 0; background: none; cursor: zoom-in; max-width: 100%; }
 .ck-entry-photo img { display: block; max-width: 100%; max-height: 320px; border-radius: 12px; object-fit: cover; }
+.ck-reactions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ck-react {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 30px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: rgba(127, 127, 127, 0.1);
+    color: inherit;
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: transform 0.12s ease, background 0.12s ease;
+}
+.ck-react .ck-react-emoji { font-size: 1rem; line-height: 1; filter: grayscale(0.6); opacity: 0.7; transition: filter 0.12s ease, opacity 0.12s ease; }
+.ck-react.has .ck-react-emoji, .ck-react:hover .ck-react-emoji { filter: none; opacity: 1; }
+.ck-react:hover:not(:disabled) { transform: translateY(-1px); background: rgba(127, 127, 127, 0.18); }
+.ck-react:active:not(:disabled) { transform: scale(0.92); }
+.ck-react.on { background: rgba(244, 114, 182, 0.16); border-color: rgba(244, 114, 182, 0.55); }
+.ck-react:disabled { cursor: default; }
+.ck-react-count { font-weight: 600; font-variant-numeric: tabular-nums; }
 .ck-lightbox {
     position: fixed;
     inset: 0;

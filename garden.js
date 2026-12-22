@@ -21,7 +21,7 @@ function createGarden(saved) {
         growth: Number.isFinite(saved?.growth) ? saved.growth : 0,
         people: saved?.people && typeof saved.people === 'object' ? saved.people : {},
         days: saved?.days && typeof saved.days === 'object' ? saved.days : {},
-        // Nhật ký: { 'YYYY-MM-DD': { username: { note, photo, at } } }, giữ mãi
+        // Nhật ký: { 'YYYY-MM-DD': { username: { note, photo, at, reactions: { người thả: loại } } } }, giữ mãi
         diary: saved?.diary && typeof saved.diary === 'object' ? saved.diary : {},
         // Số lần mỗi người tưới kể từ lần thu hoạch trước (để chia xu).
         // Dữ liệu cũ chưa có thì tính từ tổng số lần đã tưới.
@@ -61,9 +61,28 @@ function writeDiary(garden, username, { date, note, photo } = {}, time = Date.no
         else delete garden.diary[day];
         return { created: false, removed: true, removedPhoto };
     }
-    entries[username] = { note: text, photo: nextPhoto, at: old?.at || time, edited: old ? time : undefined };
+    entries[username] = { note: text, photo: nextPhoto, at: old?.at || time, edited: old ? time : undefined, reactions: old?.reactions };
     garden.diary[day] = entries;
     return { created: !old, removed: false, removedPhoto };
+}
+
+// Thả cảm xúc vào một trang nhật ký. Mỗi người một cảm xúc cho mỗi trang;
+// thả lại đúng loại đang chọn thì gỡ ra. Trang được tìm theo ngày + thời điểm viết.
+const REACTIONS = ['like', 'love', 'haha', 'sad', 'wow'];
+// Trả về { error } hoặc { reaction (null = đã gỡ), owner }
+function reactDiary(garden, username, { date, at, type } = {}) {
+    if (!REACTIONS.includes(type)) return { error: 'Cảm xúc không hợp lệ' };
+    const entries = typeof date === 'string' ? garden.diary[date] : null;
+    const found = entries && Object.entries(entries).find(([, e]) => e.at === at);
+    if (!found) return { error: 'Trang nhật ký này không còn nữa' };
+    const [owner, entry] = found;
+    const reactions = entry.reactions || {};
+    const next = reactions[username] === type ? null : type;
+    if (next) reactions[username] = next;
+    else delete reactions[username];
+    if (Object.keys(reactions).length) entry.reactions = reactions;
+    else delete entry.reactions;
+    return { reaction: next, owner };
 }
 
 // Trả về { error } hoặc { gained, together, streak }
@@ -113,7 +132,10 @@ function viewGarden(garden, viewer, displayName = u => u, time = Date.now()) {
     for (const [day, entries] of Object.entries(garden.diary)) {
         if (dayDiff(day, today) >= DIARY_SHOW_DAYS) continue;
         for (const [username, e] of Object.entries(entries)) {
-            diary.push({ date: day, name: displayName(username), mine: username === viewer, note: e.note, photo: e.photo || null, at: e.at });
+            const reactions = Object.entries(e.reactions || {})
+                .filter(([, type]) => REACTIONS.includes(type))
+                .map(([who, type]) => ({ type, name: displayName(who), me: who === viewer }));
+            diary.push({ date: day, name: displayName(username), mine: username === viewer, note: e.note, photo: e.photo || null, at: e.at, reactions });
         }
         if (dayDiff(day, today) < KEEP_DAYS) calendar[day] = { ...(calendar[day] || { me: false, count: 0 }), note: true };
     }
@@ -146,4 +168,4 @@ function viewGarden(garden, viewer, displayName = u => u, time = Date.now()) {
     };
 }
 
-module.exports = { createGarden, checkIn, writeDiary, viewGarden, vnDate, STAGES, NOTE_MAX };
+module.exports = { createGarden, checkIn, writeDiary, reactDiary, REACTIONS, viewGarden, vnDate, STAGES, NOTE_MAX };

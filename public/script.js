@@ -2199,6 +2199,34 @@ function openPhoto(src) {
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelector(".ck-lightbox")?.remove(); });
 
+// Cảm xúc cho trang nhật ký: like, tim, haha, buồn, wow
+const DIARY_REACTIONS = [
+    { type: "like", emoji: "👍", label: "Thích" },
+    { type: "love", emoji: "❤️", label: "Thương" },
+    { type: "haha", emoji: "😆", label: "Haha" },
+    { type: "sad", emoji: "😢", label: "Buồn" },
+    { type: "wow", emoji: "😮", label: "Wow" }
+];
+
+function diaryReactions(e) {
+    const list = e.reactions || [];
+    const buttons = DIARY_REACTIONS.map(r => {
+        const who = list.filter(x => x.type === r.type);
+        const mine = who.some(x => x.me);
+        const button = el("button", {
+            type: "button",
+            className: `ck-react ${mine ? "on" : ""} ${who.length ? "has" : ""}`,
+            title: who.length ? `${r.label}: ${who.map(x => x.me ? "Bạn" : x.name).join(", ")}` : r.label,
+            disabled: !myAccount,
+            onclick: () => socket.emit("diaryReact", { date: e.date, at: e.at, type: r.type })
+        }, el("span", { className: "ck-react-emoji" }, r.emoji), who.length ? el("span", { className: "ck-react-count" }, String(who.length)) : null);
+        button.setAttribute("aria-label", `${r.label}${who.length ? `, ${who.length}` : ""}`);
+        button.setAttribute("aria-pressed", String(mine));
+        return button;
+    });
+    return el("div", { className: "ck-reactions" }, ...buttons);
+}
+
 function renderJournal(g) {
     const head = el("div", { className: "ck-card-head" }, el("h3", {}, "Nhật ký của hai đứa"),
         el("span", { className: "muted small" }, g.diary.length ? `${g.diary.length} trang` : ""));
@@ -2216,7 +2244,8 @@ function renderJournal(g) {
                 el("span", { className: "muted small" }, e.date === g.date ? "Hôm nay" : shortDate(e.date)),
                 e.mine ? el("button", { type: "button", className: "link-btn", onclick: () => pickDiaryDay(e.date) }, "Sửa") : null),
             e.note ? el("p", { className: "ck-entry-note" }, e.note) : null,
-            photo);
+            photo,
+            diaryReactions(e));
     });
     return card("ck-journal", head, el("div", { className: "ck-entries" }, ...items));
 }
