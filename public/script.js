@@ -1811,6 +1811,11 @@ function renderPets(g) {
             el("div", { className: "ck-taste small" }, p.taste
                 ? `🎧 Mê ${p.taste.artist} · đã nghe ${listenTime(p.taste.minutes)}`
                 : "🎧 Chưa có gu nhạc, mở nhạc nhiều cho bé nghe nhé"),
+            p.taste ? el("div", { className: "ck-taste-why muted small" },
+                p.taste.song ? el("span", {}, `Nghe nhiều nhất: ${p.taste.song}`) : null,
+                el("button", { type: "button", className: "link-btn", onclick: () => {
+                    if (confirm(`Xoá gu nhạc của ${p.name}? Bé sẽ làm quen lại từ đầu, lịch sử nghe của hai đứa vẫn còn.`)) socket.emit("petTasteReset", { id: p.id });
+                } }, "Xoá gu nhạc")) : null,
             el("div", { className: "ck-progress" }, fill),
             statBar("No bụng", p.full, "full"),
             statBar("Vui vẻ", p.happy, "happy"),

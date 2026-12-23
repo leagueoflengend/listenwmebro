@@ -23,7 +23,7 @@ Nghe nhạc YouTube chung theo thời gian thực.
 - Vườn hoa (tab 🌷 Hoa, tối đa 8 chậu): mua hạt trong Shop là gieo luôn; cúc hoạ mi, hướng dương, tulip, hoa hồng, hoa sen. Ai cũng tưới được, mỗi chậu 2 tiếng một lần; tưới đủ thì hoa nở, ai hái cũng được và xu về người gieo (nhiều hơn tiền hạt, ví dụ hoa hồng 120 xu → 280 xu)
 - Bé chạy chơi trong phòng nhạc: các bé đi lon ton dưới khung nhạc, bấm vào thì bé nhảy lên và nói chuyện
 - Bài hát của ngày: mỗi trang nhật ký tự hiện bài hai người nghe chung nhiều nhất hôm đó, bấm ▶ để thêm lại vào hàng đợi. Nghe chung = nhạc đang phát và có từ 2 tài khoản khác nhau trong phòng
-- Thú cưng có gu nhạc: bé nhún nhảy khi có nhạc; nghe một ca sĩ đủ 20 phút trong 30 ngày thì bé mê ca sĩ đó, thỉnh thoảng xin nghe bài (bấm "Chiều bé" thì bài vào hàng đợi và bé vui hơn); từ 23h đến 5h bé buồn ngủ
+- Thú cưng có gu nhạc: bé nhún nhảy khi có nhạc; nghe một ca sĩ đủ 20 phút trong 30 ngày thì bé mê ca sĩ đó, thỉnh thoảng xin nghe bài (bấm "Chiều bé" thì bài vào hàng đợi và bé vui hơn); bấm "Xoá gu nhạc" trên thẻ của bé để bé làm quen lại từ đầu; từ 23h đến 5h bé buồn ngủ
 - Tổng kết năm (nút 🎁 trong tab Vườn): giờ nghe chung, bài ruột, ca sĩ, đêm nghe khuya nhất, ngày nghe nhiều nhất, ảnh nhật ký nổi bật
 - Admin (đặt `ADMIN_PASSWORD`): vào phòng với "Vào với quyền Admin", hoặc đang đăng nhập thì bấm "Quyền Admin" cuối trang Điểm danh; trong tab Shop có khung 👑 Admin để tặng xu / bữa ăn / bánh cho bất kỳ tài khoản nào (tối đa 10.000 mỗi lần) và cho cây ra trái ngay; mỗi lần làm chat đều báo cho cả phòng
 - Bảng điều khiển 👑 Admin (tab 👑 cạnh tab Game, chỉ Admin thấy):

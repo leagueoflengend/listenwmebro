@@ -101,16 +101,32 @@ function affinity(petId, key) {
     return 0.7 + ((h >>> 0) % 1000) / 1000 * 0.6;
 }
 
-// Trả về null hoặc { artist, minutes, songs: [id] }. Chỉ tính nhạc phát từ ngày bé về nhà.
+// Xoá gu của bé: từ giờ tính lại từ đầu. Lịch sử nghe (bài của ngày, tổng kết) vẫn giữ nguyên,
+// nên phải nhớ hôm nay đã nghe bao nhiêu để trừ ra.
+function resetTaste(data, pet, time = Date.now()) {
+    const day = vnDate(time);
+    const heard = {};
+    for (const book of [data.days, data.alone]) {
+        for (const [id, sec] of Object.entries(book[day] || {})) heard[id] = (heard[id] || 0) + sec;
+    }
+    pet.tasteReset = { day, heard };
+}
+
+// Trả về null hoặc { artist, minutes, songs: [id] }. Chỉ tính nhạc phát từ ngày bé về nhà (hoặc từ lần xoá gu gần nhất).
 function tasteOf(data, pet, time = Date.now()) {
-    const from = [vnDate(pet.born), vnDate(time - (TASTE_DAYS - 1) * DAY)].sort().pop();
+    const reset = pet.tasteReset;
+    const from = [vnDate(pet.born), vnDate(time - (TASTE_DAYS - 1) * DAY), reset?.day || ''].sort().pop();
+    const skip = new Map(Object.entries(reset?.heard || {}));      // phần đã nghe trước lúc xoá, trong chính ngày xoá
     const artists = new Map();
     for (const book of [data.days, data.alone]) {
         for (const [day, songs] of Object.entries(book)) {
             if (day < from) continue;
-            for (const [id, sec] of Object.entries(songs)) {
+            for (const [id, total] of Object.entries(songs)) {
+                const old = day === reset?.day ? Math.min(total, skip.get(id) || 0) : 0;
+                if (old) skip.set(id, skip.get(id) - old);
+                const sec = total - old;
                 const artist = data.songs[id]?.artist;
-                if (!artist) continue;
+                if (!artist || sec <= 0) continue;
                 const key = artistKey(artist);
                 const a = artists.get(key) || { key, artist, seconds: 0, songs: new Map() };
                 a.seconds += sec;
@@ -189,4 +205,4 @@ function recap(data, garden, year, displayName = u => u, time = Date.now()) {
     };
 }
 
-module.exports = { createListening, record, songOfDay, tasteOf, recap, artistOf, artistKey };
+module.exports = { createListening, record, songOfDay, tasteOf, resetTaste, recap, artistOf, artistKey };

@@ -1243,6 +1243,24 @@ test('gu nhạc của bé: đủ 20 phút, chỉ tính từ ngày về nhà và 
     assert.strictEqual(listeningLib.tasteOf(data, pet, noon + 31 * DAY), null);
 });
 
+test('xoá gu của bé: quên nhạc cũ kể cả hôm nay, lịch sử nghe vẫn còn', () => {
+    const data = listeningLib.createListening(null, noon);
+    const pet = { id: 'abc', born: noon - DAY };
+    const s = { ...song(1), artist: 'Moon in Libra' };
+    listeningLib.record(data, s, 1800, true, noon - DAY);
+    listeningLib.record(data, s, 1000, true, noon);
+    listeningLib.record(data, s, 1000, false, noon);
+    listeningLib.resetTaste(data, pet, noon);
+    assert.strictEqual(listeningLib.tasteOf(data, pet, noon), null);
+    assert.ok(listeningLib.tasteOf(data, { id: 'khac', born: noon - DAY }, noon));      // bé khác không đổi
+    assert.strictEqual(data.days['2026-01-10'][s.id], 1000);
+    listeningLib.record(data, s, 600, true, noon);
+    listeningLib.record(data, s, 540, false, noon);
+    assert.strictEqual(listeningLib.tasteOf(data, pet, noon), null);                    // mới 19 phút
+    listeningLib.record(data, s, 60, true, noon + DAY);
+    assert.strictEqual(listeningLib.tasteOf(data, pet, noon + DAY).minutes, 20);
+});
+
 test('tổng kết năm: cộng đúng năm, ảnh nhiều cảm xúc lên trước', () => {
     const data = listeningLib.createListening(null, noon);
     const garden = gardenLib.createGarden(null);
@@ -1317,6 +1335,9 @@ test('nghe chung qua socket: cần 2 tài khoản, bé xin bài và được chi
     run(15);
     const ask = lastOf('petAsk');
     assert.strictEqual(ask.song.title, 'Bài 1');
+    guest('petTasteReset', { id: 'be1' });
+    assert.match(lastOf('problem', 'k'), /Tạo tài khoản/);
+    assert.ok(lastOf('garden', 'a').pets[0].taste);
     guest('petAskGrant', { petId: 'be1' });
     assert.match(lastOf('problem', 'k'), /Tạo tài khoản/);
     b('petAskGrant', { petId: 'be1' });
@@ -1325,6 +1346,8 @@ test('nghe chung qua socket: cần 2 tài khoản, bé xin bài và được chi
     a('petAskGrant', { petId: 'be1' });
     assert.match(lastOf('problem', 'a'), /hết xin/);
     assert.strictEqual(room.queue.filter(v => v.title === 'Bài 1').length, 1);
+    a('petTasteReset', { id: 'be1' });
+    assert.strictEqual(lastOf('garden', 'b').pets[0].taste, null);
 });
 
 // Chuyển sang một bài lạ để bài ruột của bé không còn đang phát

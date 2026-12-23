@@ -1500,6 +1500,9 @@ body.checkin-open .pet-yard * { animation-play-state: paused !important; }
 .ck-song-info { flex: 1; min-width: 0; }
 .ck-song-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-taste { overflow-wrap: anywhere; }
+.ck-taste-why { display: flex; gap: 10px; align-items: baseline; }
+.ck-taste-why span { min-width: 0; overflow-wrap: anywhere; }
+.ck-taste-why .link-btn { flex: none; }
 .ck-recap-banner { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: linear-gradient(135deg, rgba(244, 114, 182, 0.2), rgba(139, 124, 246, 0.22)), var(--surface); }
 .ck-recap-banner > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ck-recap-icon { font-size: 28px; }

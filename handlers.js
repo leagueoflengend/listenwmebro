@@ -127,7 +127,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         }
         view.pets.forEach((p, i) => {
             const taste = listeningLib.tasteOf(listening, garden.pets[i], time);
-            p.taste = taste && { artist: taste.artist, minutes: taste.minutes };
+            p.taste = taste && { artist: taste.artist, minutes: taste.minutes, song: listening.songs[taste.songs[0]]?.title || '' };
         });
         return view;
     };
@@ -776,6 +776,18 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('petCared', { id: result.pet.id, action: raw.action });
             sendGarden();
             if (result.grew) notice(`🎉 ${result.pet.name} đã lớn thêm một chút!`);
+        });
+
+        // Xoá gu nhạc của một bé để bé làm quen lại từ đầu
+        on('petTasteReset', (raw, name, user) => {
+            if (!needAccount(user) || petBusy()) return;
+            const pet = garden.pets.find(p => p.id === raw.id);
+            if (!pet) return socket.emit('problem', 'Không tìm thấy bé này');
+            listeningLib.resetTaste(listening, pet, now());
+            if (petAsk?.petId === pet.id) { petAsk = null; sendPetAsk(); }
+            saveGarden(garden);
+            sendGarden();
+            notice(`🎧 ${name} đã xoá gu nhạc của ${pet.name}, bé nghe lại từ đầu nhé!`);
         });
 
         // Chiều bé: thêm bài bé đang xin vào hàng đợi
