@@ -1517,8 +1517,24 @@ function card(className, ...children) {
     return el("div", { className: `ck-card ${className}` }, ...children);
 }
 
+let calMonth = null;            // tháng đang xem trên lịch ("2026-11"), null = tháng này
 function renderCalendar(g) {
-    const [y, m, d] = g.date.split("-").map(Number);
+    const thisMonth = g.date.slice(0, 7);
+    const month = calMonth || thisMonth;
+    const noted = new Set(g.diary.map(e => e.date));
+    const [y, m] = month.split("-").map(Number);
+    const shift = by => {
+        const to = new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7);
+        calMonth = to === thisMonth ? null : to;
+        renderCheckin();
+    };
+    // Chỉ lùi được tới tháng còn dữ liệu
+    const hasOlder = [...noted, ...Object.keys(g.calendar)].some(k => k.slice(0, 7) < month);
+    const nav = (name, label, by, disabled) => {
+        const b = iconButton(name, label, () => shift(by));
+        b.disabled = disabled;
+        return b;
+    };
     const first = new Date(Date.UTC(y, m - 1, 1));
     const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const offset = (first.getUTCDay() + 6) % 7;        // tuần bắt đầu từ thứ Hai
@@ -1531,32 +1547,32 @@ function renderCalendar(g) {
         let mark = "";
         if (info?.count >= 2) { cls.push("both"); mark = "💞"; }
         else if (info?.me) { cls.push("mine"); mark = "💧"; }
-        else if (info) { cls.push("other"); mark = "·"; }
-        if (day === d) cls.push("today");
-        if (day > d) cls.push("future");
-        if (info?.note) cls.push("has-note");
+        else if (info?.count) { cls.push("other"); mark = "·"; }
+        if (key === g.date) cls.push("today");
+        if (key > g.date) cls.push("future");
+        if (noted.has(key)) cls.push("has-note");
         if (key === diaryDay()) cls.push("selected");
-        const pickable = day <= d;
+        const pickable = key <= g.date;
         const cell = el(pickable ? "button" : "span", { className: cls.join(" ") }, el("b", {}, String(day)), el("i", {}, mark));
         if (pickable) {
             cell.type = "button";
-            cell.onclick = () => pickDiaryDay(key);
+            cell.onclick = () => pickDiaryDay(key, noted.has(key) ? ".ck-journal" : ".ck-diary");
         }
-        cell.title = [info?.count ? `${info.count} người tưới${info.me ? " (có bạn)" : ""}` : "", info?.note ? "có nhật ký" : ""]
+        cell.title = [info?.count ? `${info.count} người tưới${info.me ? " (có bạn)" : ""}` : "", noted.has(key) ? "có nhật ký" : ""]
             .filter(Boolean).join(" · ");
         cells.push(cell);
     }
-    const watered = Object.keys(g.calendar).filter(k => k.startsWith(g.date.slice(0, 7)) && g.calendar[k].me).length;
+    const watered = Object.keys(g.calendar).filter(k => k.startsWith(month) && g.calendar[k].me).length;
     return card("ck-calendar",
         el("div", { className: "ck-card-head" },
-            el("h3", {}, `Tháng ${m}, ${y}`),
-            el("span", { className: "muted small" }, myAccount ? `Bạn đã tưới ${watered} ngày` : "")),
+            el("div", { className: "ck-month" }, nav("chevron-left", "Tháng trước", -1, !hasOlder), el("h3", {}, `Tháng ${m}, ${y}`), nav("chevron-right", "Tháng sau", 1, !calMonth)),
+            el("span", { className: "muted small" }, myAccount ? `Đã tưới ${watered} ngày` : "")),
         el("div", { className: "ck-grid ck-weekdays" }, ...WEEKDAYS.map(w => el("span", {}, w))),
         el("div", { className: "ck-grid" }, ...cells),
         el("div", { className: "ck-legend muted small" },
             el("span", {}, "💧 Bạn tưới"), el("span", {}, "💞 Cả hai cùng tưới"), el("span", {}, "· Người khác tưới"),
             el("span", { className: "ck-legend-note" }, "Có nhật ký")),
-        el("p", { className: "muted small ck-calendar-hint" }, "Bấm vào một ngày để xem hoặc viết nhật ký ngày đó"));
+        el("p", { className: "muted small ck-calendar-hint" }, "Bấm ngày nào thì hiện nhật ký ngày đó, chưa có thì viết bù được"));
 }
 
 let sceneCache = null;
@@ -1653,8 +1669,8 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
     syncDiaryEditor();
     // Máy tính: hai cột. Điện thoại: một cột, thứ tự do CSS xếp (order)
     $("checkin").replaceChildren(tabs,
-        el("div", { className: "ck-col" }, hero, action, recapBanner(g), renderCalendar(g), people, rules),
-        el("div", { className: "ck-col" }, diaryCard(), renderJournal(g)));
+        el("div", { className: "ck-col" }, hero, action, recapBanner(g), people, rules),
+        el("div", { className: "ck-col" }, diaryCard(), renderCalendar(g), renderJournal(g)));
 }
 
 // ---------- Tab trong trang Điểm danh: Vườn / Thú cưng / Shop ----------
@@ -2188,6 +2204,7 @@ setInterval(() => {
 
 // ---------- Nhật ký điểm danh: ghi chú + ảnh ----------
 const NOTE_MAX = 500;
+let journalAll = false;         // đang xem tất cả các trang thay vì chỉ ngày đang chọn
 let diaryPick = null;           // ngày đang xem/viết, null = hôm nay
 let diaryDirty = false;         // đang gõ dở thì không ghi đè khi trang vẽ lại
 let diarySong;                  // undefined = giữ như cũ, null = tự động, "none" = ẩn, chuỗi = id hoặc link bài tự chọn
@@ -2295,12 +2312,15 @@ function diaryCard() {
     return u.card;
 }
 
-function pickDiaryDay(day) {
+// target: khung cần cuộn tới (khung viết, hoặc các trang của ngày đó)
+function pickDiaryDay(day, target = ".ck-diary") {
     if (diaryDirty && !confirm("Ghi chú đang viết dở chưa lưu. Bỏ và chuyển ngày?")) return;
     diaryPick = day && day !== gardenState?.date ? day : null;
     diaryDirty = false;
+    journalAll = false;
+    calMonth = diaryPick && diaryPick.slice(0, 7) !== gardenState.date.slice(0, 7) ? diaryPick.slice(0, 7) : null;
     renderCheckin();
-    diaryUi.card.scrollIntoView({ behavior: "smooth", block: "start" });
+    $("checkin").querySelector(target)?.scrollIntoView({ behavior: "smooth", block: target === ".ck-journal" ? "nearest" : "start" });
 }
 
 diaryUi.text.addEventListener("input", () => { diaryDirty = true; updateDiaryControls(); });
@@ -2595,14 +2615,24 @@ function renderRecap() {
 }
 
 function renderJournal(g) {
-    const head = el("div", { className: "ck-card-head" }, el("h3", {}, "Nhật ký của hai đứa"),
-        el("span", { className: "muted small" }, g.diary.length ? `${g.diary.length} trang` : ""));
+    const day = diaryDay();
+    const list = journalAll ? g.diary : g.diary.filter(e => e.date === day);
+    const toggle = el("button", { type: "button", className: "link-btn small", onclick: () => { journalAll = !journalAll; renderCheckin(); } },
+        journalAll ? "Xem theo ngày" : `Xem tất cả (${g.diary.length})`);
+    const when = day === g.date ? "hôm nay" : shortDate(day).slice(0, 5);
+    const head = el("div", { className: "ck-card-head" }, el("h3", {}, journalAll ? "Tất cả nhật ký" : `Nhật ký của hai đứa ${when}`),
+        g.diary.length ? toggle : null);
     if (!g.diary.length) {
         return card("ck-journal", head, el("p", { className: "muted small" }, "Chưa có trang nhật ký nào. Viết trang đầu tiên ở trên nhé ✍️"));
     }
+    if (!list.length) {
+        return card("ck-journal", head, el("p", { className: "muted small" }, day === g.date
+            ? "Hôm nay chưa ai viết gì. Bấm ngày có dấu hồng trên lịch để đọc lại trang cũ nhé 📖"
+            : "Ngày này chưa ai viết nhật ký."));
+    }
     // Trang nào không đổi thì dùng lại khung cũ, thả một cảm xúc không phải dựng lại cả cuốn nhật ký
     const kept = new Map();
-    const items = g.diary.map(e => {
+    const items = list.map(e => {
         const id = `${e.date}|${e.at}`;
         const look = JSON.stringify([e, e.date === g.date, e.date === diaryDay(), Boolean(myAccount)]);
         const old = entryCache.get(id);

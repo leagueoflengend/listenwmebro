@@ -1808,3 +1808,12 @@ body.checkin-open .eq span { animation-play-state: paused; }
 .ck-song-pick option, .ck-song-pick optgroup { color: #1f1b2e; background: #fff; }
 .ck-entry-head .muted { min-width: 0; }
 .ck-entry-head .avatar, .ck-entry-head strong, .ck-entry-head .link-btn { flex: none; }
+
+/* Lịch lùi tháng, nhật ký theo ngày */
+.ck-month { display: flex; align-items: center; gap: 4px; }
+.ck-month h3 { min-width: 118px; text-align: center; white-space: nowrap; }
+.ck-month .icon-btn { width: 32px; height: 32px; font-size: 12px; }
+.ck-month .icon-btn:disabled { opacity: 0.25; }
+.ck-journal, .ck-calendar { scroll-margin: 112px 0 16px; }
+.ck-journal .ck-card-head { gap: 10px; }
+.ck-journal .ck-card-head .link-btn { flex: none; }
