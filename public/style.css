@@ -1806,3 +1806,5 @@ body.checkin-open .eq span { animation-play-state: paused; }
 .ck-song-pick, .ck-song-link { width: 100%; min-width: 0; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); color: inherit; font: inherit; font-size: 14px; }
 .ck-song-pick { text-overflow: ellipsis; }
 .ck-song-pick option, .ck-song-pick optgroup { color: #1f1b2e; background: #fff; }
+.ck-entry-head .muted { min-width: 0; }
+.ck-entry-head .avatar, .ck-entry-head strong, .ck-entry-head .link-btn { flex: none; }

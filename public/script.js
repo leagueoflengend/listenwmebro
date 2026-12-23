@@ -2615,6 +2615,14 @@ function renderJournal(g) {
 }
 
 let entryCache = new Map();
+// Giờ viết theo giờ Việt Nam; viết bù cho ngày cũ thì ghi rõ viết hôm nào
+function writtenAt(e) {
+    if (!Number.isFinite(e.at)) return "";
+    const [day, clock] = new Date(e.at + 7 * 3600 * 1000).toISOString().split("T");
+    const time = clock.slice(0, 5);
+    return day === e.date ? ` · ${time}` : ` · viết lúc ${time} ngày ${shortDate(day).slice(0, 5)}`;
+}
+
 function renderEntry(e, g) {
         const photo = e.photo
             ? el("button", { type: "button", className: "ck-entry-photo", onclick: () => openPhoto(photoUrl(e.photo)) },
@@ -2624,7 +2632,7 @@ function renderEntry(e, g) {
             el("div", { className: "ck-entry-head" },
                 avatar(e.name, e.avatar),
                 el("strong", {}, e.name),
-                el("span", { className: "muted small" }, e.date === g.date ? "Hôm nay" : shortDate(e.date)),
+                el("span", { className: "muted small" }, `${e.date === g.date ? "Hôm nay" : shortDate(e.date)}${writtenAt(e)}`),
                 e.mine ? el("button", { type: "button", className: "link-btn", onclick: () => pickDiaryDay(e.date) }, "Sửa") : null),
             e.note ? el("p", { className: "ck-entry-note" }, e.note) : null,
             photo,
