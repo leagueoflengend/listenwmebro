@@ -122,7 +122,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         };
         // Bài hát của ngày trên từng trang nhật ký
         for (const entry of view.diary) {
-            const song = listeningLib.songOfDay(listening, entry.date);
+            if (entry.songPick === 'none') continue;            // người viết chọn ẩn
+            const song = entry.songPick ? { ...entry.songPick, picked: true } : listeningLib.songOfDay(listening, entry.date);
             if (song) entry.song = song;
         }
         view.pets.forEach((p, i) => {
@@ -689,9 +690,18 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
 
         // Nhật ký điểm danh: ghi chú + 1 ảnh cho mỗi người mỗi ngày
-        on('diarySave', (raw, name, user) => {
+        on('diarySave', async (raw, name, user) => {
             if (!user.account) return socket.emit('problem', 'Tạo tài khoản để viết nhật ký nhé 📝');
             if (diaryLimit.full()) return socket.emit('problem', 'Lưu chậm thôi nhé, thử lại sau ít phút');
+            let song;                                   // undefined = giữ lựa chọn cũ
+            if (raw.song === null || raw.song === 'none') song = raw.song;
+            else if (raw.song !== undefined) {
+                const id = isVideoId(raw.song) ? raw.song : parseVideoId(raw.song);
+                if (!id) return socket.emit('problem', 'Link bài hát không hợp lệ');
+                const title = titles.get(id) || listening.songs[id]?.title || await lookupTitle(id);
+                if (title === null) return socket.emit('problem', 'Không tìm thấy bài hát này');
+                song = { id, title };
+            }
             let photo;                                  // undefined = giữ ảnh cũ
             if (raw.photo === null) photo = null;
             else if (raw.photo !== undefined) {
@@ -699,7 +709,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 if (!buf) return socket.emit('problem', 'Ảnh không hợp lệ hoặc quá lớn');
                 photo = photos.add(buf);
             }
-            const result = gardenLib.writeDiary(garden, user.account, { date: raw.date, note: raw.note, photo }, now());
+            const result = gardenLib.writeDiary(garden, user.account, { date: raw.date, note: raw.note, photo, song }, now());
             if (result.error) {
                 if (photo) photos.remove(photo);
                 return socket.emit('problem', result.error);

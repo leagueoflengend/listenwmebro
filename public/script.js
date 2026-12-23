@@ -2190,6 +2190,7 @@ setInterval(() => {
 const NOTE_MAX = 500;
 let diaryPick = null;           // ngày đang xem/viết, null = hôm nay
 let diaryDirty = false;         // đang gõ dở thì không ghi đè khi trang vẽ lại
+let diarySong;                  // undefined = giữ như cũ, null = tự động, "none" = ẩn, chuỗi = id hoặc link bài tự chọn
 let diaryPhoto;                 // undefined = giữ ảnh cũ, null = bỏ ảnh, chuỗi = ảnh mới (data URL)
 let diarySaving = false;
 let diaryLoadedFor = null;
@@ -2212,15 +2213,20 @@ const diaryUi = (() => {
     const save = el("button", { type: "button", className: "btn primary ck-save" }, "Lưu nhật ký");
     const del = el("button", { type: "button", className: "link-btn ck-delete" }, "Xoá nhật ký ngày này");
     const status = el("span", { className: "muted small ck-diary-status" });
+    const song = el("select", { className: "ck-song-pick" });
+    const songLink = el("input", { type: "text", className: "ck-song-link", placeholder: "Dán link YouTube của bài hát", maxLength: 200, hidden: true });
+    songLink.setAttribute("aria-label", "Link YouTube của bài hát");
     const card = el("div", { className: "ck-card ck-diary" },
         el("div", { className: "ck-card-head" }, title, day),
         text,
         el("div", { className: "ck-note-foot" }, status, count),
         preview,
         file,
+        el("label", { className: "ck-song-field" }, el("span", { className: "small" }, "🎵 Bài hát kèm trang này"), song),
+        songLink,
         el("div", { className: "ck-diary-actions" }, pick, save),
         del);
-    return { card, title, day, text, count, img, preview, removeImg, file, pick, save, del, status };
+    return { card, title, day, text, count, img, preview, removeImg, file, pick, save, del, status, song, songLink };
 })();
 
 function updateDiaryControls() {
@@ -2230,10 +2236,24 @@ function updateDiaryControls() {
     const hasPhoto = diaryPhoto === undefined ? Boolean(mine?.photo) : Boolean(diaryPhoto);
     u.preview.hidden = !hasPhoto;
     u.pick.lastChild.textContent = hasPhoto ? " Đổi ảnh" : " Thêm ảnh";
-    u.save.disabled = diarySaving || !diaryDirty || (!u.text.value.trim() && !hasPhoto);
+    u.save.disabled = diarySaving || !diaryDirty || (!u.text.value.trim() && !hasPhoto) || (u.song.value === "link" && !u.songLink.value.trim());
     u.save.textContent = diarySaving ? "Đang lưu…" : mine ? "Lưu thay đổi" : "Lưu nhật ký";
     u.del.hidden = !mine || diarySaving;
     u.status.textContent = diaryDirty ? "Chưa lưu" : mine ? "Đã lưu ✓" : "";
+}
+
+// Danh sách chọn bài: tự động, ẩn, bài đang chọn, bài đang phát / vừa nghe / đã lưu, hoặc dán link
+function fillSongPicker(keep = null) {
+    const pick = myDiaryEntry()?.songPick;
+    const saved = pick === "none" ? "none" : pick?.id || "auto";
+    const songs = new Map();
+    for (const s of [pick?.id && pick, keep, remote?.current, ...queueState.queue, ...recent, ...favorites]) {
+        if (s?.id && !songs.has(s.id) && songs.size < 40) songs.set(s.id, s.title);
+    }
+    const option = (value, text) => el("option", { value }, text);
+    const group = el("optgroup", { label: "Tự chọn bài" }, option("link", "🔗 Dán link YouTube…"), ...[...songs].map(([id, title]) => option(id, title)));
+    diaryUi.song.replaceChildren(option("auto", "✨ Tự động (bài nghe chung nhiều nhất)"), option("none", "🚫 Không hiện bài hát"), group);
+    diaryUi.song.value = keep?.value || saved;
 }
 
 function myDiaryEntry() {
@@ -2246,6 +2266,10 @@ function syncDiaryEditor(force = false) {
     const mine = myDiaryEntry();
     diaryUi.text.value = mine?.note || "";
     diaryPhoto = undefined;
+    diarySong = undefined;
+    fillSongPicker();
+    diaryUi.songLink.hidden = true;
+    diaryUi.songLink.value = "";
     diaryDirty = false;
     diaryLoadedFor = diaryDay();
     if (mine?.photo) diaryUi.img.src = photoUrl(mine.photo);
@@ -2280,6 +2304,20 @@ function pickDiaryDay(day) {
 }
 
 diaryUi.text.addEventListener("input", () => { diaryDirty = true; updateDiaryControls(); });
+diaryUi.song.onchange = () => {
+    const value = diaryUi.song.value;
+    diaryUi.songLink.hidden = value !== "link";
+    if (value === "link") diaryUi.songLink.focus();
+    diarySong = value === "auto" ? null : value;
+    diaryDirty = true;
+    updateDiaryControls();
+};
+// Sắp mở danh sách thì nạp lại, vì bài đang phát / hàng đợi có thể đã đổi
+for (const type of ["pointerdown", "focus"]) diaryUi.song.addEventListener(type, () => {
+    const { value, selectedOptions } = diaryUi.song;
+    fillSongPicker({ value, id: YouTubeId.isVideoId(value) ? value : null, title: selectedOptions[0]?.text });
+});
+diaryUi.songLink.oninput = updateDiaryControls;
 diaryUi.pick.onclick = () => diaryUi.file.click();
 diaryUi.removeImg.onclick = () => {
     diaryPhoto = null;
@@ -2308,6 +2346,7 @@ diaryUi.save.onclick = () => {
     updateDiaryControls();
     const payload = { date: diaryDay(), note: diaryUi.text.value };
     if (diaryPhoto !== undefined) payload.photo = diaryPhoto;
+    if (diarySong !== undefined) payload.song = diarySong === "link" ? diaryUi.songLink.value.trim() : diarySong;
     socket.emit("diarySave", payload);
 };
 diaryUi.del.onclick = () => {
@@ -2476,7 +2515,7 @@ function songRow(song, detail, className = "") {
             el("div", { className: "muted small" }, detail)),
         iconButton("play", "Nghe lại (thêm vào hàng đợi)", () => socket.emit("add", song.id)));
 }
-const daySong = song => songRow(song, `🎵 Bài hát của ngày · ${listenTime(song.minutes)}`, "day");
+const daySong = song => songRow(song, song.picked ? "💜 Bài hát mình chọn" : `🎵 Bài hát của ngày · ${listenTime(song.minutes)}`, "day");
 
 // ---------- Tổng kết năm của hai đứa ----------
 let recapData = null;

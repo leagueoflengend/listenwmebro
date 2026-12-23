@@ -1800,3 +1800,9 @@ body.checkin-open .eq span { animation-play-state: paused; }
 @keyframes petTwinkle { 50% { transform: scale(0.6); opacity: 0.5; } }
 @keyframes petLevelUp { 0% { transform: scale(0.7); } 40% { transform: scale(1.14) rotate(-4deg); } 70% { transform: scale(0.97) rotate(3deg); } }
 @media (prefers-reduced-motion: reduce) { .ck-pet-art .p-wing, .ck-pet-art .p-spark, .ck-pet-art.leveled svg { animation: none; } }
+
+/* Chọn bài hát kèm trang nhật ký */
+.ck-song-field { display: flex; flex-direction: column; gap: 6px; }
+.ck-song-pick, .ck-song-link { width: 100%; min-width: 0; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); color: inherit; font: inherit; font-size: 14px; }
+.ck-song-pick { text-overflow: ellipsis; }
+.ck-song-pick option, .ck-song-pick optgroup { color: #1f1b2e; background: #fff; }

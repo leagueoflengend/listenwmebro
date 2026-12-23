@@ -1351,6 +1351,20 @@ test('nghe chung qua socket: cần 2 tài khoản, bé xin bài và được chi
     assert.strictEqual(saves.at(-1).days['2026-01-10'][song(1).id], 240);
     a('diarySave', { note: 'Hôm nay vui' });
     assert.strictEqual(lastOf('garden', 'b').diary[0].song.title, 'Bài 1');
+    // Người viết tự chọn: ẩn, bài khác, hoặc về tự động
+    const settle = () => new Promise(r => setImmediate(r));
+    a('diarySave', { note: 'Hôm nay vui', song: 'none' });
+    assert.ok(!('song' in lastOf('garden', 'b').diary[0]));
+    a('diarySave', { note: 'Sửa chữ thôi' });
+    assert.strictEqual(lastOf('garden', 'a').diary[0].songPick, 'none');        // không gửi thì giữ lựa chọn cũ
+    a('diarySave', { note: 'Hôm nay vui', song: 'https://youtu.be/dQw4w9WgXcQ' });
+    await settle();
+    assert.deepStrictEqual(lastOf('garden', 'b').diary[0].song, { id: 'dQw4w9WgXcQ', title: 'Video YouTube (dQw4w9WgXcQ)', picked: true });
+    a('diarySave', { note: 'Hôm nay vui', song: 'linh tinh' });
+    await settle();
+    assert.match(lastOf('problem', 'a'), /Link bài hát/);
+    a('diarySave', { note: 'Hôm nay vui', song: null });
+    assert.strictEqual(lastOf('garden', 'b').diary[0].song.title, 'Bài 1');
     assert.strictEqual(lastOf('petAsk'), undefined);            // bé chưa có gu
 
     room.setPlayback(room.turn, false, 0);

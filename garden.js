@@ -41,8 +41,9 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // Viết / sửa nhật ký của mình cho một ngày (hôm nay hoặc trước đó).
 // photo: undefined = giữ ảnh cũ, null = bỏ ảnh, chuỗi = id ảnh mới.
+// song: undefined = giữ như cũ, null = tự động (bài nghe chung nhiều nhất), 'none' = ẩn, { id, title } = bài tự chọn.
 // Trả về { error } hoặc { created, removedPhoto }
-function writeDiary(garden, username, { date, note, photo } = {}, time = Date.now()) {
+function writeDiary(garden, username, { date, note, photo, song } = {}, time = Date.now()) {
     const today = vnDate(time);
     const day = date === undefined || date === null ? today : date;
     if (typeof day !== 'string' || !DATE_RE.test(day) || Number.isNaN(Date.parse(day))) return { error: 'Ngày không hợp lệ' };
@@ -62,6 +63,8 @@ function writeDiary(garden, username, { date, note, photo } = {}, time = Date.no
         return { created: false, removed: true, removedPhoto };
     }
     entries[username] = { note: text, photo: nextPhoto, at: old?.at || time, edited: old ? time : undefined, reactions: old?.reactions };
+    const nextSong = song === undefined ? old?.song : song;
+    if (nextSong) entries[username].song = nextSong;
     garden.diary[day] = entries;
     return { created: !old, removed: false, removedPhoto };
 }
@@ -135,7 +138,7 @@ function viewGarden(garden, viewer, displayName = u => u, time = Date.now(), ava
             const reactions = Object.entries(e.reactions || {})
                 .filter(([, type]) => REACTIONS.includes(type))
                 .map(([who, type]) => ({ type, name: displayName(who), me: who === viewer }));
-            diary.push({ date: day, name: displayName(username), avatar: avatarOf(username), mine: username === viewer, note: e.note, photo: e.photo || null, at: e.at, reactions });
+            diary.push({ date: day, name: displayName(username), avatar: avatarOf(username), mine: username === viewer, note: e.note, photo: e.photo || null, at: e.at, reactions, songPick: e.song || null });
         }
         if (dayDiff(day, today) < KEEP_DAYS) calendar[day] = { ...(calendar[day] || { me: false, count: 0 }), note: true };
     }
