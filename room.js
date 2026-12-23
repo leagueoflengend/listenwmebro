@@ -3,6 +3,7 @@
 
 const MAX_QUEUE = 200;
 const MAX_RECENT = 30;
+const FADE_SECONDS = 1.5;       // chuyển bài giữa chừng: chừa chừng này để máy hạ nhỏ bài cũ
 
 const publicItem = ({ by, ...item }) => item;
 
@@ -36,7 +37,7 @@ class Room {
     // Những gì cần lưu để khôi phục sau khi server khởi động lại
     snapshot() {
         const { queue, current, loop, turn, nextUid, recent } = this;
-        return { queue, current, loop, turn, nextUid, recent, time: this.position() };
+        return { queue, current, loop, turn, nextUid, recent, time: Math.max(0, this.position()) };
     }
 
     // Khôi phục ở trạng thái tạm dừng, để nhạc không tự chạy khi chưa ai nghe
@@ -66,20 +67,23 @@ class Room {
 
     // Bài hết hoặc bị skip. Chỉ yêu cầu đầu tiên của mỗi lượt có tác dụng,
     // nên nhiều máy cùng gửi cũng chỉ chuyển đúng một bài.
-    next(turn) {
+    // fade: người nghe chủ động chuyển khi bài chưa hết, bài mới bắt đầu từ thời điểm âm
+    next(turn, { fade = false } = {}) {
         if (!this.current || turn !== this.turn) return false;
-        this._advance(this.loop);
+        this._advance(this.loop, fade);
         return true;
     }
 
     // Bỏ hẳn bài đang phát, không cho quay lại vòng lặp.
-    dropCurrent(turn) {
+    dropCurrent(turn, { fade = false } = {}) {
         if (!this.current || turn !== this.turn) return false;
-        this._advance(false);
+        this._advance(false, fade);
         return true;
     }
 
-    _advance(recycle) {
+    _advance(recycle, fade = false) {
+        const before = this.position();
+        const lead = !fade || !this.playing ? 0 : before < 0 ? -before : FADE_SECONDS;     // bấm chuyển liên tục thì không chờ thêm
         if (this.current) {
             this.recent = [
                 { id: this.current.id, title: this.current.title, addedBy: this.current.addedBy },
@@ -89,7 +93,7 @@ class Room {
         }
         this.current = this.queue.shift() || null;
         this.playing = Boolean(this.current);
-        this.time = 0;
+        this.time = this.current && lead ? -lead : 0;
         this.updatedAt = this.now();
         this.turn++;
     }
@@ -129,7 +133,7 @@ class Room {
         const item = this.remove(uid);
         if (!item) return null;
         this.queue.unshift(item);
-        this._advance(this.loop);
+        this._advance(this.loop, true);
         return item;
     }
 

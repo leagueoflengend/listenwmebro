@@ -1606,3 +1606,23 @@ test('vẽ chung: người kia thấy nét ngay, chỉ bỏ được nét của 
     for (let i = 0; i < 300 && !error; i++) error = again.start('a', line(`day-${i}xx`, { p: Array(600).fill(5) })).error;
     assert.match(error, /đầy/);
 });
+
+test('chuyển bài giữa chừng thì chừa 1,5 giây để hạ nhỏ, bài hết tự nhiên thì chuyển ngay', () => {
+    let time = 0;
+    const room = new Room(() => time);
+    for (const id of ['a', 'b', 'c']) room.add({ id, title: id }, 'An');
+    time = 60000;
+    room.next(room.turn, { fade: true });
+    assert.strictEqual(room.playback().time, -1.5);
+    time += 500;
+    room.next(room.turn, { fade: true });               // bấm tiếp khi đang hạ thì không chờ thêm
+    assert.strictEqual(room.playback().time, -1);
+    assert.strictEqual(room.snapshot().time, 0);
+    time += 31000;
+    assert.strictEqual(room.position(), 30);
+    room.next(room.turn);
+    assert.strictEqual(room.position(), 0);
+    room.setPlayback(room.turn, false, 5);
+    room.next(room.turn, { fade: true });               // đang tạm dừng thì không có gì để hạ
+    assert.strictEqual(room.position(), 0);
+});

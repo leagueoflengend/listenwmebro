@@ -4,6 +4,7 @@ Nghe nhạc YouTube chung theo thời gian thực.
 
 ## Tính năng
 - Đồng bộ phát / tạm dừng / tua giữa mọi người
+- Chuyển bài giữa chừng thì bài cũ nhỏ dần trong 1,5 giây rồi bài mới to dần lên (iPhone không cho web chỉnh âm lượng nên chỉ có khoảng chờ)
 - Lặp danh sách: bài phát xong được đẩy xuống cuối hàng đợi (bật/tắt được)
 - Tìm bài hoặc dán link (`youtube.com`, `youtu.be`, Shorts, YouTube Music)
 - Kéo thả đổi thứ tự, đưa lên đầu, trộn bài, hiện người thêm

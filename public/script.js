@@ -412,19 +412,70 @@ window.onYouTubeIframeAPIReady = () => {
 
 const expectedTime = () => remote.time + (remote.playing ? (Date.now() - receivedAt) / 1000 : 0);
 
+// ---------- Hạ nhỏ rồi mới chuyển bài ----------
+let fadeBase = null;            // âm lượng người dùng đang để, null = không trong lúc hạ / tăng
+let fadeLevel = 1;              // 0 = im, 1 = bằng fadeBase
+let fadeTimer = null;
+let switchTimer = null;
+
+function fadeTo(target, ms, done) {
+    clearInterval(fadeTimer);
+    if (fadeBase === null) {
+        if (target === 1) return done?.();
+        fadeBase = player.getVolume();
+    }
+    const from = fadeLevel;
+    const start = performance.now();
+    const step = () => {
+        const k = ms > 0 ? Math.min(1, (performance.now() - start) / ms) : 1;
+        fadeLevel = from + (target - from) * k;
+        player.setVolume(Math.round(fadeBase * fadeLevel));
+        if (k < 1) return;
+        clearInterval(fadeTimer);
+        if (target === 1) fadeBase = null;
+        done?.();
+    };
+    fadeTimer = setInterval(step, 50);
+    step();
+}
+// Đóng trang đúng lúc đang hạ nhỏ thì trả lại âm lượng, vì YouTube nhớ âm lượng cho lần sau
+window.addEventListener("pagehide", () => { if (fadeBase !== null) player.setVolume(fadeBase); });
+
+// Bài mới lên tiếng rồi mới tăng dần; chờ lâu quá thì cũng trả lại âm lượng
+let raiseTimer = null;
+function raiseVolume() {
+    clearTimeout(raiseTimer);
+    if (fadeBase !== null && loadedTurn === remote?.turn) fadeTo(1, 900);
+}
+const audible = () => player.getPlayerState() === YT.PlayerState.PLAYING && !player.isMuted();
+const switchingSong = () => Boolean(remote?.current) && loadedTurn !== remote.turn;
+
 function syncPlayer() {
     if (!playerReady || !remote) return;
+    clearTimeout(switchTimer);
     const { current, turn, playing } = remote;
     ignoreUntil = Date.now() + 1500;
 
     if (!current) {
-        player.stopVideo();
         loadedTurn = null;
+        const stop = () => { player.stopVideo(); fadeTo(1, 0); };
+        if (audible()) fadeTo(0, 1200, stop);
+        else stop();
         return;
     }
     if (turn !== loadedTurn) {
+        // Server chừa sẵn khoảng âm trước khi bài mới bắt đầu: hạ nhỏ bài cũ trong lúc đó
+        const wait = -expectedTime() * 1000;
+        if (playing && wait > 100) {
+            if (audible()) fadeTo(0, wait - 100);
+            switchTimer = setTimeout(syncPlayer, wait);
+            return;
+        }
+        clearInterval(fadeTimer);
+        clearTimeout(raiseTimer);
+        if (fadeBase !== null) raiseTimer = setTimeout(raiseVolume, 5000);
         loadedTurn = turn;
-        const options = { videoId: current.id, startSeconds: expectedTime() };
+        const options = { videoId: current.id, startSeconds: Math.max(0, expectedTime()) };
         if (playing) player.loadVideoById(options);
         else player.cueVideoById(options);
         return;
@@ -436,6 +487,7 @@ function syncPlayer() {
 
 function onPlayerState(e) {
     if (!remote || !remote.current || loadedTurn !== remote.turn) return;
+    if (e.data === YT.PlayerState.PLAYING || e.data === YT.PlayerState.CUED) raiseVolume();
     if (e.data === YT.PlayerState.ENDED) return socket.emit("ended", { turn: loadedTurn });
     if (Date.now() < ignoreUntil) return;
 
@@ -488,7 +540,7 @@ function updateProgress() {
         return;
     }
     const dur = player.getDuration?.() || 0;
-    const cur = player.getCurrentTime?.() ?? expectedTime();
+    const cur = switchingSong() ? 0 : player.getCurrentTime?.() ?? expectedTime();
     if (!dur) {
         $("nowProgress").hidden = true;
         return;
@@ -565,7 +617,7 @@ $("shuffleBtn").onclick = () => socket.emit("shuffle");
 $("favBtn").onclick = () => remote?.current && socket.emit("toggleFavorite", { id: remote.current.id, title: remote.current.title });
 
 $("playPauseBtn").onclick = () => {
-    if (!remote?.current || !playerReady) return;
+    if (!remote?.current || !playerReady || switchingSong()) return;
     const nextPlaying = !remote.playing;
     const time = player.getCurrentTime?.() ?? expectedTime();
     ignoreUntil = Date.now() + 1500;
@@ -864,7 +916,7 @@ function parseTimestamp(str) {
 }
 
 function seekToTimestamp(seconds) {
-    if (!remote?.current || !playerReady) return;
+    if (!remote?.current || !playerReady || switchingSong()) return;
     ignoreUntil = Date.now() + 1500;
     player.seekTo(seconds, true);
     remote = { ...remote, time: seconds };

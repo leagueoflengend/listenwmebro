@@ -170,7 +170,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const triggerSleepPause = () => {
         clearSleepTimer();
         if (room.current && room.playing) {
-            room.setPlayback(room.turn, false, room.position());
+            room.setPlayback(room.turn, false, Math.max(0, room.position()));
             sendPlayback();
         }
         sendSleepTimer();
@@ -612,7 +612,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         on('skip', ({ turn }, name, user) => {
             if (!canControl(user)) return;
             const title = room.current?.title;
-            if (!room.next(turn)) return;
+            if (!room.next(turn, { fade: true })) return;
             notice(`${name} đã bỏ qua "${title}"`);
             sendAll();
             sendRecent();
@@ -633,7 +633,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         on('dropCurrent', ({ turn }, name, user) => {
             if (!canControl(user)) return;
             const title = room.current?.title;
-            if (!room.dropCurrent(turn)) return;
+            if (!room.dropCurrent(turn, { fade: true })) return;
             notice(`${name} đã xoá "${title}"`);
             sendAll();
             sendRecent();
