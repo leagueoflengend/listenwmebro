@@ -1781,7 +1781,7 @@ function renderPets(g) {
     if (!myAccount) return [needAccountCard("Tạo tài khoản để nuôi thú cưng cùng nhau nhé 🐾")];
     if (!g.pets.length) {
         const art = el("div", { className: "ck-pets-empty-art" });
-        art.innerHTML = petSvg("dog", "vang", 1, "ok") + petSvg("rabbit", "trang", 1, "ok") + petSvg("cat", "cam", 1, "ok");
+        art.innerHTML = petSvg("dog", "vang", 2, "ok") + petSvg("rabbit", "trang", 2, "ok") + petSvg("cat", "cam", 2, "ok");
         return [walletBar(g), card("ck-pets-empty",
             art,
             el("h3", {}, "Nhà chưa có bé nào"),
@@ -1793,7 +1793,7 @@ function renderPets(g) {
     const cards = g.pets.map(p => {
         const art = el("div", { className: `ck-pet-art mood-${p.mood}` });
         art.innerHTML = petSvg(p.kind, p.color, p.level, p.mood, p.wear);     // SVG dựng từ số liệu cố định trong pet-art.js
-        if (lastCare?.id === p.id && Date.now() - lastCare.at < 1500) art.classList.add(`cared-${lastCare.action}`);
+        if (lastCare?.id === p.id && Date.now() - lastCare.at < 1500) art.classList.add(lastCare.grew ? "leveled" : `cared-${lastCare.action}`);
         const fill = el("div", { className: "ck-progress-fill pet" });
         fill.style.width = `${Math.round(p.progress * 100)}%`;
         const playMins = Math.ceil(p.playIn / 60000);
@@ -1806,7 +1806,7 @@ function renderPets(g) {
             art,
             el("div", { className: "ck-pet-head" },
                 el("strong", {}, p.name),
-                el("span", { className: "ck-level" }, p.levelName)),
+                el("span", { className: `ck-level lv${p.level}` }, p.stars ? `${p.levelName} ${p.stars}⭐` : p.levelName)),
             el("div", { className: "muted small" }, `${MOOD_TEXT[p.mood]} · ${p.days ? `về nhà ${p.days} ngày` : "mới về nhà"} · của ${p.owner}`),
             el("div", { className: "ck-taste small" }, p.taste
                 ? `🎧 Mê ${p.taste.artist} · đã nghe ${listenTime(p.taste.minutes)}`
@@ -1817,6 +1817,8 @@ function renderPets(g) {
                     if (confirm(`Xoá gu nhạc của ${p.name}? Bé sẽ làm quen lại từ đầu, lịch sử nghe của hai đứa vẫn còn.`)) socket.emit("petTasteReset", { id: p.id });
                 } }, "Xoá gu nhạc")) : null,
             el("div", { className: "ck-progress" }, fill),
+            el("div", { className: "muted small" }, `Cấp ${p.level + 1}/${p.levelCount} · còn ${p.next.xp} điểm lên ${p.next.name} (+${p.next.gift} xu)`),
+            petLadder(p, g.petLevels),
             statBar("No bụng", p.full, "full"),
             statBar("Vui vẻ", p.happy, "happy"),
             el("div", { className: "ck-care-row" },
@@ -1827,7 +1829,30 @@ function renderPets(g) {
             wardrobe(p));
     });
     return [walletBar(g), el("div", { className: "ck-pet-grid" }, ...cards),
-        el("p", { className: "muted small ck-pet-hint" }, "Cho ăn khi bé đói (khoảng 1 ngày 1 bữa), chơi mỗi giờ một lần. Chăm nhiều thì bé lớn nhanh 🐾")];
+        el("p", { className: "muted small ck-pet-hint" }, "Cho ăn khi bé đói (khoảng 1 ngày 1 bữa), chơi mỗi giờ một lần. Cho ăn +10 điểm, bánh +8, chơi +5. Bé lên cấp thì cả nhà được tặng xu 🐾")];
+}
+
+// Các cấp của bé: cấp chưa tới chỉ hiện bóng đen để ngóng
+const openLadders = new Set();
+function petLadder(p, levels) {
+    const steps = el("div", { className: "ck-ladder" });
+    const fill = () => {
+        if (steps.childElementCount) return;
+        steps.append(...levels.map((l, i) => {
+            const art = el("div", { className: "ck-ladder-art" });
+            art.innerHTML = petSvg(p.kind, p.color, i, "happy", i <= p.level ? p.wear : {});     // SVG từ số liệu cố định trong pet-art.js
+            return el("div", { className: `ck-ladder-step ${i > p.level ? "locked" : i === p.level ? "now" : ""}` },
+                art, el("strong", {}, l.name), el("span", { className: "muted" }, i > p.level ? `${l.at} điểm` : i === p.level ? "Đang ở đây" : "Đã qua"),
+                el("span", { className: "muted" }, l.perk));
+        }));
+        requestAnimationFrame(() => { steps.scrollLeft = Math.max(0, p.level - 1) * 120; });     // mở ra là thấy cấp hiện tại
+    };
+    const box = el("details", { className: "ck-ladder-box", open: openLadders.has(p.id) }, el("summary", { className: "small" }, "Xem các cấp của bé"), steps);
+    if (box.open) fill();
+    box.ontoggle = () => {
+        if (box.open) { openLadders.add(p.id); fill(); } else openLadders.delete(p.id);
+    };
+    return box;
 }
 
 const WEAR_ICON = { bow: "🎀", hat: "🥳", glasses: "👓", collar: "🔔" };
@@ -2005,7 +2030,10 @@ socket.on("shopBought", ({ pet, flower, adopted }) => {
         toast("Đã mua, cất vào túi rồi 🛍️");
     }
 });
-socket.on("petCared", ({ id, action }) => { lastCare = { id, action, at: Date.now() }; });
+socket.on("petCared", ({ id, action, grew, found }) => {
+    lastCare = { id, action, grew, at: Date.now() };
+    if (found) toast(`🪙 Bé nhặt được ${found} xu cho bạn nè!`);
+});
 
 // ---------- Thú cưng chạy chơi trong phòng nhạc ----------
 const yardPets = new Map();     // id -> { btn, art, look, x, timer }

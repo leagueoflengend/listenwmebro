@@ -776,8 +776,29 @@ test('shop và thú cưng: mua, cho ăn, cho bánh, chơi có giờ nghỉ, lớ
     pet.xp = 55;
     assert.strictEqual(petsLib.care(g, 'an', pet.id, 'treat', noon + 21 * HOUR).grew, true);
     const view = petsLib.viewPets(g, 'binh', u => u.toUpperCase(), noon + 21 * HOUR);
-    assert.deepStrictEqual([view.pets[0].levelName, view.pets[0].owner, view.wallet.coins], ['Nhỡ nhỡ', 'AN', 0]);
+    assert.deepStrictEqual([view.pets[0].levelName, view.pets[0].owner, view.wallet.coins], ['Nhỡ nhỡ', 'AN', 10]);       // cả nhà được quà lên cấp
     assert.ok(!('played' in view.pets[0]));                       // không gửi dữ liệu thô ra ngoài
+});
+
+test('bé lên nhiều cấp: quà cho cả nhà, cấp cao nhặt được xu, Huyền thoại vẫn lên sao', () => {
+    const g = gardenLib.createGarden(null);
+    const pet = { id: 'be1', kind: 'cat', color: 'cam', name: 'Mướp', owner: 'an', born: noon, xp: 345, full: 50, fullAt: noon, happy: 50, happyAt: noon, played: {} };
+    g.pets.push(pet);
+    // Mốc cũ giữ nguyên nên không bé nào bị tụt cấp
+    assert.deepStrictEqual(petsLib.LEVELS.filter(l => ['Nhỡ nhỡ', 'Trưởng thành'].includes(l.name)).map(l => l.at), [60, 180]);
+    const up = petsLib.care(g, 'binh', 'be1', 'play', noon);
+    assert.deepStrictEqual([up.grew, up.levelName, up.gift, up.found], [true, 'Lanh lợi', 30, 0]);
+    assert.deepStrictEqual([g.wallets.an.coins, g.wallets.binh.coins], [30, 30]);
+    assert.strictEqual(petsLib.care(g, 'an', 'be1', 'play', noon).found, 1);
+    assert.strictEqual(g.wallets.an.coins, 31);
+
+    pet.xp = 2500 + 495;
+    const legend = petsLib.viewPets(g, 'an', u => u, noon).pets[0];
+    assert.deepStrictEqual([legend.level, legend.stars, legend.next], [9, 0, { name: '1 sao', gift: 50, xp: 5 }]);
+    const star = petsLib.care(g, 'binh', 'be1', 'play', noon + 2 * 3600 * 1000);
+    assert.deepStrictEqual([star.grew, star.stars, star.gift, star.found], [false, 1, 50, 5]);
+    const after = petsLib.viewPets(g, 'an', u => u, noon).pets[0];
+    assert.deepStrictEqual([after.stars, after.progress, after.next.name], [1, 0, '2 sao']);
 });
 
 test('thú cưng qua socket: khách không mua được, thu hoạch báo xu cho từng người', () => {

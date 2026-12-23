@@ -773,9 +773,10 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const result = petsLib.care(garden, user.account, raw.id, raw.action, now());
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
-            socket.emit('petCared', { id: result.pet.id, action: raw.action });
+            socket.emit('petCared', { id: result.pet.id, action: raw.action, grew: result.grew || result.stars > 0, found: result.found });
             sendGarden();
-            if (result.grew) notice(`🎉 ${result.pet.name} đã lớn thêm một chút!`);
+            if (result.grew) notice(`🎉 ${result.pet.name} lên cấp ${result.levelName}! Cả nhà được tặng ${result.gift} xu 🪙`);
+            else if (result.stars) notice(`🌟 ${result.pet.name} đạt ${result.stars} sao Huyền thoại! Cả nhà được tặng ${result.gift} xu 🪙`);
         });
 
         // Xoá gu nhạc của một bé để bé làm quen lại từ đầu

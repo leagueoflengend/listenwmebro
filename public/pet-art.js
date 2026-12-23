@@ -43,7 +43,7 @@
         }
     };
     const INK = "#2b2430";
-    const SCALE = [0.72, 0.86, 1];
+    const SCALE = [0.56, 0.66, 0.78, 0.89, 1];      // từ cấp 5 trở lên giữ cỡ trưởng thành, thêm đồ trang trí
 
     function eyes(mood, cat, c) {
         const ink = cat && c.fur === "#3d3d48" ? "#f6e27a" : INK;       // mèo đen mắt vàng
@@ -288,7 +288,7 @@
     // Màu phẳng ấm; khối 3D chỉ bằng một vệt sáng trên lưng và bóng mờ dưới bụng, cắt gọn trong dáng bé.
     // Chân chia 2 nhóm so le (p-leg-a / p-leg-b) để CSS cho bước đi khi bé di chuyển.
     const CAPY_SHAPE = "M44 170 C22 160 20 120 44 100 C62 84 96 80 122 88 C134 82 160 80 172 90 C184 98 186 124 178 134 C172 142 156 142 146 138 C142 150 138 160 130 168 C110 176 66 178 44 170 Z";
-    function capybara(c, mood, wear) {
+    function capybara(c, mood, wear, level) {
         // Chân kiểu dễ thương: cục tròn mập ngắn ló ra dưới bụng, đáy bè, có 2 vạch ngón
         const leg = (x, cls, far) => `<g class="p-leg ${cls}">`
             + `<path d="M${x} 156 h20 v16 c0 7 -4 10 -10 10 c-6 0 -10 -3 -10 -10 Z" fill="${far ? c.dark : c.fur}"/>`
@@ -307,7 +307,7 @@
         // Đồ cho bé theo dáng nghiêng; không đội mũ thì đội trái cam
         const orange = `<g class="capy-orange"><circle cx="150" cy="74" r="11" fill="#fb923c"/><path d="M143 70 q2 -4 6 -4" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".6"/>`
             + `<path d="M150 63 q5 -7 11 -4 q-5 4 -11 4 Z" fill="#4ade80"/></g>`;
-        const onHead = (wear.hat ? `<g transform="translate(50 6)">${hat("capybara")}</g>` : orange)
+        const onHead = (wear.hat ? `<g transform="translate(50 6)">${hat("capybara")}</g>` : level >= 7 ? `<g transform="translate(50 6)">${crown("capybara")}</g>` : orange)
             + (wear.glasses ? `<g fill="rgba(255,255,255,0.25)" stroke="#3b2f2f" stroke-width="2.6"><circle cx="154" cy="100" r="9"/><path d="M145 98 L134 93" fill="none" stroke-linecap="round"/></g>` : "")
             + (wear.bow ? bow("capybara", wear.bow) : "");
         const collarArt = wear.collar ? `<path d="M138 88 C128 106 128 130 136 148" stroke="${WEAR_COLORS[wear.collar] || WEAR_COLORS.do}" stroke-width="6" fill="none" stroke-linecap="round"/>`
@@ -405,10 +405,36 @@ ${collarArt}
         return `<svg viewBox="0 0 120 140" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${plant}${pot}</svg>`;
     };
 
+    // ---------- Ngoại hình theo cấp ----------
+    const spark = (x, y, r, fill) => `<path class="p-spark" d="M${x} ${y - r} Q${x} ${y} ${x + r} ${y} Q${x} ${y} ${x} ${y + r} Q${x} ${y} ${x - r} ${y} Q${x} ${y} ${x} ${y - r} Z" fill="${fill}"/>`;
+    const star = (x, y, r) => {
+        const pts = Array.from({ length: 10 }, (_, i) => {
+            const a = Math.PI * (i / 5 - 0.5), d = i % 2 ? r * 0.48 : r;
+            return `${(x + Math.cos(a) * d).toFixed(1)},${(y + Math.sin(a) * d).toFixed(1)}`;
+        }).join(" ");
+        return `<polygon class="p-spark" points="${pts}" fill="#fbbf24" stroke="#f59e0b" stroke-width="1.5" stroke-linejoin="round"/>`;
+    };
+    function crown(kind) {
+        const y = SPOTS[kind].hatY + 2;
+        return `<path d="M78 ${y} L74 ${y - 25} L88 ${y - 13} L100 ${y - 31} L112 ${y - 13} L126 ${y - 25} L122 ${y} Q100 ${y + 7} 78 ${y} Z" fill="#fbbf24" stroke="#d97706" stroke-width="2" stroke-linejoin="round"/>`
+            + `<circle cx="74" cy="${y - 26}" r="3.5" fill="#fde68a"/><circle cx="100" cy="${y - 32}" r="4" fill="#fde68a"/><circle cx="126" cy="${y - 26}" r="3.5" fill="#fde68a"/>`
+            + `<circle cx="100" cy="${y - 6}" r="4.5" fill="#ec4899"/><circle cx="86" cy="${y - 6}" r="3" fill="#60a5fa"/><circle cx="114" cy="${y - 6}" r="3" fill="#60a5fa"/>`;
+    }
+    const wing = gold => `<path d="M74 144 C52 98 22 82 4 90 C4 108 12 118 22 122 C14 128 18 140 32 144 C32 154 54 160 74 152 Z" fill="${gold ? "#fff3c4" : "#ffffff"}" stroke="${gold ? "#f5c542" : "#bcd3f5"}" stroke-width="2.5" stroke-linejoin="round"/>`
+        + `<path d="M24 121 C40 124 52 132 60 142 M34 143 C46 143 54 146 62 149" stroke="${gold ? "#f5c542" : "#bcd3f5"}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
+    const wings = gold => `<g class="p-wing">${wing(gold)}</g><g transform="translate(200 0) scale(-1 1)"><g class="p-wing">${wing(gold)}</g></g>`;
+    const pacifier = (x, y) => `<ellipse cx="${x}" cy="${y}" rx="11" ry="7.5" fill="#7dd3fc" stroke="#38a3d8" stroke-width="1.5"/><circle cx="${x}" cy="${y}" r="4" fill="#fff"/><path d="M${x - 5} ${y + 6} a5 5 0 0 0 10 0" stroke="#f9a8d4" stroke-width="3" fill="none"/>`;
+    const aura = `<g class="p-aura"><circle cx="100" cy="104" r="94" fill="#fbbf24" opacity=".12"/><circle cx="100" cy="104" r="78" fill="#fde68a" opacity=".16"/><circle cx="100" cy="104" r="60" fill="#fff7d6" opacity=".2"/></g>`;
+    function around(level) {
+        if (level === 5) return spark(28, 62, 10, "#fde68a") + spark(174, 50, 12, "#f9a8d4") + spark(182, 108, 7, "#c4b5fd");
+        if (level >= 6) return star(24, 58, 11) + star(178, 46, 12) + star(186, 100, 7) + spark(16, 92, 7, "#f9a8d4") + spark(154, 22, 8, "#fde68a");
+        return "";
+    }
+
     window.PET_COLORS = PALETTES;
     window.WEAR_COLORS = WEAR_COLORS;
     // wear: { bow: 'hong', hat: true, glasses: true, collar: 'do' }
-    window.petSvg = (kind, color, level = 2, mood = "ok", wear = {}) => {
+    window.petSvg = (kind, color, level = 4, mood = "ok", wear = {}) => {
         if (!PALETTES[kind]) kind = "dog";
         const palette = PALETTES[kind];
         const key = Object.hasOwn(palette, color) ? color : Object.keys(palette)[0];
@@ -416,16 +442,23 @@ ${collarArt}
         const s = SCALE[Math.max(0, Math.min(SCALE.length - 1, level))];
         let art;
         if (kind === "capybara") {
-            art = capybara(c, mood, wear);              // dáng nghiêng tự đặt đồ cho bé
+            art = capybara(c, mood, wear, level);       // dáng nghiêng tự đặt đồ cho bé
+            if (level >= 8) art += `<g transform="translate(22 -34)"><g class="p-wing">${wing(level >= 9)}</g></g>`;
+            if (level === 0 && mood !== "hungry") art += pacifier(176, 130);
         } else {
             // Đồ trên đầu nằm trong nhóm đầu để nghiêng theo đầu; vòng cổ nằm ngoài
-            const onHead = (wear.glasses ? glasses() : "") + (wear.hat ? hat(kind) : "") + (wear.bow ? bow(kind, wear.bow) : "");
+            const onHead = (wear.glasses ? glasses() : "") + (wear.hat ? hat(kind) : level >= 7 ? crown(kind) : "")
+                + (level === 0 && mood !== "hungry" ? pacifier(100, 117) : "") + (wear.bow ? bow(kind, wear.bow) : "");
             const draw = { dog, cat, rabbit, hamster, fox, penguin, panda }[kind];
-            art = draw(c, mood, onHead) + (wear.collar ? collar(wear.collar) : "");
+            art = draw(c, mood, onHead);
+            // Bé nhỏ thì đầu to hơn thân (nhóm đầu luôn vẽ sau cùng nên đóng thêm một thẻ là đủ)
+            const big = [1.2, 1.13, 1.06][level];
+            if (big) art = art.replace('<g class="p-head">', `<g transform="translate(${100 - 100 * big} ${130 - 130 * big}) scale(${big})"><g class="p-head">`) + "</g>";
+            art = (level >= 8 ? wings(level >= 9) : "") + art + (wear.collar ? collar(wear.collar) : "");
         }
         // Bé nhìn nghiêng có class "pet-side" để phòng nhạc lật hình theo hướng đi
         return `<svg ${kind === "capybara" ? `class="pet-side" ` : ""}viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-<ellipse cx="100" cy="188" rx="${54 * s}" ry="${8 * s}" fill="#000" opacity=".18"/>
+<ellipse cx="100" cy="188" rx="${54 * s}" ry="${8 * s}" fill="#000" opacity=".18"/>${level >= 9 ? aura : ""}${around(level)}
 <g class="p-body" transform="translate(${100 - 100 * s} ${190 - 190 * s}) scale(${s})">${art}</g></svg>`;
     };
 })();

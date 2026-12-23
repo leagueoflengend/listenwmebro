@@ -50,11 +50,23 @@ const SHOP = [
         note: `Tưới ${f.waters} lần là nở, hái được ${f.reward} xu`
     }))
 ];
+// gift: xu tặng mỗi người chăm bé khi bé lên cấp. Ngoại hình từng cấp vẽ trong public/pet-art.js
 const LEVELS = [
-    { at: 0, name: 'Bé con' },
-    { at: 60, name: 'Nhỡ nhỡ' },
-    { at: 180, name: 'Trưởng thành' }
+    { at: 0, name: 'Sơ sinh', gift: 0, perk: 'Bé xíu, ngậm ti giả' },
+    { at: 25, name: 'Bé con', gift: 5, perk: 'Bỏ ti giả, đầu vẫn to' },
+    { at: 60, name: 'Nhỡ nhỡ', gift: 10, perk: 'Lớn hơn một khúc' },
+    { at: 110, name: 'Thiếu niên', gift: 15, perk: 'Sắp lớn hẳn rồi' },
+    { at: 180, name: 'Trưởng thành', gift: 20, perk: 'Lớn hết cỡ' },
+    { at: 350, name: 'Lanh lợi', gift: 30, perk: 'Lấp lánh, biết nhặt xu khi chơi' },
+    { at: 600, name: 'Ngôi sao', gift: 50, perk: 'Sao vàng bay quanh, nhặt 2 xu' },
+    { at: 1000, name: 'Quý tộc', gift: 80, perk: 'Đội vương miện, nhặt 3 xu' },
+    { at: 1600, name: 'Thiên thần', gift: 120, perk: 'Mọc cánh, nhặt 4 xu' },
+    { at: 2500, name: 'Huyền thoại', gift: 200, perk: 'Hào quang rực rỡ, nhặt 5 xu' }
 ];
+const ADULT = LEVELS.findIndex(l => l.name === 'Trưởng thành');
+const STAR_XP = 500;            // Huyền thoại rồi thì cứ 500 điểm được thêm một sao, không có điểm dừng
+const STAR_GIFT = 50;
+const starsOf = xp => Math.max(0, Math.floor((xp - LEVELS[LEVELS.length - 1].at) / STAR_XP));
 
 const clamp = n => Math.max(0, Math.min(100, Math.round(n)));
 const wallet = (garden, username) => {
@@ -206,7 +218,9 @@ function care(garden, username, petId, action, time = Date.now()) {
     const pet = findPet(garden, petId);
     if (!pet) return { error: 'Không tìm thấy bé này' };
     const w = wallet(garden, username);
-    const levelBefore = levelOf(pet.xp);
+    const xpBefore = pet.xp;
+    const levelBefore = levelOf(xpBefore);
+    let found = 0;
     if (action === 'feed') {
         if (w.food < 1) return { error: 'Hết thức ăn rồi, ghé Shop mua thêm nhé 🛍️' };
         if (fullnessOf(pet, time) >= 90) return { error: `${pet.name} no căng bụng rồi 😋` };
@@ -227,10 +241,18 @@ function care(garden, username, petId, action, time = Date.now()) {
         pet.played[username] = time;
         pet.happy = clamp(happinessOf(pet, time) + 25); pet.happyAt = time;
         pet.xp += 5;
+        found = Math.max(0, levelBefore - ADULT);        // bé cấp cao đi chơi nhặt được xu
+        w.coins += found;
     } else {
         return { error: 'Không hiểu thao tác' };
     }
-    return { pet, grew: levelOf(pet.xp) > levelBefore };
+    const level = levelOf(pet.xp);
+    const newStars = starsOf(pet.xp) - starsOf(xpBefore);
+    let gift = newStars * STAR_GIFT;
+    for (let i = levelBefore + 1; i <= level; i++) gift += LEVELS[i].gift;
+    // Quà lên cấp chia cho cả nhà: chủ của bé và những ai từng chơi với bé
+    if (gift) for (const who of new Set([username, pet.owner, ...Object.keys(pet.played)])) wallet(garden, who).coins += gift;
+    return { pet, grew: level > levelBefore, levelName: LEVELS[level].name, stars: newStars > 0 ? starsOf(pet.xp) : 0, gift, found };
 }
 
 function levelOf(xp) {
@@ -263,13 +285,17 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
             colors: pet ? PET_KINDS[pet].colors : slot ? WEAR[slot].colors : []
         })),
         maxPets: MAX_PETS,
+        petLevels: LEVELS,
         flowers: flowersLib.viewFlowers(garden, displayName, time),
         maxFlowers: flowersLib.MAX_FLOWERS,
         pets: garden.pets.map(p => {
             const full = fullnessOf(p, time);
             const happy = happinessOf(p, time);
             const level = levelOf(p.xp);
-            const next = LEVELS[level + 1];
+            const stars = starsOf(p.xp);
+            // Hết cấp thì đích tiếp theo là ngôi sao kế
+            const from = LEVELS[level + 1] ? LEVELS[level].at : LEVELS[level].at + stars * STAR_XP;
+            const next = LEVELS[level + 1] || { at: from + STAR_XP, name: `${stars + 1} sao`, gift: STAR_GIFT };
             const lastPlay = viewer ? p.played[viewer] || 0 : 0;
             return {
                 id: p.id,
@@ -281,7 +307,9 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
                 level,
                 levelName: LEVELS[level].name,
                 levelCount: LEVELS.length,
-                progress: next ? (p.xp - LEVELS[level].at) / (next.at - LEVELS[level].at) : 1,
+                stars,
+                progress: (p.xp - from) / (next.at - from),
+                next: { name: next.name, gift: next.gift, xp: next.at - p.xp },
                 full,
                 happy,
                 mood: moodOf(full, happy),
@@ -293,4 +321,4 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
     };
 }
 
-module.exports = { harvest, harvestReady, buy, care, cheer, wear, adminGive, adminTake, adminRipen, ADMIN_MAX, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, FRUIT_AT, REGROW, MAX_PETS };
+module.exports = { harvest, harvestReady, buy, care, cheer, wear, adminGive, adminTake, adminRipen, ADMIN_MAX, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, STAR_XP, FRUIT_AT, REGROW, MAX_PETS };

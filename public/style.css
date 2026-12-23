@@ -1776,3 +1776,27 @@ body.checkin-open .eq span { animation-play-state: paused; }
     .toasts .toast, .checkin.enter .ck-card { animation: none; }
     #backdrop canvas, .ck-entry-photo img, .ck-recap-photos button { transition: none; }
 }
+
+/* Cấp của thú cưng */
+.ck-level.lv5, .ck-level.lv6 { color: #b45309; background: rgba(251, 191, 36, 0.24); }
+.ck-level.lv7, .ck-level.lv8 { color: #7c3aed; background: rgba(139, 124, 246, 0.22); }
+:root:not(.light) .ck-level.lv5, :root:not(.light) .ck-level.lv6 { color: #fcd34d; }
+:root:not(.light) .ck-level.lv7, :root:not(.light) .ck-level.lv8 { color: #c4b5fd; }
+.ck-level.lv9 { color: #fff; background: linear-gradient(135deg, #b45309, #be185d); }
+.ck-pet-head .ck-level { flex: none; }
+.ck-ladder-box summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.ck-ladder { display: flex; gap: 8px; margin-top: 6px; padding-bottom: 8px; overflow-x: auto; scroll-snap-type: x proximity; }
+.ck-ladder-step { flex: 0 0 112px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; border-radius: 16px; font-size: 12px; text-align: center; background: var(--raised); border: 1px solid transparent; }
+.ck-ladder-step.now { border-color: var(--pink); }
+.ck-ladder-art { height: 84px; }
+.ck-ladder-art svg { height: 100%; display: block; }
+.ck-ladder-step.locked .ck-ladder-art { filter: brightness(0); opacity: 0.35; }
+:root:not(.light) .ck-ladder-step.locked .ck-ladder-art { filter: brightness(0) invert(1); opacity: 0.22; }
+.ck-pet-art .p-wing { transform-origin: 74px 148px; animation: petFlap 1.6s ease-in-out infinite; }
+.ck-pet-art .p-spark { transform-box: fill-box; transform-origin: center; animation: petTwinkle 2.2s ease-in-out infinite; }
+.ck-pet-art .p-spark:nth-of-type(even) { animation-delay: -1.1s; }
+.ck-pet-art.leveled svg { animation: petLevelUp 1.1s var(--ease); }
+@keyframes petFlap { 50% { transform: rotate(9deg); } }
+@keyframes petTwinkle { 50% { transform: scale(0.6); opacity: 0.5; } }
+@keyframes petLevelUp { 0% { transform: scale(0.7); } 40% { transform: scale(1.14) rotate(-4deg); } 70% { transform: scale(0.97) rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { .ck-pet-art .p-wing, .ck-pet-art .p-spark, .ck-pet-art.leveled svg { animation: none; } }
