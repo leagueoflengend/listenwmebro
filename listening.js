@@ -23,7 +23,8 @@ function createListening(saved, time = Date.now()) {
 }
 
 // ---------- Đoán tên ca sĩ ----------
-const plain = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+// NFKD: đưa cả chữ kiểu (𝙼𝚘𝚘𝚗, 𝓜𝓸𝓸𝓷, Ｍｏｏｎ) về chữ thường
+const plain = text => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const cleanChannel = channel => channel
     .replace(/\s+-\s+Topic$/i, '')
     .replace(/VEVO$/i, '')
@@ -44,6 +45,8 @@ function artistOf(title = '', channel = '') {
         const first = parts[0].replace(/\s*[([].*$/, '').replace(/\s+(ft|feat|x)\b\.?.*$/i, '').trim();
         if (first && !notArtist(first)) return first.slice(0, 60);
     }
+    // Không biết kênh thì thử kiểu "Ca sĩ 2026 Playlist"
+    if (!name) return title.match(/^\s*(.+?)\s+(?:19|20)\d\d\s+playlist\b/i)?.[1].slice(0, 60) || '';
     return name.slice(0, 60);
 }
 // Ca sĩ của một bài đã ghi; bài lỡ ghi tên kênh ở trên thì đoán lại từ tiêu đề

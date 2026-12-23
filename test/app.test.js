@@ -1270,6 +1270,9 @@ test('kênh đăng lại đã lỡ ghi làm ca sĩ thì bé không mê, tổng k
     assert.strictEqual(listeningLib.tasteOf(data, pet, noon), null);
     const r = listeningLib.recap(data, gardenLib.createGarden(null), '2026', undefined, noon);
     assert.deepStrictEqual([r.minutes, r.topSongs[0].artist, r.topArtists], [60, '', []]);
+    data.songs[song(1).id] = { title: 'Olivia Rodrigo 2026 Playlist 🌸', artist: '𝙼𝚘𝚘𝚗 𝙸𝚗 𝙻𝚒𝚋𝚛𝚊' };     // tên kênh viết bằng ký tự kiểu
+    assert.strictEqual(listeningLib.tasteOf(data, pet, noon).artist, 'Olivia Rodrigo');
+    assert.strictEqual(listeningLib.artistOf('Nhạc chill', '𝙼𝚘𝚘𝚗 𝙸𝚗 𝙻𝚒𝚋𝚛𝚊'), '');
     data.songs[song(1).id].title = 'MIN - Bài 1';
     assert.strictEqual(listeningLib.tasteOf(data, pet, noon).artist, 'MIN');
 });
