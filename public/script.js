@@ -1810,9 +1810,9 @@ function renderPets(g) {
             el("div", { className: "muted small" }, `${MOOD_TEXT[p.mood]} · ${p.days ? `về nhà ${p.days} ngày` : "mới về nhà"} · của ${p.owner}`),
             el("div", { className: "ck-taste small" }, p.taste
                 ? `🎧 Mê ${p.taste.artist} · đã nghe ${listenTime(p.taste.minutes)}`
-                : "🎧 Chưa có gu nhạc, mở nhạc nhiều cho bé nghe nhé"),
+                : `🎧 Chưa có gu nhạc, bé sẽ mê theo nhạc ${p.owner} chọn`),
             p.taste ? el("div", { className: "ck-taste-why muted small" },
-                p.taste.song ? el("span", {}, `Nghe nhiều nhất: ${p.taste.song}`) : null,
+                p.taste.song ? el("span", {}, `${p.owner} hay chọn: ${p.taste.song}`) : null,
                 el("button", { type: "button", className: "link-btn", onclick: () => {
                     if (confirm(`Xoá gu nhạc của ${p.name}? Bé sẽ làm quen lại từ đầu, lịch sử nghe của hai đứa vẫn còn.`)) socket.emit("petTasteReset", { id: p.id });
                 } }, "Xoá gu nhạc")) : null,

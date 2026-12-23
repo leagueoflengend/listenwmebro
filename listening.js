@@ -12,14 +12,29 @@ const VIDEO_RE = /^[\w-]{11}$/;
 
 const isObject = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
-function createListening(saved, time = Date.now()) {
-    return {
+// pickedBy: videoId -> tài khoản đã thêm bài; dùng một lần để chia lịch sử cũ (chưa ghi ai chọn bài) cho từng người
+function createListening(saved, time = Date.now(), pickedBy = new Map()) {
+    const data = {
         since: typeof saved?.since === 'string' ? saved.since : vnDate(time),
         days: isObject(saved?.days) ? saved.days : {},      // nghe chung: { ngày: { videoId: giây } }, giữ mãi
-        alone: isObject(saved?.alone) ? saved.alone : {},   // nghe một mình: chỉ để tính gu của bé, giữ 30 ngày
+        picks: isObject(saved?.picks) ? saved.picks : {},   // { ngày: { tài khoản: { videoId: giây } } }: nhạc từng người chọn, để tính gu của bé, giữ 30 ngày
         songs: isObject(saved?.songs) ? saved.songs : {},   // videoId -> { title, artist }
         late: isObject(saved?.late) ? saved.late : {}       // năm -> { at, id, minute }: lúc nghe chung khuya nhất
     };
+    if (saved && !isObject(saved.picks)) {
+        for (const book of [saved.days, saved.alone]) {
+            for (const [day, songs] of Object.entries(book || {})) {
+                for (const [id, sec] of Object.entries(songs)) if (pickedBy.get(id)) addPick(data, day, pickedBy.get(id), id, sec);
+            }
+        }
+    }
+    return data;
+}
+
+function addPick(data, day, by, id, seconds) {
+    const people = data.picks[day] ||= {};
+    if (!Object.hasOwn(people, by)) people[by] = {};
+    people[by][id] = Math.round(((people[by][id] || 0) + seconds) * 10) / 10;
 }
 
 // ---------- Đoán tên ca sĩ ----------
@@ -63,15 +78,17 @@ const nightMinute = time => {
     return (minutes - 18 * 60 + 1440) % 1440;
 };
 
+// song.by: tài khoản đã thêm bài (không có thì không tính vào gu của bé nào)
 function record(data, song, seconds, together, time = Date.now()) {
     if (!song || !VIDEO_RE.test(song.id) || !(seconds > 0)) return;
     const today = vnDate(time);
-    const book = together ? data.days : data.alone;
-    if (!book[today]) {
-        prune(data, today, time);
-        book[today] = {};
+    if (!together && !song.by) return;
+    if (!(together ? data.days : data.picks)[today]) prune(data, today, time);
+    if (song.by) addPick(data, today, song.by, song.id, seconds);
+    if (together) {
+        const songs = data.days[today] ||= {};
+        songs[song.id] = Math.round(((songs[song.id] || 0) + seconds) * 10) / 10;
     }
-    book[today][song.id] = Math.round(((book[today][song.id] || 0) + seconds) * 10) / 10;
     const old = data.songs[song.id];
     data.songs[song.id] = { title: song.title, artist: song.artist || old?.artist || artistOf(song.title) };
 
@@ -81,17 +98,21 @@ function record(data, song, seconds, together, time = Date.now()) {
     if (minute < 12 * 60 && minute > (data.late[year]?.minute ?? -1)) data.late[year] = { at: time, id: song.id, minute };
 }
 
-// Sang ngày mới thì dọn: bài nghe lướt, lịch sử nghe một mình đã cũ, tên bài không còn dùng
+// Sang ngày mới thì dọn: bài nghe lướt, nhạc từng người chọn đã cũ, tên bài không còn dùng
 function prune(data, today, time) {
     const oldest = vnDate(time - TASTE_DAYS * DAY);
-    for (const day of Object.keys(data.alone)) if (day < oldest) delete data.alone[day];
+    for (const day of Object.keys(data.picks)) if (day < oldest) delete data.picks[day];
     const used = new Set(Object.values(data.late).map(l => l.id));
-    for (const book of [data.days, data.alone]) {
-        for (const [day, songs] of Object.entries(book)) {
-            if (day < today) for (const [id, sec] of Object.entries(songs)) if (sec < KEEP_MIN) delete songs[id];
-            if (!Object.keys(songs).length) delete book[day];
-            else Object.keys(songs).forEach(id => used.add(id));
-        }
+    const clean = (book, key, day) => {
+        const songs = book[key];
+        if (day < today) for (const [id, sec] of Object.entries(songs)) if (sec < KEEP_MIN) delete songs[id];
+        if (!Object.keys(songs).length) delete book[key];
+        else Object.keys(songs).forEach(id => used.add(id));
+    };
+    for (const day of Object.keys(data.days)) clean(data.days, day, day);
+    for (const [day, people] of Object.entries(data.picks)) {
+        for (const who of Object.keys(people)) clean(people, who, day);
+        if (!Object.keys(people).length) delete data.picks[day];
     }
     for (const id of Object.keys(data.songs)) if (!used.has(id)) delete data.songs[id];
 }
@@ -106,45 +127,39 @@ function songOfDay(data, day) {
 }
 
 // ---------- Gu nhạc của thú cưng ----------
-// Mỗi bé hợp mỗi ca sĩ một mức khác nhau (0,7 – 1,3), nên các bé nghe chung vẫn có gu riêng
+// Bé của ai thì mê theo nhạc người đó chọn (thêm vào hàng đợi).
+// Mỗi bé hợp mỗi ca sĩ một mức khác nhau (0,7 – 1,3), nên các bé cùng chủ vẫn có gu riêng
 function affinity(petId, key) {
     let h = 2166136261;
     for (const ch of petId + key) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
     return 0.7 + ((h >>> 0) % 1000) / 1000 * 0.6;
 }
 
+const picksOf = (data, day, who) => (Object.hasOwn(data.picks[day] || {}, who) ? data.picks[day][who] : {});
+
 // Xoá gu của bé: từ giờ tính lại từ đầu. Lịch sử nghe (bài của ngày, tổng kết) vẫn giữ nguyên,
 // nên phải nhớ hôm nay đã nghe bao nhiêu để trừ ra.
 function resetTaste(data, pet, time = Date.now()) {
     const day = vnDate(time);
-    const heard = {};
-    for (const book of [data.days, data.alone]) {
-        for (const [id, sec] of Object.entries(book[day] || {})) heard[id] = (heard[id] || 0) + sec;
-    }
-    pet.tasteReset = { day, heard };
+    pet.tasteReset = { day, heard: { ...picksOf(data, day, pet.owner) } };
 }
 
-// Trả về null hoặc { artist, minutes, songs: [id] }. Chỉ tính nhạc phát từ ngày bé về nhà (hoặc từ lần xoá gu gần nhất).
+// Trả về null hoặc { artist, minutes, songs: [id] }. Chỉ tính nhạc chủ của bé chọn, từ ngày bé về nhà (hoặc từ lần xoá gu gần nhất).
 function tasteOf(data, pet, time = Date.now()) {
     const reset = pet.tasteReset;
     const from = [vnDate(pet.born), vnDate(time - (TASTE_DAYS - 1) * DAY), reset?.day || ''].sort().pop();
-    const skip = new Map(Object.entries(reset?.heard || {}));      // phần đã nghe trước lúc xoá, trong chính ngày xoá
     const artists = new Map();
-    for (const book of [data.days, data.alone]) {
-        for (const [day, songs] of Object.entries(book)) {
-            if (day < from) continue;
-            for (const [id, total] of Object.entries(songs)) {
-                const old = day === reset?.day ? Math.min(total, skip.get(id) || 0) : 0;
-                if (old) skip.set(id, skip.get(id) - old);
-                const sec = total - old;
-                const artist = artistIn(data, id);
-                if (!artist || sec <= 0) continue;
-                const key = artistKey(artist);
-                const a = artists.get(key) || { key, artist, seconds: 0, songs: new Map() };
-                a.seconds += sec;
-                a.songs.set(id, (a.songs.get(id) || 0) + sec);
-                artists.set(key, a);
-            }
+    for (const day of Object.keys(data.picks)) {
+        if (day < from) continue;
+        for (const [id, total] of Object.entries(picksOf(data, day, pet.owner))) {
+            const sec = total - (day === reset?.day ? reset.heard[id] || 0 : 0);    // bỏ phần đã nghe trước lúc xoá gu
+            const artist = artistIn(data, id);
+            if (!artist || sec <= 0) continue;
+            const key = artistKey(artist);
+            const a = artists.get(key) || { key, artist, seconds: 0, songs: new Map() };
+            a.seconds += sec;
+            a.songs.set(id, (a.songs.get(id) || 0) + sec);
+            artists.set(key, a);
         }
     }
     const best = [...artists.values()]

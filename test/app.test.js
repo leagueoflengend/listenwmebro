@@ -1237,7 +1237,7 @@ test('lịch sử nghe: bài của ngày, dọn bài nghe lướt, đêm khuya n
     assert.strictEqual(listeningLib.songOfDay(data, '2026-01-10'), null);       // chưa đủ 1 phút
     listeningLib.record(data, a, 130, true, noon);
     listeningLib.record(data, b, 20, true, noon);
-    listeningLib.record(data, b, 9999, false, noon);                            // nghe một mình không tính
+    listeningLib.record(data, { ...b, by: 'an' }, 9999, false, noon);                            // nghe một mình không tính
     assert.deepStrictEqual(listeningLib.songOfDay(data, '2026-01-10'), { id: a.id, title: 'Bài 1', artist: 'Đen', minutes: 3 });
 
     const late = Date.UTC(2026, 0, 10, 19, 14);     // 02:14 ngày 11 giờ VN
@@ -1249,7 +1249,7 @@ test('lịch sử nghe: bài của ngày, dọn bài nghe lướt, đêm khuya n
 
     // Quá 30 ngày thì bỏ lịch sử nghe một mình, giữ lịch sử nghe chung
     listeningLib.record(data, a, 60, true, noon + 40 * DAY);
-    assert.deepStrictEqual(data.alone, {});
+    assert.deepStrictEqual(data.picks, {});
     assert.ok(data.days['2026-01-10']);
     // Lưu rồi tải lại vẫn như cũ
     assert.deepStrictEqual(listeningLib.createListening(JSON.parse(JSON.stringify(data)), noon + 90 * DAY), data);
@@ -1257,25 +1257,25 @@ test('lịch sử nghe: bài của ngày, dọn bài nghe lướt, đêm khuya n
 
 test('gu nhạc của bé: đủ 20 phút, chỉ tính từ ngày về nhà và 30 ngày gần nhất', () => {
     const data = listeningLib.createListening(null, noon);
-    const pet = { id: 'abc', born: noon };
-    listeningLib.record(data, { ...song(1), artist: 'Đen' }, 19 * 60, true, noon);
+    const pet = { id: 'abc', owner: 'an', born: noon };
+    listeningLib.record(data, { ...song(1), artist: 'Đen', by: 'an' }, 19 * 60, true, noon);
     assert.strictEqual(listeningLib.tasteOf(data, pet, noon), null);
-    listeningLib.record(data, { ...song(2), artist: 'ĐEN' }, 60, false, noon);
+    listeningLib.record(data, { ...song(2), artist: 'ĐEN', by: 'an' }, 60, false, noon);
     assert.deepStrictEqual(listeningLib.tasteOf(data, pet, noon), { artist: 'Đen', minutes: 20, songs: [song(1).id, song(2).id] });
-    assert.strictEqual(listeningLib.tasteOf(data, { id: 'moi', born: noon + DAY }, noon + DAY), null);
+    assert.strictEqual(listeningLib.tasteOf(data, { id: 'moi', owner: 'an', born: noon + DAY }, noon + DAY), null);
     assert.strictEqual(listeningLib.tasteOf(data, pet, noon + 31 * DAY), null);
 });
 
 test('xoá gu của bé: quên nhạc cũ kể cả hôm nay, lịch sử nghe vẫn còn', () => {
     const data = listeningLib.createListening(null, noon);
-    const pet = { id: 'abc', born: noon - DAY };
-    const s = { ...song(1), artist: 'Đen' };
+    const pet = { id: 'abc', owner: 'an', born: noon - DAY };
+    const s = { ...song(1), artist: 'Đen', by: 'an' };
     listeningLib.record(data, s, 1800, true, noon - DAY);
     listeningLib.record(data, s, 1000, true, noon);
     listeningLib.record(data, s, 1000, false, noon);
     listeningLib.resetTaste(data, pet, noon);
     assert.strictEqual(listeningLib.tasteOf(data, pet, noon), null);
-    assert.ok(listeningLib.tasteOf(data, { id: 'khac', born: noon - DAY }, noon));      // bé khác không đổi
+    assert.ok(listeningLib.tasteOf(data, { id: 'khac', owner: 'an', born: noon - DAY }, noon));      // bé khác không đổi
     assert.strictEqual(data.days['2026-01-10'][s.id], 1000);
     listeningLib.record(data, s, 600, true, noon);
     listeningLib.record(data, s, 540, false, noon);
@@ -1286,16 +1286,41 @@ test('xoá gu của bé: quên nhạc cũ kể cả hôm nay, lịch sử nghe v
 
 test('kênh đăng lại đã lỡ ghi làm ca sĩ thì bé không mê, tổng kết không tính', () => {
     const data = listeningLib.createListening(null, noon);
-    const pet = { id: 'abc', born: noon };
-    listeningLib.record(data, { ...song(1), artist: 'moon in libra' }, 3600, true, noon);
+    const pet = { id: 'abc', owner: 'an', born: noon };
+    listeningLib.record(data, { ...song(1), artist: 'moon in libra', by: 'an' }, 3600, true, noon);
     assert.strictEqual(listeningLib.tasteOf(data, pet, noon), null);
     const r = listeningLib.recap(data, gardenLib.createGarden(null), '2026', undefined, noon);
     assert.deepStrictEqual([r.minutes, r.topSongs[0].artist, r.topArtists], [60, '', []]);
-    data.songs[song(1).id] = { title: 'Olivia Rodrigo 2026 Playlist 🌸', artist: '𝙼𝚘𝚘𝚗 𝙸𝚗 𝙻𝚒𝚋𝚛𝚊' };     // tên kênh viết bằng ký tự kiểu
+    data.songs[song(1).id] = { title: 'Olivia Rodrigo 2026 Playlist 🌸', artist: '𝙼𝚘𝚘𝚗 𝙸𝚗 𝙻𝚒𝚋𝚛𝚊', by: 'an' };     // tên kênh viết bằng ký tự kiểu
     assert.strictEqual(listeningLib.tasteOf(data, pet, noon).artist, 'Olivia Rodrigo');
     assert.strictEqual(listeningLib.artistOf('Nhạc chill', '𝙼𝚘𝚘𝚗 𝙸𝚗 𝙻𝚒𝚋𝚛𝚊'), '');
     data.songs[song(1).id].title = 'MIN - Bài 1';
     assert.strictEqual(listeningLib.tasteOf(data, pet, noon).artist, 'MIN');
+});
+
+test('bé của ai thì mê theo nhạc người đó chọn, lịch sử cũ được chia lại', () => {
+    const data = listeningLib.createListening(null, noon);
+    const mine = { id: 'a', owner: 'an', born: noon };
+    const theirs = { id: 'b', owner: 'binh', born: noon };
+    listeningLib.record(data, { ...song(1), artist: 'Đen', by: 'an' }, 1800, true, noon);
+    assert.strictEqual(listeningLib.tasteOf(data, theirs, noon), null);
+    listeningLib.record(data, { ...song(2), artist: 'MIN', by: 'binh' }, 5400, true, noon);
+    listeningLib.record(data, { ...song(3), artist: 'Lạ' }, 9000, true, noon);       // khách thêm thì không tính cho bé nào
+    assert.strictEqual(listeningLib.tasteOf(data, mine, noon).artist, 'Đen');
+    assert.strictEqual(listeningLib.tasteOf(data, theirs, noon).artist, 'MIN');
+
+    const { picks, ...old } = JSON.parse(JSON.stringify(data));
+    old.alone = { '2026-01-10': { [song(1).id]: 600 } };
+    const moved = listeningLib.createListening(old, noon, new Map([[song(1).id, 'an'], [song(2).id, 'binh']]));
+    assert.strictEqual(listeningLib.tasteOf(moved, mine, noon).minutes, 40);
+    assert.strictEqual(listeningLib.tasteOf(moved, theirs, noon).artist, 'MIN');
+    assert.ok(!('alone' in moved));
+
+    const room = new Room(() => noon);
+    room.add(song(1), 'An', 'an');
+    room.add(song(2), 'An', 'an');
+    assert.ok(!('by' in room.playback().current) && !('by' in room.queueState().queue[0]));     // không lộ tên đăng nhập
+    assert.strictEqual(room.snapshot().queue[0].by, 'an');
 });
 
 test('tổng kết năm: cộng đúng năm, ảnh nhiều cảm xúc lên trước', () => {
@@ -1338,8 +1363,8 @@ test('nghe chung qua socket: cần 2 tài khoản, bé xin bài và được chi
         return send;
     };
     const a = enter('a', 'an');
-    room.add({ ...song(1), artist: 'Đen' }, 'An');
-    room.add({ ...song(2), artist: 'Đen' }, 'An');
+    room.add({ ...song(1), artist: 'Đen' }, 'An', 'an');
+    room.add({ ...song(2), artist: 'Đen' }, 'An', 'an');
     run(300);
     assert.deepStrictEqual(saves.at(-1).days, {});              // mới có một mình An
     const guest = connect('k');

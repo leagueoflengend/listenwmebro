@@ -4,6 +4,8 @@
 const MAX_QUEUE = 200;
 const MAX_RECENT = 30;
 
+const publicItem = ({ by, ...item }) => item;
+
 class Room {
     constructor(now = Date.now) {
         this.now = now;
@@ -22,12 +24,13 @@ class Room {
         return this.playing ? this.time + (this.now() - this.updatedAt) / 1000 : this.time;
     }
 
+    // `by` (tên đăng nhập của người thêm) chỉ dùng trong server, không gửi ra ngoài
     playback() {
-        return { turn: this.turn, current: this.current, playing: this.playing, time: this.position() };
+        return { turn: this.turn, current: this.current && publicItem(this.current), playing: this.playing, time: this.position() };
     }
 
     queueState() {
-        return { queue: this.queue, loop: this.loop };
+        return { queue: this.queue.map(publicItem), loop: this.loop };
     }
 
     // Những gì cần lưu để khôi phục sau khi server khởi động lại
@@ -51,9 +54,10 @@ class Room {
     }
 
     // Trả về { item, started } hoặc null nếu hàng đợi đã đầy.
-    add({ id, title, note = '', artist = '' }, addedBy) {
+    // by: tài khoản của người thêm, để tính gu nhạc của thú cưng
+    add({ id, title, note = '', artist = '' }, addedBy, by = null) {
         if (this.queue.length >= MAX_QUEUE) return null;
-        const item = { uid: this.nextUid++, id, title, addedBy, ...(note ? { note } : {}), ...(artist ? { artist } : {}) };
+        const item = { uid: this.nextUid++, id, title, addedBy, ...(note ? { note } : {}), ...(artist ? { artist } : {}), ...(by ? { by } : {}) };
         this.queue.push(item);
         const started = !this.current;
         if (started) this._advance(false);

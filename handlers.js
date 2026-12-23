@@ -56,8 +56,11 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
     const accounts = createAccounts(savedAccounts, { onChange: saveAccounts, now });
     const garden = gardenLib.createGarden(savedGarden);
-    const listening = listeningLib.createListening(savedListening, now());
-    if (!savedListening) saveListening(listening);          // nhớ ngày bắt đầu ghi
+    // Tài khoản đã thêm bài. Bài thêm từ bản cũ chỉ ghi tên hiển thị nên dò lại theo tên
+    const pickerOf = item => item.by || accounts.list().find(u => u.displayName === item.addedBy)?.username || null;
+    const oldPicks = new Map([...room.recent, ...room.queue, room.current].filter(Boolean).map(v => [v.id, pickerOf(v)]));
+    const listening = listeningLib.createListening(savedListening, now(), oldPicks);
+    if (!savedListening?.picks) saveListening(listening);   // nhớ ngày bắt đầu ghi, và phần lịch sử vừa chia theo người chọn
     const titles = new Map();       // videoId -> tiêu đề, đỡ gọi API lại
     const channels = new Map();     // videoId -> tên kênh, để đoán ca sĩ
     const history = savedMessages.slice(-HISTORY_SIZE);     // tin nhắn gần đây cho người vào sau
@@ -202,7 +205,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const active = Boolean(room.current && room.playing && online.size);
         if (active) {
             const { id, title, artist } = room.current;
-            listeningLib.record(listening, { id, title, artist }, seconds, online.size >= 2, time);
+            listeningLib.record(listening, { id, title, artist, by: pickerOf(room.current) }, seconds, online.size >= 2, time);
             unsaved = true;
             playedSinceAsk += seconds;
             if (!petAsk && playedSinceAsk >= ASK_EVERY) askForSong(time);
@@ -402,7 +405,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                     let anyStarted = false;
                     for (const v of items) {
                         remember(v.id, v.title, v.channel);
-                        const result = room.add({ id: v.id, title: v.title, note, artist: artistFor(v.id, v.title) }, name);
+                        const result = room.add({ id: v.id, title: v.title, note, artist: artistFor(v.id, v.title) }, name, user.account);
                         if (!result) break;
                         addedCount++;
                         if (result.started) anyStarted = true;
@@ -421,7 +424,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (!id) return socket.emit('problem', 'Link YouTube không hợp lệ');
             const title = await lookupTitle(id);
             if (title === null) return socket.emit('problem', 'Không tìm thấy video này');
-            const result = room.add({ id, title, note, artist: artistFor(id, title) }, name);
+            const result = room.add({ id, title, note, artist: artistFor(id, title) }, name, user.account);
             if (!result) return socket.emit('problem', 'Hàng đợi đã đầy');
             notice(`${name} đã thêm "${title}"`);
             if (result.started) sendPlayback();
