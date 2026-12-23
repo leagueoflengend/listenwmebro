@@ -30,17 +30,26 @@ const cleanChannel = channel => channel
     .replace(/\s*\(?\bofficial\b( (music|channel))?\)?\s*$/i, '')
     .trim();
 
+// Kênh đăng lại nhạc, không phải ca sĩ (viết liền, không dấu, chữ thường)
+const NOT_ARTISTS = ['mooninlibra'];
+const notArtist = name => NOT_ARTISTS.some(n => plain(name || '').includes(n));
+
 // Tên kênh thường là ca sĩ. Nếu kênh lạ (kênh lời bài hát, hãng đĩa) thì lấy phần trước dấu "-" trong tiêu đề.
 function artistOf(title = '', channel = '') {
     const parts = title.split(/\s+[-–—|]\s+|\s*\|\s*/).map(s => s.trim()).filter(Boolean);
-    const name = cleanChannel(channel);
+    const name = notArtist(channel) ? '' : cleanChannel(channel);
     const key = plain(name);
     if (key && (name !== channel.trim() || parts.some(p => plain(p).includes(key)))) return name.slice(0, 60);
     if (parts.length > 1) {
         const first = parts[0].replace(/\s*[([].*$/, '').replace(/\s+(ft|feat|x)\b\.?.*$/i, '').trim();
-        if (first) return first.slice(0, 60);
+        if (first && !notArtist(first)) return first.slice(0, 60);
     }
     return name.slice(0, 60);
+}
+// Ca sĩ của một bài đã ghi; bài lỡ ghi tên kênh ở trên thì đoán lại từ tiêu đề
+function artistIn(data, id) {
+    const song = data.songs[id];
+    return (notArtist(song?.artist) ? artistOf(song.title) : song?.artist) || '';
 }
 const artistKey = artist => plain(artist || '') || (artist || '').toLowerCase();
 
@@ -85,7 +94,7 @@ function prune(data, today, time) {
 }
 
 // ---------- Bài hát của ngày ----------
-const songInfo = (data, id) => ({ id, title: data.songs[id]?.title || `Video YouTube (${id})`, artist: data.songs[id]?.artist || '' });
+const songInfo = (data, id) => ({ id, title: data.songs[id]?.title || `Video YouTube (${id})`, artist: artistIn(data, id) });
 
 function songOfDay(data, day) {
     const top = Object.entries(data.days[day] || {}).sort((a, b) => b[1] - a[1])[0];
@@ -125,7 +134,7 @@ function tasteOf(data, pet, time = Date.now()) {
                 const old = day === reset?.day ? Math.min(total, skip.get(id) || 0) : 0;
                 if (old) skip.set(id, skip.get(id) - old);
                 const sec = total - old;
-                const artist = data.songs[id]?.artist;
+                const artist = artistIn(data, id);
                 if (!artist || sec <= 0) continue;
                 const key = artistKey(artist);
                 const a = artists.get(key) || { key, artist, seconds: 0, songs: new Map() };
@@ -163,7 +172,7 @@ function recap(data, garden, year, displayName = u => u, time = Date.now()) {
         for (const [id, sec] of Object.entries(list)) {
             sum += sec;
             songs.set(id, (songs.get(id) || 0) + sec);
-            const artist = data.songs[id]?.artist;
+            const artist = artistIn(data, id);
             if (!artist) continue;
             const a = artists.get(artistKey(artist)) || { artist, seconds: 0 };
             a.seconds += sec;

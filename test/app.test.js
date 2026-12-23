@@ -1204,6 +1204,8 @@ test('đoán ca sĩ từ tên kênh và tiêu đề', () => {
     assert.strictEqual(artistOf('Adele - Hello', 'AdeleVEVO'), 'Adele');
     assert.strictEqual(artistOf('Đen ft. MIN - Bài Này Chill Phết (lyrics)', 'Kênh Lời Nhạc'), 'Đen');
     assert.strictEqual(artistOf('Video YouTube (dQw4w9WgXcQ)'), '');
+    assert.strictEqual(artistOf('Một bài nào đó', 'Moon in Libra'), '');               // kênh đăng lại, không phải ca sĩ
+    assert.strictEqual(artistOf('Đen - Bài Này Chill Phết', 'moon in libra'), 'Đen');
 });
 
 test('lịch sử nghe: bài của ngày, dọn bài nghe lướt, đêm khuya nhất', () => {
@@ -1246,7 +1248,7 @@ test('gu nhạc của bé: đủ 20 phút, chỉ tính từ ngày về nhà và 
 test('xoá gu của bé: quên nhạc cũ kể cả hôm nay, lịch sử nghe vẫn còn', () => {
     const data = listeningLib.createListening(null, noon);
     const pet = { id: 'abc', born: noon - DAY };
-    const s = { ...song(1), artist: 'Moon in Libra' };
+    const s = { ...song(1), artist: 'Đen' };
     listeningLib.record(data, s, 1800, true, noon - DAY);
     listeningLib.record(data, s, 1000, true, noon);
     listeningLib.record(data, s, 1000, false, noon);
@@ -1259,6 +1261,17 @@ test('xoá gu của bé: quên nhạc cũ kể cả hôm nay, lịch sử nghe v
     assert.strictEqual(listeningLib.tasteOf(data, pet, noon), null);                    // mới 19 phút
     listeningLib.record(data, s, 60, true, noon + DAY);
     assert.strictEqual(listeningLib.tasteOf(data, pet, noon + DAY).minutes, 20);
+});
+
+test('kênh đăng lại đã lỡ ghi làm ca sĩ thì bé không mê, tổng kết không tính', () => {
+    const data = listeningLib.createListening(null, noon);
+    const pet = { id: 'abc', born: noon };
+    listeningLib.record(data, { ...song(1), artist: 'moon in libra' }, 3600, true, noon);
+    assert.strictEqual(listeningLib.tasteOf(data, pet, noon), null);
+    const r = listeningLib.recap(data, gardenLib.createGarden(null), '2026', undefined, noon);
+    assert.deepStrictEqual([r.minutes, r.topSongs[0].artist, r.topArtists], [60, '', []]);
+    data.songs[song(1).id].title = 'MIN - Bài 1';
+    assert.strictEqual(listeningLib.tasteOf(data, pet, noon).artist, 'MIN');
 });
 
 test('tổng kết năm: cộng đúng năm, ảnh nhiều cảm xúc lên trước', () => {
