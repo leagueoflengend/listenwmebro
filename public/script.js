@@ -828,7 +828,7 @@ $("shotFile").onchange = () => {
 };
 document.addEventListener("paste", e => {
     const file = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith("image/"));
-    if (!file || !chatOpen() || !$("checkinPage").hidden) return;
+    if (!file || !chatOpen() || !$("checkinPage").hidden || !$("drawPage").hidden) return;
     e.preventDefault();
     pickShot(file);
 });
@@ -1346,7 +1346,7 @@ function drawAmbience() {
     if (!particles.length) initParticles(ambienceMode, w, h);
 
     // Trang Điểm danh che kín màn hình thì khỏi vẽ, chờ đóng lại rồi vẽ tiếp
-    if (!$("checkinPage").hidden) {
+    if (!$("checkinPage").hidden || !$("drawPage").hidden) {
         ambienceRaf = null;
         ambienceWait = setTimeout(() => { ambienceWait = null; ambienceRaf = requestAnimationFrame(drawAmbience); }, 500);
         return;
@@ -2307,7 +2307,7 @@ window.addEventListener("resize", () => {
 // Đi tới một chỗ ngẫu nhiên, nghỉ một lúc rồi đi tiếp
 const isTired = p => p.mood === "hungry" || p.mood === "sad" || petBedtime();
 // Không ai nhìn thấy (ẩn tab, mở trang Điểm danh) thì khỏi đi, đỡ tốn pin
-const yardAsleep = () => calmMotion.matches || document.hidden || $("petYard").hidden || !$("checkinPage").hidden;
+const yardAsleep = () => calmMotion.matches || document.hidden || $("petYard").hidden || !$("checkinPage").hidden || !$("drawPage").hidden;
 
 // Cho bé đi tới target (% chiều ngang), trả về số mili giây đi hết quãng đó
 function walk(entry, target, speed) {

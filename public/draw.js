@@ -1,0 +1,281 @@
+// Bảng vẽ chung: mỗi nét gửi đi ngay lúc đang vẽ để người kia thấy liền.
+// Dùng chung $, el, icon, toast, socket... của script.js nên phải nạp sau file đó.
+const DRAW_HASH = "#ve";
+const DRAW_SIZE = 1000;                 // toạ độ chung của mọi màn hình
+const DRAW_COLORS = [["#1f2937", "Đen"], ["#ef4444", "Đỏ"], ["#f97316", "Cam"], ["#facc15", "Vàng"], ["#22c55e", "Xanh lá"], ["#38bdf8", "Xanh trời"], ["#4f46e5", "Xanh đậm"], ["#a855f7", "Tím"], ["#f472b6", "Hồng"], ["#92400e", "Nâu"], ["#fcd5b5", "Da"]];
+const DRAW_WIDTHS = [[4, "Nét mảnh"], [10, "Nét vừa"], [22, "Nét to"], [48, "Nét rất to"]];
+const PAPER = "#ffffff";
+
+const draw = {
+    strokes: [], byId: new Map(), color: DRAW_COLORS[0][0], width: 10, eraser: false, canRestore: false,
+    live: null,             // nét mình đang vẽ: { stroke, pointer, pending }
+    names: new Map()        // id nét -> nhãn tên của người đang vẽ
+};
+const drawCanvas = $("drawCanvas");
+const drawCtx = drawCanvas.getContext("2d");
+const drawOpen = () => !$("drawPage").hidden;
+
+// Vẽ phần nét từ điểm thứ from trở đi, bo mềm qua trung điểm
+function paintStroke(ctx, scale, s, from = 0) {
+    const at = i => [s.p[i * 2] * scale, s.p[i * 2 + 1] * scale];
+    const n = s.p.length / 2;
+    ctx.strokeStyle = ctx.fillStyle = s.c;
+    ctx.lineWidth = s.w * scale;
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.beginPath();
+    if (n === 1) {
+        const [x, y] = at(0);
+        ctx.arc(x, y, s.w * scale / 2, 0, Math.PI * 2);
+        return ctx.fill();
+    }
+    const mid = i => { const [a, b] = at(i - 1), [c, d] = at(i); return [(a + c) / 2, (b + d) / 2]; };
+    const first = Math.max(1, from - 1);
+    ctx.moveTo(...(first === 1 ? at(0) : mid(first)));
+    for (let i = first; i < n - 1; i++) ctx.quadraticCurveTo(...at(i), ...mid(i + 1));
+    ctx.lineTo(...at(n - 1));
+    ctx.stroke();
+}
+
+function repaint(canvas = drawCanvas) {
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (const s of draw.strokes) paintStroke(ctx, canvas.width / DRAW_SIZE, s);
+}
+
+function fitCanvas() {
+    if (!drawOpen()) return;
+    const side = Math.round(drawCanvas.clientWidth * Math.min(2, devicePixelRatio || 1));
+    if (!side || side === drawCanvas.width) return;
+    drawCanvas.width = drawCanvas.height = side;
+    repaint();
+}
+new ResizeObserver(fitCanvas).observe(drawCanvas);
+
+function addStroke(s) {
+    draw.strokes.push(s);
+    draw.byId.set(s.id, s);
+    draw.canRestore = false;
+    paintStroke(drawCtx, drawCanvas.width / DRAW_SIZE, s);
+    updateDrawTools();
+}
+function addPoints(s, points) {
+    const from = s.p.length / 2;
+    s.p.push(...points);
+    paintStroke(drawCtx, drawCanvas.width / DRAW_SIZE, s, from);
+}
+
+// ---------- Nét của mình ----------
+const drawId = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), b => b.toString(16).padStart(2, "0")).join("");
+function drawPoint(e) {
+    const box = drawCanvas.getBoundingClientRect();
+    return [(e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height].map(v => Math.round(Math.max(0, Math.min(1, v)) * DRAW_SIZE * 10) / 10);
+}
+function beginStroke(pointer, point) {
+    const stroke = { id: drawId(), c: draw.eraser ? PAPER : draw.color, w: draw.eraser ? draw.width * 2 : draw.width, p: point };
+    draw.live = { stroke, pointer, pending: [] };
+    addStroke(stroke);
+    socket.emit("drawStart", { ...stroke, p: [...point] });
+}
+function flushStroke() {
+    const live = draw.live;
+    if (!live?.pending.length) return;
+    socket.emit("drawPoints", { id: live.stroke.id, p: live.pending });
+    live.pending = [];
+}
+setInterval(flushStroke, 50);
+
+drawCanvas.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || draw.live) return;
+    e.preventDefault();
+    drawCanvas.setPointerCapture(e.pointerId);
+    beginStroke(e.pointerId, drawPoint(e));
+});
+drawCanvas.addEventListener("pointermove", e => {
+    if (draw.live?.pointer !== e.pointerId) return;
+    const events = e.getCoalescedEvents?.() || [];
+    for (const move of events.length ? events : [e]) {
+        const { stroke, pending } = draw.live;
+        const point = drawPoint(move);
+        const [x, y] = stroke.p.slice(-2);
+        if (Math.hypot(point[0] - x, point[1] - y) < 2.5) continue;      // rung tay chút xíu thì bỏ qua cho nhẹ
+        addPoints(stroke, point);
+        pending.push(...point);
+        if (pending.length >= 400) flushStroke();
+        if (stroke.p.length >= 3000) {                                    // nét quá dài thì nối tiếp bằng nét mới
+            flushStroke();
+            beginStroke(e.pointerId, point);
+        }
+    }
+});
+for (const type of ["pointerup", "pointercancel"]) drawCanvas.addEventListener(type, e => {
+    if (draw.live?.pointer !== e.pointerId) return;
+    flushStroke();
+    draw.live = null;
+});
+
+// ---------- Nét của người kia ----------
+function showDrawName(id, name) {
+    const s = draw.byId.get(id);
+    if (!s) return;
+    let tag = draw.names.get(name);
+    if (!tag) {
+        tag = { node: el("span", { className: "draw-name" }, `✏️ ${name}`) };
+        draw.names.set(name, tag);
+        $("drawPaper").append(tag.node);
+    }
+    const [x, y] = s.p.slice(-2);
+    tag.node.style.left = `${x / 10}%`;
+    tag.node.style.top = `${y / 10}%`;
+    tag.node.classList.toggle("flip", x > 700);
+    clearTimeout(tag.timer);
+    tag.timer = setTimeout(() => { tag.node.remove(); draw.names.delete(name); }, 1500);
+}
+socket.on("drawStroke", ({ name, ...stroke }) => {
+    if (!drawOpen() || draw.byId.has(stroke.id)) return;
+    addStroke(stroke);
+    showDrawName(stroke.id, name);
+});
+socket.on("drawPoints", ({ id, p, name }) => {
+    const s = draw.byId.get(id);
+    if (!s || !drawOpen()) return;
+    addPoints(s, p);
+    showDrawName(id, name);
+});
+socket.on("drawUndone", id => {
+    if (!draw.byId.delete(id)) return;
+    draw.strokes = draw.strokes.filter(s => s.id !== id);
+    if (draw.live?.stroke.id === id) draw.live = null;
+    repaint();
+    updateDrawTools();
+});
+socket.on("drawState", ({ strokes, canRestore }) => {
+    draw.strokes = strokes;
+    draw.byId = new Map(strokes.map(s => [s.id, s]));
+    draw.canRestore = canRestore;
+    draw.live = null;
+    fitCanvas();
+    repaint();
+    updateDrawTools();
+});
+socket.on("drawPeople", names => {
+    $("drawPeople").textContent = names.length > 1 ? `${names.join(", ")} đang vẽ` : names.length ? "Đang chờ người kia vào vẽ…" : "";
+    $("drawEntryText").textContent = names.length ? `${names.join(", ")} đang ở bảng vẽ, vào vẽ chung nào!` : "Hai đứa vẽ cùng lúc trên một bảng, lưu được vào nhật ký";
+    $("drawEntry").classList.toggle("hot", names.length > 0);
+});
+
+// ---------- Thanh công cụ ----------
+const drawColorButtons = DRAW_COLORS.map(([color, name]) => {
+    const b = el("button", { type: "button", className: "draw-color", title: name, onclick: () => pickColor(color) });
+    b.setAttribute("aria-label", `Màu ${name.toLowerCase()}`);
+    b.style.setProperty("--c", color);
+    b.dataset.color = color;
+    return b;
+});
+const drawCustom = el("input", { type: "color", className: "draw-custom", title: "Màu khác", value: "#14b8a6" });
+drawCustom.setAttribute("aria-label", "Chọn màu khác");
+drawCustom.oninput = () => pickColor(drawCustom.value);
+const drawWidthButtons = DRAW_WIDTHS.map(([width, name]) => {
+    const dot = el("span");
+    dot.style.width = dot.style.height = `${Math.min(26, 4 + width / 2)}px`;
+    const b = el("button", { type: "button", className: "draw-width", title: name, onclick: () => { draw.width = width; updateDrawTools(); } }, dot);
+    b.setAttribute("aria-label", name);
+    b.dataset.width = width;
+    return b;
+});
+const drawEraser = iconButton("eraser", "Tẩy", () => { draw.eraser = !draw.eraser; updateDrawTools(); });
+const drawUndo = iconButton("rotate-left", "Bỏ nét vừa vẽ của mình", () => { if (!draw.live) socket.emit("drawUndo"); });
+const drawClear = iconButton("trash", "Dọn sạch bảng", () => {
+    if (draw.canRestore) return socket.emit("drawRestore");
+    if (confirm("Dọn sạch bảng vẽ của cả hai? Chưa vẽ nét mới thì vẫn lấy lại được.")) socket.emit("drawClear");
+});
+const drawDownload = iconButton("download", "Tải tranh về máy", async () => {
+    const link = el("a", { href: URL.createObjectURL(await drawingBlob("image/png")), download: `tranh-${gardenState?.date || "chung"}.png` });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+});
+const drawSave = el("button", { type: "button", className: "btn primary", onclick: saveDrawing }, "📖 Lưu vào nhật ký");
+$("drawTools").append(
+    el("div", { className: "draw-row draw-colors" }, ...drawColorButtons, drawCustom),
+    el("div", { className: "draw-row" }, ...drawWidthButtons, drawEraser, el("span", { className: "draw-gap" }), drawUndo, drawClear),
+    el("div", { className: "draw-row draw-save" }, drawSave, drawDownload));
+
+function pickColor(color) {
+    draw.color = color;
+    draw.eraser = false;
+    updateDrawTools();
+}
+function updateDrawTools() {
+    const press = (b, on) => { b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); };
+    for (const b of drawColorButtons) press(b, !draw.eraser && b.dataset.color === draw.color);
+    drawCustom.classList.toggle("active", !draw.eraser && !DRAW_COLORS.some(([c]) => c === draw.color));
+    for (const b of drawWidthButtons) press(b, Number(b.dataset.width) === draw.width);
+    press(drawEraser, draw.eraser);
+    const empty = !draw.strokes.length;
+    const label = draw.canRestore ? "Lấy lại bức vừa dọn" : "Dọn sạch bảng";
+    drawClear.disabled = empty && !draw.canRestore;
+    drawClear.title = label;
+    drawClear.setAttribute("aria-label", label);
+    drawClear.firstChild.className = `fas fa-${draw.canRestore ? "trash-arrow-up" : "trash"}`;
+    drawUndo.disabled = drawSave.disabled = drawDownload.disabled = empty;
+}
+
+// ---------- Lưu tranh ----------
+function drawingBlob(type) {
+    const canvas = el("canvas", { width: 1280, height: 1280 });
+    repaint(canvas);
+    return new Promise(done => canvas.toBlob(done, type));
+}
+// Đưa tranh vào khung viết nhật ký hôm nay, người vẽ viết thêm vài chữ rồi tự bấm lưu
+async function saveDrawing() {
+    if (!myAccount) return toast("Đăng nhập để lưu tranh vào nhật ký nhé", "error");
+    let photo;
+    try { photo = await compressPhoto(await drawingBlob("image/png")); }
+    catch { return toast("Chưa lưu được tranh, thử lại nhé", "error"); }
+    if (diaryPick) {
+        pickDiaryDay(null);
+        if (diaryPick) return;                      // đang viết dở ngày khác và không muốn bỏ
+    }
+    syncDiaryEditor();
+    const hasPhoto = diaryPhoto === undefined ? myDiaryEntry()?.photo : diaryPhoto;
+    if (hasPhoto && !confirm("Nhật ký hôm nay đã có ảnh rồi. Thay bằng bức tranh này?")) return;
+    diaryPhoto = photo;
+    diaryUi.img.src = photo;
+    diaryDirty = true;
+    updateDiaryControls();
+    openedFromApp = true;
+    if (ckTab !== "garden") { ckTab = "garden"; sessionStorage.setItem("ckTab", ckTab); }
+    location.hash = CHECKIN_HASH;
+    toast("Viết thêm vài chữ rồi bấm Lưu nhật ký nhé 📖");
+    setTimeout(() => diaryUi.card.scrollIntoView({ behavior: "smooth", block: "start" }), 350);
+}
+
+// ---------- Mở / đóng trang ----------
+function syncDrawPage() {
+    const open = location.hash === DRAW_HASH;
+    if (open === drawOpen()) return;
+    $("drawPage").hidden = !open;
+    document.body.classList.toggle("draw-open", open);
+    draw.live = null;
+    if (open) { fitCanvas(); if (myName) socket.emit("drawGet"); }
+    else socket.emit("drawLeave");
+}
+window.addEventListener("hashchange", syncDrawPage);
+socket.on("joined", () => { if (drawOpen()) socket.emit("drawGet"); });     // vào phòng xong hoặc mất mạng nối lại
+let drawFromApp = false;
+$("drawEntry").onclick = () => { drawFromApp = true; location.hash = DRAW_HASH; };
+$("drawBack").onclick = () => {
+    if (drawFromApp) history.back();
+    else {
+        history.replaceState(null, "", location.pathname + location.search);
+        syncDrawPage();
+    }
+    drawFromApp = false;
+};
+document.addEventListener("keydown", e => {
+    if (!drawOpen()) return;
+    if (e.key === "Escape") $("drawBack").click();
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") { e.preventDefault(); if (!drawUndo.disabled) drawUndo.click(); }
+});
+updateDrawTools();
+syncDrawPage();

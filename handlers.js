@@ -7,6 +7,7 @@ const games = require('./games');
 const { createAccounts } = require('./accounts');
 const gardenLib = require('./garden');
 const { createPhotos, decodePhoto } = require('./photos');
+const { createBoard } = require('./board');
 const petsLib = require('./pets');
 const flowersLib = require('./flowers');
 const listeningLib = require('./listening');
@@ -57,7 +58,7 @@ function limiter(limit, windowMs) {
 
 function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', loveSince = '', gifSearch = null,
     savedMessages = [], savedFavorites = [], saveMessage = () => {}, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {},
-    savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), shots = createPhotos(), push = null, now = Date.now }) {
+    savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), shots = createPhotos(), push = null, savedBoard = null, saveBoard = () => {}, now = Date.now }) {
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
     const accounts = createAccounts(savedAccounts, { onChange: saveAccounts, now });
     const garden = gardenLib.createGarden(savedGarden);
@@ -200,6 +201,27 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     let bondsSaved = now();
     let bondsDirty = false;
 
+    // ---------- Bảng vẽ chung ----------
+    const board = createBoard(savedBoard);
+    const drawers = new Set();      // socket.id đang mở bảng vẽ
+    const drawInvited = new Map();  // người vẽ -> lần gần nhất đã rủ cả phòng
+    let boardDirty = false;
+    let boardSaved = now();
+    const toDrawers = (event, data, except) => { for (const id of drawers) if (id !== except) io.to(id).emit(event, data); };
+    const drawPeople = () => [...new Set([...drawers].map(id => users.get(id)?.name).filter(Boolean))];
+    const sendDrawPeople = () => joined().emit('drawPeople', drawPeople());
+    const flushBoard = () => {
+        if (!boardDirty) return;
+        saveBoard(board.snapshot());
+        boardDirty = false;
+        boardSaved = now();
+    };
+    const leaveBoard = id => {
+        if (!drawers.delete(id)) return;
+        sendDrawPeople();
+        if (!drawers.size) flushBoard();
+    };
+
     // ---------- Thông báo về điện thoại ----------
     const arrivals = new Map();     // tài khoản -> lúc vừa vào phòng
     const announced = new Map();    // tài khoản -> lần gần nhất đã báo cho người kia
@@ -260,6 +282,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         if (petAsk && time > petAsk.until) { petAsk = null; sendPetAsk(); }
         const online = new Set([...users.values()].map(u => u.account).filter(Boolean));
         const active = Boolean(room.current && room.playing && online.size);
+        if (time - boardSaved >= SAVE_LISTENING_MS) flushBoard();
         if (push) { sendArrivals(time); sendReminders(time); }
         // Hai người cùng ở trong phòng thì các bé thân nhau dần
         if (online.size >= 2 && garden.pets.length >= 2) {
@@ -319,6 +342,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const chatLimit = limiter(5, 3000);
         const shotLimit = limiter(5, 60000);
         const pushLimit = limiter(6, 60000);
+        const drawLimit = limiter(250, 5000);
         const reactLimit = limiter(8, 3000);
         const gifLimit = limiter(10, 30000);
         const nudgeLimit = limiter(3, 10000);
@@ -433,9 +457,65 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('pinnedMessage', pinnedMessage);
             socket.emit('history', history.map(m => forViewer(m, clientId)));
             socket.emit('game', games.viewGame(game, clientId));
+            socket.emit('drawPeople', drawPeople());
             if (petAsk) socket.emit('petAsk', { petId: petAsk.petId, name: petAsk.name, song: petAsk.song });
             if (isNew) socket.to('room').emit('notice', `${name} vừa vào phòng`);
         });
+
+        // ---------- Bảng vẽ chung ----------
+        on('drawGet', (_, name, user) => {
+            socket.emit('drawState', board.view());
+            if (drawers.has(socket.id)) return;
+            drawers.add(socket.id);
+            sendDrawPeople();
+            const key = userKey(user);
+            if (now() - (drawInvited.get(key) ?? -Infinity) < 10 * 60 * 1000) return;
+            drawInvited.set(key, now());
+            socket.to('room').emit('notice', `🎨 ${name} đang ở bảng vẽ chung, vào tab Game để vẽ cùng nhé`);
+        });
+        on('drawLeave', () => leaveBoard(socket.id));
+        const canDraw = user => {
+            if (!drawers.has(socket.id)) return false;
+            if (!muted.has(userKey(user))) return true;
+            socket.emit('problem', 'Bạn đang bị Admin cấm chat nên chưa vẽ được 🔇');
+            socket.emit('drawState', board.view());
+            return false;
+        };
+        on('drawStart', (raw, name, user) => {
+            if (drawLimit.full() || !canDraw(user)) return;
+            drawLimit.hit();
+            const stroke = board.start(userKey(user), raw);
+            if (stroke?.error) {
+                socket.emit('problem', stroke.error);
+                return socket.emit('drawState', board.view());
+            }
+            if (!stroke) return;
+            boardDirty = true;
+            toDrawers('drawStroke', { ...stroke, name }, socket.id);
+        });
+        on('drawPoints', (raw, name, user) => {
+            if (drawLimit.full() || !drawers.has(socket.id)) return;
+            drawLimit.hit();
+            const added = board.extend(userKey(user), raw);
+            if (!added) return;
+            boardDirty = true;
+            toDrawers('drawPoints', { ...added, name }, socket.id);
+        });
+        on('drawUndo', (_, name, user) => {
+            if (!canDraw(user)) return;
+            const id = board.undo(userKey(user));
+            if (!id) return socket.emit('problem', 'Bạn chưa có nét nào để bỏ');
+            boardDirty = true;
+            toDrawers('drawUndone', id);
+        });
+        for (const [event, action, text] of [['drawClear', 'clear', 'đã dọn bảng vẽ 🧽'], ['drawRestore', 'restore', 'đã lấy lại bức tranh 🎨']]) {
+            on(event, (_, name, user) => {
+                if (!canDraw(user) || !board[action]()) return;
+                boardDirty = true;
+                toDrawers('drawState', board.view());
+                toDrawers('notice', `${name} ${text}`);
+            });
+        }
 
         // ---------- Bật / tắt thông báo về máy này ----------
         on('pushOn', (raw, name, user) => {
@@ -1241,6 +1321,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
 
         socket.on('disconnect', () => {
             sockets.delete(socket.id);
+            leaveBoard(socket.id);
             const user = users.get(socket.id);
             if (!user) return;
             users.delete(socket.id);

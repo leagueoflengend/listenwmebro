@@ -235,6 +235,11 @@
                 </div>
 
                 <div id="tab-game" class="tab-body game-body" hidden>
+                    <button id="drawEntry" type="button" class="game-card draw-entry">
+                        <span class="game-card-icon">🎨</span>
+                        <span class="game-card-info"><span class="game-card-name">Vẽ chung</span><span id="drawEntryText" class="muted small">Hai đứa vẽ cùng lúc trên một bảng, lưu được vào nhật ký</span></span>
+                        <i class="fas fa-chevron-right"></i>
+                    </button>
                     <div id="game" class="game"></div>
                 </div>
 
@@ -257,6 +262,20 @@
         </div>
     </section>
 
+    <section id="drawPage" class="checkin-page draw-page" aria-label="Vẽ chung" hidden>
+        <div class="checkin-wrap">
+            <div class="checkin-top">
+                <button id="drawBack" type="button" class="icon-btn" title="Về phòng nghe nhạc" aria-label="Về phòng nghe nhạc"><i class="fas fa-arrow-left"></i></button>
+                <h2>Vẽ chung</h2>
+                <span id="drawPeople" class="muted small" aria-live="polite"></span>
+            </div>
+            <div class="draw-layout">
+                <div id="drawPaper" class="draw-paper"><canvas id="drawCanvas" width="600" height="600" aria-label="Bảng vẽ"></canvas></div>
+                <div id="drawTools" class="draw-tools"></div>
+            </div>
+        </div>
+    </section>
+
     <div id="announce" class="announce" role="alert" hidden>
         <span class="announce-icon">📢</span>
         <div class="announce-body"><b id="announceBy"></b><span id="announceText"></span></div>
@@ -272,5 +291,6 @@
     <script src="pet-art.js"></script>
     <script src="season.js"></script>
     <script src="script.js"></script>
+    <script src="draw.js"></script>
 </body>
 </html>

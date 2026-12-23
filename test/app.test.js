@@ -1554,3 +1554,55 @@ test('thông báo khi người kia vào phòng và nhắc tưới cây lúc 20h'
     time = Date.parse('2026-12-23T13:00:00Z'); tick(); tick();
     assert.deepStrictEqual(sent.splice(0), [['1', 'Chuỗi 6 ngày sắp mất rồi 🔥']]);     // Bình tưới rồi nên không nhắc
 });
+
+test('vẽ chung: người kia thấy nét ngay, chỉ bỏ được nét của mình, dọn rồi lấy lại được', () => {
+    const { io, connect, log } = fakeServer();
+    let time = noon;
+    const saved = [];
+    const { tick } = attachHandlers({ io, room: new Room(() => time), youtube: {}, hasKey: false, now: () => time, saveBoard: b => saved.push(JSON.parse(JSON.stringify(b))) });
+    const got = (event, target) => log.filter(e => e.event === event && e.target === target).map(e => e.data);
+    const a = connect('a');
+    a('join', { name: 'An', clientId: 'a' });
+    const b = connect('b');
+    b('join', { name: 'Bình', clientId: 'b' });
+    const line = (id, extra) => ({ id, c: '#EF4444', w: 10, p: [10, 20], ...extra });
+
+    a('drawStart', line('net-01'));                     // chưa mở bảng thì không vẽ được
+    a('drawGet'); b('drawGet');
+    assert.deepStrictEqual(got('drawState', 'b')[0], { strokes: [], canRestore: false });
+    assert.deepStrictEqual(got('drawPeople', 'room').at(-1), ['An', 'Bình']);
+
+    for (const bad of [null, {}, line('x'), line('net-01', { c: 'red' }), line('net-01', { p: [1] }), line('net-01', { p: ['a', 2] }), line('net-01', { p: Array(602).fill(1) })]) a('drawStart', bad);
+    assert.strictEqual(got('drawStroke', 'b').length, 0);
+    a('drawStart', line('net-01', { p: [-5, 2000], w: 999 }));
+    assert.deepStrictEqual(got('drawStroke', 'b'), [{ id: 'net-01', c: '#ef4444', w: 120, p: [0, 1000], name: 'An' }]);
+    assert.strictEqual(got('drawStroke', 'a').length, 0);       // nét của mình không gửi ngược lại
+    b('drawPoints', { id: 'net-01', p: [1, 1] });               // không nối được vào nét của người khác
+    assert.strictEqual(got('drawPoints', 'a').length, 0);
+    a('drawPoints', { id: 'net-01', p: [30, 40] });
+    assert.deepStrictEqual(got('drawPoints', 'b'), [{ id: 'net-01', p: [30, 40], name: 'An' }]);
+
+    b('drawUndo');
+    assert.match(got('problem', 'b').at(-1), /chưa có nét/);
+    b('drawStart', line('net-02'));
+    a('drawUndo');
+    assert.deepStrictEqual(got('drawUndone', 'b'), ['net-01']);
+    b('drawClear');
+    assert.deepStrictEqual(got('drawState', 'a').at(-1), { strokes: [], canRestore: true });
+    a('drawRestore');
+    assert.deepStrictEqual(got('drawState', 'a').at(-1).strokes.map(s => s.id), ['net-02']);
+
+    assert.strictEqual(saved.length, 0);
+    time += 2 * 60000; tick();
+    assert.strictEqual(saved.length, 1);
+    a('drawStart', line('net-03'));
+    a('disconnect');
+    b('drawLeave');                                             // người cuối rời bảng thì lưu luôn
+    assert.deepStrictEqual(saved.at(-1).strokes.map(s => s.id), ['net-02', 'net-03']);
+
+    const again = require('../board').createBoard(saved.at(-1));
+    assert.strictEqual(again.view().strokes.length, 2);
+    let error;
+    for (let i = 0; i < 300 && !error; i++) error = again.start('a', line(`day-${i}xx`, { p: Array(600).fill(5) })).error;
+    assert.match(error, /đầy/);
+});

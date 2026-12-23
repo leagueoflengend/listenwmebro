@@ -88,6 +88,8 @@ async function start() {
         savedAccounts: store ? await store.loadJson('accounts') : null,
         savedGarden: store ? await store.loadJson('garden') : null,
         savedListening: store ? await store.loadJson('listening') : null,
+        savedBoard: store ? await store.loadJson('board') : null,
+        saveBoard: data => store?.saveJson('board', data),
         saveListening: data => store?.saveJson('listening', data),
         saveAccounts: data => store?.saveJson('accounts', data),
         saveGarden: data => store?.saveJson('garden', data),
