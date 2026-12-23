@@ -20,6 +20,8 @@ const TICK_MS = 15 * 1000;                  // cứ 15 giây ghi lại đang ngh
 const SAVE_LISTENING_MS = 2 * 60 * 1000;    // lưu lịch sử nghe tối đa 2 phút một lần, đỡ tốn lượt gọi Upstash
 const ASK_FIRST = 10 * 60;                  // phát nhạc đủ 10 phút thì có bé xin bài, sau đó 30 phút một lần
 const ASK_EVERY = 30 * 60;
+const SHOT_MINUTES = [15, 30];              // ảnh tạm trong chat tự xoá sau từng này phút
+const MAX_SHOTS = 40;                       // giữ tối đa 40 ảnh tạm trong bộ nhớ
 const ASK_TTL = 2 * 60 * 1000;
 
 const clean = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
@@ -52,7 +54,7 @@ function limiter(limit, windowMs) {
 
 function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', loveSince = '', gifSearch = null,
     savedMessages = [], savedFavorites = [], saveMessage = () => {}, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {},
-    savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), now = Date.now }) {
+    savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), shots = createPhotos(), now = Date.now }) {
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
     const accounts = createAccounts(savedAccounts, { onChange: saveAccounts, now });
     const garden = gardenLib.createGarden(savedGarden);
@@ -64,6 +66,20 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const titles = new Map();       // videoId -> tiêu đề, đỡ gọi API lại
     const channels = new Map();     // videoId -> tên kênh, để đoán ca sĩ
     const history = savedMessages.slice(-HISTORY_SIZE);     // tin nhắn gần đây cho người vào sau
+    // Ảnh tạm chỉ nằm trong bộ nhớ, tin có ảnh tạm cũng không được lưu lại
+    const replaceSaved = () => replaceMessages(history.filter(m => !m.shot));
+    const liveShots = [];           // { photo, messageId, until }, cũ trước
+    const dropShot = shot => {
+        liveShots.splice(liveShots.indexOf(shot), 1);
+        shots.remove(shot.photo);
+        const idx = history.findIndex(m => m.id === shot.messageId);
+        if (idx !== -1) history.splice(idx, 1);
+        joined().emit('messageDeleted', shot.messageId);
+        if (pinnedMessage?.id === shot.messageId) {
+            pinnedMessage = null;
+            joined().emit('pinnedMessage', null);
+        }
+    };
     let favorites = Array.isArray(savedFavorites) ? savedFavorites.slice(0, MAX_FAVORITES) : [];
     let pinnedMessage = null;
     const searchCache = createCache();
@@ -200,6 +216,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const time = now();
         const seconds = Math.min(Math.max(0, time - lastTick), 2 * TICK_MS) / 1000;    // máy chủ ngủ rồi dậy thì không tính bù
         lastTick = time;
+        for (const shot of liveShots.filter(s => time >= s.until)) dropShot(shot);
         if (petAsk && time > petAsk.until) { petAsk = null; sendPetAsk(); }
         const online = new Set([...users.values()].map(u => u.account).filter(Boolean));
         const active = Boolean(room.current && room.playing && online.size);
@@ -247,6 +264,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     io.on('connection', socket => {
         sockets.set(socket.id, socket);
         const chatLimit = limiter(5, 3000);
+        const shotLimit = limiter(5, 60000);
         const reactLimit = limiter(8, 3000);
         const gifLimit = limiter(10, 30000);
         const nudgeLimit = limiter(3, 10000);
@@ -585,10 +603,19 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (muted.has(userKey(user))) return socket.emit('problem', 'Bạn đang bị Admin cấm chat 🔇');
             const isObj = raw && typeof raw === 'object';
             const text = clean(isObj ? raw.text : raw, 500);
-            if (!text) return;
-            if (chatLimit.full()) return socket.emit('problem', 'Bạn gửi nhanh quá, chờ chút nhé');
+            const hasShot = isObj && raw.photo !== undefined;
+            if (!text && !hasShot) return;
+            if (chatLimit.full() || (hasShot && shotLimit.full())) return socket.emit('problem', 'Bạn gửi nhanh quá, chờ chút nhé');
             chatLimit.hit();
-            const gif = parseGifUrl(text);
+            let shot = null;
+            if (hasShot) {
+                shotLimit.hit();
+                const buf = decodePhoto(raw.photo);
+                if (!buf) return socket.emit('problem', 'Ảnh không hợp lệ hoặc quá lớn');
+                const minutes = SHOT_MINUTES.includes(raw.minutes) ? raw.minutes : 30;
+                shot = { photo: shots.add(buf), until: now() + minutes * 60 * 1000 };
+            }
+            const gif = !shot && parseGifUrl(text);
             let replyTo = null;
             if (isObj && raw.replyTo && typeof raw.replyTo === 'object') {
                 const replyName = clean(raw.replyTo.name, 24);
@@ -603,11 +630,15 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 likes: [],
                 ...(avatar ? { avatar } : {}),
                 ...(replyTo ? { replyTo } : {}),
+                ...(shot ? { shot } : {}),
                 ...(gif ? { gif } : { message: text })
             };
             history.push(entry);
             if (history.length > HISTORY_SIZE) history.shift();
-            saveMessage(entry);     // không chờ, để chat không bị chậm
+            if (shot) {
+                liveShots.push({ ...shot, messageId: entry.id });
+                if (liveShots.length > MAX_SHOTS) dropShot(liveShots[0]);
+            } else saveMessage(entry);     // không chờ, để chat không bị chậm
             for (const [id, user] of users) io.to(id).emit('chat', forViewer(entry, user.clientId));
         });
 
@@ -631,13 +662,16 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
 
         on('deleteMessage', (messageId, _, user) => {
-            if (!user.isAdmin) return socket.emit('problem', 'Chỉ Admin mới có quyền xoá tin nhắn');
             const id = clean(messageId, 64);
+            const shot = liveShots.find(s => s.messageId === id);
+            const mine = shot && history.some(m => m.id === id && m.owner === user.clientId);     // ảnh tạm thì người gửi tự xoá sớm được
+            if (!user.isAdmin && !mine) return socket.emit('problem', 'Chỉ Admin mới có quyền xoá tin nhắn');
             if (!id) return;
+            if (shot) return dropShot(shot);
             const idx = history.findIndex(m => m.id === id);
             if (idx === -1) return;
             history.splice(idx, 1);
-            replaceMessages(history);
+            replaceSaved();
             joined().emit('messageDeleted', id);
             if (pinnedMessage?.id === id) {
                 pinnedMessage = null;
@@ -658,7 +692,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             pinnedMessage = {
                 id: entry.id,
                 name: entry.name,
-                text: entry.gif ? '[GIF]' : (entry.message || '').slice(0, 120)
+                text: entry.gif ? '[GIF]' : entry.shot ? `[Ảnh] ${entry.message}`.slice(0, 120) : (entry.message || '').slice(0, 120)
             };
             joined().emit('pinnedMessage', pinnedMessage);
             notice(`${name} đã ghim một tin nhắn 📌`);
@@ -666,6 +700,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
 
         on('clearChat', (_, name, user) => {
             if (!user.isAdmin) return socket.emit('problem', 'Chỉ Admin mới có quyền dọn chat');
+            for (const shot of [...liveShots]) dropShot(shot);
             history.length = 0;
             pinnedMessage = null;
             replaceMessages([]);

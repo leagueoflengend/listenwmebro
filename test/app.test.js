@@ -1431,3 +1431,46 @@ function listeningAdd(room) {
     room.add({ id: 'video000009', title: 'Lạ - Bài lạ', artist: 'Lạ' }, 'An');
     room.dropCurrent(room.turn);
 }
+
+test('ảnh tạm trong chat: tự xoá đúng giờ, không lưu lại, người gửi xoá sớm được', async () => {
+    const { io, log, connect } = fakeServer();
+    let time = noon;
+    const saved = [];
+    const replaced = [];
+    const shots = createPhotos();
+    const { tick } = attachHandlers({ io, room: new Room(() => time), youtube: {}, hasKey: false, now: () => time, shots, adminPassword: 'sep',
+        saveMessage: m => saved.push(m), replaceMessages: l => replaced.push([...l]) });
+    const last = (event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
+    const a = connect('a');
+    a('join', { name: 'An', clientId: 'a' });
+    const b = connect('b');
+    b('join', { name: 'Bình', clientId: 'b', adminPassword: 'sep' });
+
+    a('chat', { photo: 'data:image/png;base64,AAAA' });
+    assert.match(last('problem', 'a'), /Ảnh không hợp lệ/);
+    a('chat', { photo: jpeg(), minutes: 15, text: 'nè' });
+    const first = last('chat', 'b');
+    assert.deepStrictEqual([first.message, first.shot.until - time], ['nè', 15 * 60000]);
+    a('chat', { photo: jpeg(), minutes: 9999 });
+    const second = last('chat', 'b');
+    assert.strictEqual(second.shot.until - time, 30 * 60000);
+    b('chat', 'tin thường');
+    assert.deepStrictEqual(saved.map(m => m.message), ['tin thường']);          // tin có ảnh tạm không được lưu bền
+
+    time += 15 * 60000 - 1; tick();
+    assert.ok(await shots.get(first.shot.photo));
+    time += 1; tick();
+    assert.strictEqual(await shots.get(first.shot.photo), null);
+    assert.strictEqual(last('messageDeleted'), first.id);
+    assert.ok(await shots.get(second.shot.photo));
+    const c = connect('c');
+    c('join', { name: 'Chi', clientId: 'c' });
+    assert.deepStrictEqual(last('history', 'c').map(m => m.message), ['', 'tin thường']);
+
+    c('deleteMessage', second.id);
+    assert.match(last('problem', 'c'), /Chỉ Admin/);
+    b('deleteMessage', last('history', 'c')[1].id);
+    assert.deepStrictEqual(replaced.at(-1), []);
+    a('deleteMessage', second.id);
+    assert.strictEqual(await shots.get(second.shot.photo), null);
+});

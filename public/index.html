@@ -214,9 +214,18 @@
                         <div id="gifCredit" class="muted small" hidden>Powered by GIPHY</div>
                     </div>
                     <div id="emojiPanel" class="emoji-panel" hidden></div>
+                    <div id="shotBar" class="shot-bar" hidden>
+                        <img id="shotPreview" alt="Ảnh sắp gửi">
+                        <label class="small">Tự xoá sau
+                            <select id="shotMinutes"><option value="15">15 phút</option><option value="30" selected>30 phút</option></select>
+                        </label>
+                        <button id="cancelShot" type="button" class="icon-btn reply-close" title="Bỏ ảnh" aria-label="Bỏ ảnh"><i class="fas fa-xmark"></i></button>
+                    </div>
+                    <input id="shotFile" type="file" accept="image/*" hidden>
                     <form id="chatForm" class="chat-bar">
                         <button id="emojiBtn" type="button" class="icon-btn" title="Chọn emoji" aria-label="Chọn emoji" aria-pressed="false"><i class="fas fa-face-smile"></i></button>
                         <button id="gifBtn" type="button" class="icon-btn gif-btn" aria-label="Gửi GIF" aria-pressed="false">GIF</button>
+                        <button id="shotBtn" type="button" class="icon-btn" title="Gửi ảnh tạm (tự xoá)" aria-label="Gửi ảnh tạm, tự xoá sau 15 hoặc 30 phút"><i class="fas fa-image"></i></button>
                         <input id="chatInput" maxlength="500" placeholder="Nhắn gì đó…" autocomplete="off">
                         <button id="clearChatBtn" type="button" class="icon-btn danger" title="Dọn sạch chat (Admin)" aria-label="Dọn sạch chat" hidden><i class="fas fa-broom"></i></button>
                         <button class="icon-btn solid" aria-label="Gửi"><i class="fas fa-paper-plane"></i></button>

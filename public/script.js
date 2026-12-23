@@ -679,7 +679,7 @@ function addToChat(node) {
 }
 
 function setReply(msg) {
-    replyTo = msg ? { id: msg.id, name: msg.name, text: msg.gif ? "[GIF]" : (msg.message || "").slice(0, 80) } : null;
+    replyTo = msg ? { id: msg.id, name: msg.name, text: msg.gif ? "[GIF]" : msg.shot ? `[Ảnh] ${msg.message || ""}`.slice(0, 80) : (msg.message || "").slice(0, 80) } : null;
     $("replyBar").hidden = !replyTo;
     $("replyText").textContent = replyTo ? `Trả lời ${replyTo.name}: ${replyTo.text}` : "";
     if (replyTo) $("chatInput").focus();
@@ -706,16 +706,64 @@ $("chatInput").addEventListener("input", () => {
 $("chatForm").onsubmit = e => {
     e.preventDefault();
     let message = $("chatInput").value.trim();
-    if (!message) return;
+    if (!message && !pendingShot) return;
     for (const [code, emoji] of [[":D", "😄"], [":)", "🙂"], ["<3", "❤️"]]) message = message.replaceAll(code, emoji);
     clearTimeout(typingTimer);
     socket.emit("typing", false);
-    socket.emit("chat", replyTo ? { text: message, replyTo } : message);
+    if (pendingShot) {
+        socket.emit("chat", { text: message, replyTo, photo: pendingShot, minutes: Number($("shotMinutes").value) });
+        setShot(null);
+    } else socket.emit("chat", replyTo ? { text: message, replyTo } : message);
     $("chatInput").value = "";
     setReply(null);
 };
 
 const scrollChat = () => { $("messages").scrollTop = $("messages").scrollHeight; };
+
+// ---------- Ảnh tạm trong chat: chọn hoặc dán (Ctrl+V), hết giờ server tự xoá ----------
+let pendingShot = null;
+function setShot(data) {
+    pendingShot = data;
+    $("shotBar").hidden = !data;
+    if (data) {
+        $("shotPreview").src = data;
+        $("chatInput").focus();
+    } else $("shotPreview").removeAttribute("src");
+}
+async function pickShot(file) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return toast("Chỉ gửi được ảnh thôi nhé", "error");
+    try {
+        setShot(await compressPhoto(file, 1920));       // ảnh màn hình cần nét hơn để đọc được chữ
+    } catch {
+        toast("Không đọc được ảnh này, thử ảnh khác nhé", "error");
+    }
+}
+$("shotBtn").onclick = () => $("shotFile").click();
+$("cancelShot").onclick = () => setShot(null);
+$("shotFile").onchange = () => {
+    const file = $("shotFile").files[0];
+    $("shotFile").value = "";
+    pickShot(file);
+};
+document.addEventListener("paste", e => {
+    const file = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith("image/"));
+    if (!file || !chatOpen() || !$("checkinPage").hidden) return;
+    e.preventDefault();
+    pickShot(file);
+});
+
+const shotLeft = until => `⏳ Tự xoá sau ${Math.max(1, Math.ceil((until - Date.now()) / 60000))} phút`;
+function shotView(shot) {
+    const img = gifImage(`/shot/${shot.photo}`);
+    img.alt = "Ảnh tạm";
+    const left = el("span", { className: "shot-left" }, shotLeft(shot.until));
+    left.dataset.until = shot.until;
+    return [el("button", { type: "button", className: "shot-open", title: "Xem ảnh to", onclick: () => openPhoto(img.src) }, img), left];
+}
+setInterval(() => {
+    for (const left of document.querySelectorAll(".shot-left")) left.textContent = shotLeft(Number(left.dataset.until));
+}, 30000);
 
 // Ảnh tải xong làm khung cao thêm, cuộn lại nếu đang ở cuối
 function gifImage(url) {
@@ -765,10 +813,11 @@ function renderMessageText(text) {
 }
 
 function renderMessage(data) {
-    const { id, name, message, gif, time, mine, avatar: emoji, replyTo: rep, likeCount = 0, likedByMe = false, likedBy = [] } = data;
+    const { id, name, message, gif, shot, time, mine, avatar: emoji, replyTo: rep, likeCount = 0, likedByMe = false, likedBy = [] } = data;
     const bubble = el("div", { className: `msg ${mine ? "me" : ""}` },
         el("b", {}, name),
         rep ? el("div", { className: "reply-quote" }, el("strong", {}, `${rep.name}: `), rep.text) : null,
+        ...(shot ? shotView(shot) : []),
         ...(gif ? [gifImage(gif)] : renderMessageText(message || "")),
         el("time", {}, new Date(time).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })));
 
@@ -793,10 +842,10 @@ function renderMessage(data) {
         onclick: () => socket.emit("pinMessage", id)
     }, "📌") : null;
 
-    const deleteBtn = isAdmin && id ? el("button", {
+    const deleteBtn = (isAdmin || (shot && mine)) && id ? el("button", {
         type: "button",
         className: "msg-act danger",
-        title: "Xoá tin nhắn (Admin)",
+        title: shot && mine ? "Xoá ảnh ngay" : "Xoá tin nhắn (Admin)",
         onclick: () => socket.emit("deleteMessage", id)
     }, "🗑️") : null;
 
@@ -2385,7 +2434,7 @@ socket.on("diarySaved", ({ removed }) => {
 socket.on("problem", () => { if (diarySaving) { diarySaving = false; updateDiaryControls(); } });
 
 // Thu nhỏ ảnh và chuyển sang JPEG trước khi gửi, để nhẹ và nhanh
-async function compressPhoto(file) {
+async function compressPhoto(file, side = 1280) {
     const url = URL.createObjectURL(file);
     try {
         const image = await new Promise((resolve, reject) => {
@@ -2394,7 +2443,6 @@ async function compressPhoto(file) {
             img.onerror = reject;
             img.src = url;
         });
-        let side = 1280;
         let quality = 0.82;
         for (let i = 0; i < 6; i++) {
             const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
@@ -2418,7 +2466,7 @@ async function compressPhoto(file) {
 const PHOTO_MAX_ZOOM = 5;
 const PHOTO_TAP_ZOOM = 2.5;
 function openPhoto(src) {
-    const img = el("img", { src, alt: "Ảnh nhật ký", draggable: false });
+    const img = el("img", { src, alt: "Ảnh phóng to", draggable: false });
     const closeBtn = el("button", { type: "button", className: "ck-lightbox-close", title: "Đóng", onclick: () => box.remove() }, icon("xmark"));
     const box = el("div", { className: "ck-lightbox" }, img, closeBtn);
     const pointers = new Map();                             // ngón/chuột đang nhấn -> vị trí

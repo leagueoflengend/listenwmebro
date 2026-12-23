@@ -11,6 +11,7 @@ Nghe nhạc YouTube chung theo thời gian thực.
 - Giao diện tối và sáng, dùng được trên điện thoại
 - Lịch sử 100 tin nhắn gần nhất cho người vào sau
 - Thả cảm xúc bay trên video
+- Gửi ảnh tạm trong chat (nút ảnh hoặc dán Ctrl+V), tự xoá sau 15 hoặc 30 phút; ảnh chỉ nằm trong bộ nhớ server nên khởi động lại cũng mất
 - Gửi GIF bằng link GIPHY / Tenor; tìm GIF nếu có `GIPHY_API_KEY`
 - Mật khẩu phòng (`ROOM_PASSWORD`)
 - Lưu tạm kết quả tìm kiếm 6 giờ

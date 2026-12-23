@@ -58,6 +58,14 @@ app.get('/photo/:id', async (req, res) => {
     }).send(buf);
 });
 
+// Ảnh tạm trong chat: chỉ nằm trong bộ nhớ, hết giờ là xoá hẳn, trình duyệt không được lưu lại
+const shots = createPhotos();
+app.get('/shot/:id', async (req, res) => {
+    const buf = await shots.get(req.params.id);
+    if (!buf) return res.status(404).end();
+    res.set({ 'Content-Type': 'image/jpeg', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }).send(buf);
+});
+
 async function start() {
     // Tải tin cũ xong mới nhận kết nối, để người vào sớm không thấy chat trống
     const room = new Room();
@@ -76,7 +84,8 @@ async function start() {
         saveListening: data => store?.saveJson('listening', data),
         saveAccounts: data => store?.saveJson('accounts', data),
         saveGarden: data => store?.saveJson('garden', data),
-        photos
+        photos,
+        shots
     });
 
     const port = process.env.PORT || 10000;

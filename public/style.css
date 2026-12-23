@@ -1817,3 +1817,13 @@ body.checkin-open .eq span { animation-play-state: paused; }
 .ck-journal, .ck-calendar { scroll-margin: 112px 0 16px; }
 .ck-journal .ck-card-head { gap: 10px; }
 .ck-journal .ck-card-head .link-btn { flex: none; }
+
+/* Ảnh tạm trong chat */
+.shot-bar { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.shot-bar img { width: 64px; height: 48px; object-fit: cover; border-radius: 10px; }
+.shot-bar label { flex: 1; }
+.shot-bar select { margin-left: 6px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--raised); color: inherit; font: inherit; }
+.shot-bar option { color: #1f1b2e; background: #fff; }
+.shot-open { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.shot-open img { max-height: 260px; object-fit: cover; }
+.shot-left { display: block; margin-top: 4px; font-size: 11px; opacity: 0.8; }
