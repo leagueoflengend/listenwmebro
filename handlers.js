@@ -8,6 +8,7 @@ const { createAccounts } = require('./accounts');
 const gardenLib = require('./garden');
 const { createPhotos, decodePhoto } = require('./photos');
 const { createBoard } = require('./board');
+const { createGuess } = require('./guess');
 const petsLib = require('./pets');
 const flowersLib = require('./flowers');
 const listeningLib = require('./listening');
@@ -219,8 +220,49 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const leaveBoard = id => {
         if (!drawers.delete(id)) return;
         sendDrawPeople();
-        if (!drawers.size) flushBoard();
+        if (drawers.size) return;
+        flushBoard();
+        stopGuess();
     };
+
+    // Vẽ đoán: dùng tờ giấy riêng, tranh vẽ chung vẫn giữ nguyên để chơi xong quay lại
+    let guessing = null;            // { game, board }
+    let guessTimer = null;
+    let guessedWords = [];          // từ vừa ra ở các ván trước, để ván sau đỡ trùng
+    const paper = () => (guessing ? guessing.board : board);
+    const markDrawn = () => { if (!guessing) boardDirty = true; };
+    const guessPlayers = () => [...new Map([...drawers].map(id => users.get(id)).filter(Boolean).map(u => [userKey(u), { key: userKey(u), name: u.name }])).values()];
+    const sendGuess = () => {
+        for (const id of drawers) {
+            const u = users.get(id);
+            if (u) io.to(id).emit('guessState', guessing ? guessing.game.view(userKey(u)) : null);
+        }
+    };
+    function stopGuess() {
+        if (!guessing) return;
+        clearInterval(guessTimer);
+        guessing = null;
+        toDrawers('drawState', board.view());
+        sendGuess();
+    }
+    // Gọi sau mỗi thay đổi: sang lượt mới thì thay giấy trắng
+    function afterGuess(before) {
+        const { game } = guessing;
+        if (game.phase === 'pick' && before !== 'pick') {
+            guessing.board = createBoard();
+            toDrawers('drawState', guessing.board.view());
+        }
+        if (game.phase === 'end') {
+            clearInterval(guessTimer);
+            guessedWords = [...guessedWords, ...game.used].slice(-120);
+        }
+        sendGuess();
+    }
+    function guessTick() {
+        if (!guessing) return;
+        const before = guessing.game.phase;
+        if (guessing.game.tick(new Set(guessPlayers().map(p => p.key)))) afterGuess(before);
+    }
 
     // ---------- Thông báo về điện thoại ----------
     const arrivals = new Map();     // tài khoản -> lúc vừa vào phòng
@@ -343,6 +385,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const shotLimit = limiter(5, 60000);
         const pushLimit = limiter(6, 60000);
         const drawLimit = limiter(250, 5000);
+        const guessLimit = limiter(12, 6000);
         const reactLimit = limiter(8, 3000);
         const gifLimit = limiter(10, 30000);
         const nudgeLimit = limiter(3, 10000);
@@ -464,11 +507,16 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
 
         // ---------- Bảng vẽ chung ----------
         on('drawGet', (_, name, user) => {
-            socket.emit('drawState', board.view());
-            if (drawers.has(socket.id)) return;
-            drawers.add(socket.id);
-            sendDrawPeople();
+            socket.emit('drawState', paper().view());
             const key = userKey(user);
+            if (!drawers.has(socket.id)) {
+                drawers.add(socket.id);
+                sendDrawPeople();
+            }
+            if (guessing) {
+                if (guessing.game.phase !== 'end') guessing.game.join(key, name);
+                sendGuess();
+            } else socket.emit('guessState', null);
             if (now() - (drawInvited.get(key) ?? -Infinity) < 10 * 60 * 1000) return;
             drawInvited.set(key, now());
             socket.to('room').emit('notice', `🎨 ${name} đang ở bảng vẽ chung, vào tab Game để vẽ cùng nhé`);
@@ -476,46 +524,83 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         on('drawLeave', () => leaveBoard(socket.id));
         const canDraw = user => {
             if (!drawers.has(socket.id)) return false;
+            if (guessing && !guessing.game.canDraw(userKey(user))) return false;
             if (!muted.has(userKey(user))) return true;
             socket.emit('problem', 'Bạn đang bị Admin cấm chat nên chưa vẽ được 🔇');
-            socket.emit('drawState', board.view());
+            socket.emit('drawState', paper().view());
             return false;
         };
         on('drawStart', (raw, name, user) => {
             if (drawLimit.full() || !canDraw(user)) return;
             drawLimit.hit();
-            const stroke = board.start(userKey(user), raw);
+            const stroke = paper().start(userKey(user), raw);
             if (stroke?.error) {
                 socket.emit('problem', stroke.error);
-                return socket.emit('drawState', board.view());
+                return socket.emit('drawState', paper().view());
             }
             if (!stroke) return;
-            boardDirty = true;
+            markDrawn();
             toDrawers('drawStroke', { ...stroke, name }, socket.id);
         });
         on('drawPoints', (raw, name, user) => {
-            if (drawLimit.full() || !drawers.has(socket.id)) return;
+            if (drawLimit.full() || !drawers.has(socket.id) || (guessing && !guessing.game.canDraw(userKey(user)))) return;
             drawLimit.hit();
-            const added = board.extend(userKey(user), raw);
+            const added = paper().extend(userKey(user), raw);
             if (!added) return;
-            boardDirty = true;
+            markDrawn();
             toDrawers('drawPoints', { ...added, name }, socket.id);
         });
         on('drawUndo', (_, name, user) => {
             if (!canDraw(user)) return;
-            const id = board.undo(userKey(user));
+            const id = paper().undo(userKey(user));
             if (!id) return socket.emit('problem', 'Bạn chưa có nét nào để bỏ');
-            boardDirty = true;
+            markDrawn();
             toDrawers('drawUndone', id);
         });
         for (const [event, action, text] of [['drawClear', 'clear', 'đã dọn bảng vẽ 🧽'], ['drawRestore', 'restore', 'đã lấy lại bức tranh 🎨']]) {
             on(event, (_, name, user) => {
-                if (!canDraw(user) || !board[action]()) return;
-                boardDirty = true;
-                toDrawers('drawState', board.view());
-                toDrawers('notice', `${name} ${text}`);
+                if (!canDraw(user) || !paper()[action]()) return;
+                markDrawn();
+                toDrawers('drawState', paper().view());
+                if (!guessing) toDrawers('notice', `${name} ${text}`);
             });
         }
+
+        // ---------- Vẽ đoán ----------
+        on('guessStart', (raw, name) => {
+            if (!drawers.has(socket.id) || (guessing && guessing.game.phase !== 'end')) return;
+            const people = guessPlayers();
+            if (people.length < 2) return socket.emit('problem', 'Cần ít nhất 2 người ở bảng vẽ, rủ người kia vào đã nhé 🎨');
+            const first = Math.floor(Math.random() * people.length);
+            guessing = { game: createGuess([...people.slice(first), ...people.slice(0, first)], Number(raw?.rounds), { now, seen: guessedWords }), board: createBoard() };
+            clearInterval(guessTimer);
+            guessTimer = setInterval(guessTick, 500);
+            guessTimer.unref?.();
+            toDrawers('drawState', paper().view());
+            sendGuess();
+            toDrawers('notice', `🎯 ${name} bắt đầu ván vẽ đoán`);
+        });
+        on('guessPick', (raw, name, user) => {
+            if (guessing?.game.pick(userKey(user), Number(raw?.index))) sendGuess();
+        });
+        on('guessTry', (raw, name, user) => {
+            const text = clean(raw, 40);
+            if (!text || !guessing || !drawers.has(socket.id) || guessLimit.full()) return;
+            guessLimit.hit();
+            if (muted.has(userKey(user))) return socket.emit('problem', 'Bạn đang bị Admin cấm chat nên chưa đoán được 🔇');
+            const kind = guessing.game.guess(userKey(user), text);
+            if (!kind) return;
+            // Đoán đúng thì không đọc đáp án cho người khác nghe
+            toDrawers('guessSaid', kind === 'right' ? { name, kind } : { name, text, kind: 'wrong' });
+            if (kind === 'right') afterGuess('draw');
+            if (kind === 'close') socket.emit('guessClose', text);
+        });
+        on('guessStop', (_, name) => {
+            if (!guessing || !drawers.has(socket.id)) return;
+            const playing = guessing.game.phase !== 'end';
+            stopGuess();
+            if (playing) toDrawers('notice', `${name} đã dừng ván vẽ đoán`);
+        });
 
         // ---------- Bật / tắt thông báo về máy này ----------
         on('pushOn', (raw, name, user) => {
@@ -1332,7 +1417,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
     });
 
-    return { tick };
+    return { tick, guessTick };
 }
 
 module.exports = { attachHandlers, decodeEntities, searchErrorCode, REACTIONS, AVATARS, HISTORY_SIZE, MAX_FAVORITES };

@@ -37,6 +37,7 @@ Nghe nhạc YouTube chung theo thời gian thực.
   - 👥 Người trong phòng: cấm chat / cho chat lại, trao hoặc thu quyền Admin, mời ra khỏi phòng, chặn (không vào lại được tới khi bỏ chặn hoặc server khởi động lại)
   - 🔑 Tài khoản: tặng / thu lại xu, đổi tên hiển thị, đặt lại mật khẩu, đăng xuất khỏi mọi máy
 - Vẽ chung (tab Game, hoặc link `/#ve`): vẽ cùng lúc trên một bảng và thấy nét của nhau ngay; nhiều màu, 4 cỡ nét, tẩy, bỏ nét của mình, dọn bảng (lấy lại được), tải về máy hoặc đưa vào nhật ký hôm nay
+- Vẽ đoán (trong trang Vẽ chung): lần lượt mỗi người chọn 1 trong 3 từ tiếng Việt rồi vẽ 90 giây, người còn lại gõ đoán, không cần dấu; có gợi ý chữ cái, tính điểm, chơi 2, 3 hoặc 5 vòng
 - Mini game cho 2 người (tab Game): Oẳn tù tì thắng 2 ván, Tic-tac-toe 3×3; người khác vào xem được, kết quả đăng lên chat
 
 ## Chạy
@@ -56,6 +57,7 @@ npm test
 - `handlers.js`: xử lý sự kiện socket
 - `room.js`: logic hàng đợi và phát nhạc
 - `listening.js`: lịch sử nghe chung, gu nhạc của bé, tổng kết năm
+- `guess.js`: luật chơi và danh sách từ của vẽ đoán
 - `board.js`: các nét trên bảng vẽ chung
 - `push.js`: thông báo đẩy, khoá tự tạo và lưu cùng dữ liệu phòng
 - `public/`: giao diện

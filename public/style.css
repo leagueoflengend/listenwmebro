@@ -1872,6 +1872,8 @@ body.draw-open .pet-yard *, body.draw-open .eq span { animation-play-state: paus
 .draw-entry.hot { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .draw-page .checkin-wrap { max-width: 1040px; }
 .draw-layout { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.draw-main { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+.draw-side { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; }
 .draw-paper { position: relative; flex: none; width: min(100%, calc(100dvh - 270px)); min-width: 240px; aspect-ratio: 1; border-radius: 22px; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--line); }
 .draw-paper canvas { display: block; width: 100%; height: 100%; border-radius: inherit; background: #fff; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .draw-name { position: absolute; margin: -30px 0 0 10px; padding: 3px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; color: #fff; background: rgba(79, 70, 229, 0.88); pointer-events: none; }
@@ -1894,8 +1896,43 @@ body.draw-open .pet-yard *, body.draw-open .eq span { animation-play-state: paus
 @media (max-width: 420px) { .draw-row { gap: 4px; } .draw-colors { gap: 5px; } }
 @media (min-width: 900px) {
     .draw-layout { flex-direction: row; justify-content: center; align-items: flex-start; gap: 22px; }
+    .draw-main { width: auto; }
     .draw-paper { width: min(660px, calc(100dvh - 110px)); }
-    .draw-tools { width: 356px; }
+    .guess-bar:not([hidden]) + .draw-paper { width: min(620px, calc(100dvh - 180px)); }
+    .draw-side { width: 356px; }
+    .draw-tools { width: 100%; }
     .draw-tools .draw-row { gap: 6px; }
     .draw-tools .draw-colors { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 }
+
+/* Vẽ đoán */
+.draw-page [hidden] { display: none !important; }
+.draw-paper canvas.locked { cursor: default; touch-action: auto; }
+.guess-bar { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); }
+.guess-time { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; background: var(--accent-soft); }
+.guess-time.hurry { color: #fff; background: #dc2626; }
+.guess-middle { flex: 1; min-width: 0; text-align: center; }
+.guess-word { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; min-height: 26px; font-size: 20px; font-weight: 700; }
+.guess-part { display: flex; gap: 3px; }
+.guess-part .blank { width: 13px; border-bottom: 3px solid var(--text); margin-bottom: 4px; }
+.guess-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 14px; border-radius: inherit; background: rgba(15, 15, 35, 0.55); overflow-y: auto; }
+.guess-card { display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: min(100%, 290px); padding: 18px; border-radius: 20px; text-align: center; color: #1f2937; background: #fff; }
+.guess-card .muted { color: #5b6275; }
+.guess-card .btn.ghost { color: #1f2937; background: #eef0f7; }
+.guess-emoji { font-size: 34px; line-height: 1; }
+.guess-answer { font-size: 26px; }
+.guess-gain { color: #15803d; font-weight: 600; }
+.guess-final { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.guess-final li { display: flex; justify-content: space-between; gap: 10px; }
+.guess-form { display: flex; gap: 8px; }
+.guess-form input { flex: 1; min-width: 0; font-size: 16px; }
+.guess-players { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.guess-players li { display: flex; gap: 8px; padding: 5px 11px; border-radius: 12px; background: var(--raised); }
+.guess-players li.right { box-shadow: inset 0 0 0 2px #22c55e; }
+.guess-players li.away { opacity: 0.5; }
+.guess-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; height: 130px; overflow-y: auto; overflow-wrap: anywhere; font-size: 14px; }
+.guess-log .right, .guess-log .close { font-weight: 600; }
+.guess-log .turn { text-align: center; color: var(--muted); }
+.guess-round { flex: 1; min-height: 40px; border-radius: 12px; background: var(--raised); }
+.guess-round.active { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+@media (min-width: 900px) { .guess-log { height: 260px; } }

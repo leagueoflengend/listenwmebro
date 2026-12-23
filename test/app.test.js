@@ -1626,3 +1626,84 @@ test('chuyển bài giữa chừng thì chừa 1,5 giây để hạ nhỏ, bài 
     room.next(room.turn, { fade: true });               // đang tạm dừng thì không có gì để hạ
     assert.strictEqual(room.position(), 0);
 });
+
+test('vẽ đoán: từ tiếng Việt không trùng đáp án, gõ không dấu vẫn đúng', () => {
+    const { createGuess, answerKey, WORDS, PICK_MS, DRAW_MS, REVEAL_MS, AWAY_MS } = require('../guess');
+    assert.strictEqual(new Set(WORDS.map(answerKey)).size, WORDS.length);
+    assert.strictEqual(answerKey('Con  Mèo'), answerKey('meo'));
+    assert.strictEqual(answerKey('đèn lồng'), 'denlong');
+
+    let time = 0;
+    const both = new Set(['a', 'b']);
+    const game = createGuess([{ key: 'a', name: 'An' }, { key: 'b', name: 'Bình' }], 2, { now: () => time, random: () => 0 });
+    assert.strictEqual(game.view('b').choices, null);
+    assert.strictEqual(game.view('a').choices.length, 3);
+    assert.strictEqual(game.pick('b', 0), false);
+    assert.strictEqual(game.pick('a', 9), false);
+    assert.strictEqual(game.pick('a', game.view('a').choices.findIndex(w => answerKey(w).length >= 3)), true);
+    const word = game.view('a').word;
+    assert.strictEqual(game.view('b').word, null);
+    assert.ok(!JSON.stringify(game.view('b')).includes(word));
+    assert.strictEqual(game.view('b').mask.replace(/[_ ]/g, ''), '');
+    assert.strictEqual(game.guess('a', word), null);                // người vẽ không được đoán
+    assert.strictEqual(game.guess('b', 'zzzz'), 'wrong');
+    assert.strictEqual(game.guess('b', word + 'x'), 'close');
+    time += DRAW_MS * 0.6;
+    assert.strictEqual(game.tick(both), true);                      // quá nửa giờ thì lộ một chữ
+    assert.strictEqual(game.view('b').mask.replace(/[_ ]/g, '').length, 1);
+    assert.strictEqual(game.guess('b', answerKey(word)), 'right');
+    assert.strictEqual(game.phase, 'reveal');
+    assert.deepStrictEqual(game.view('b').players.map(p => p.score), [26, 52]);
+
+    time += REVEAL_MS; game.tick(both);
+    assert.strictEqual(game.view('b').mine, true);
+    time += PICK_MS; game.tick(both);                               // không chọn thì máy chọn giúp
+    assert.strictEqual(game.phase, 'draw');
+    time += DRAW_MS; game.tick(both);
+    assert.strictEqual(game.phase, 'reveal');
+    time += REVEAL_MS; game.tick(both);
+    assert.strictEqual(game.view('a').round, 2);
+
+    game.tick(new Set(['a']));
+    time += AWAY_MS - 1; game.tick(new Set(['a']));
+    assert.notStrictEqual(game.phase, 'end');                       // rớt mạng chút xíu thì vẫn chờ
+    time += 1; game.tick(new Set(['a']));
+    assert.strictEqual(game.phase, 'end');
+});
+
+test('vẽ đoán: chỉ người tới lượt vẽ được, chơi xong tranh vẽ chung còn nguyên', () => {
+    const { io, connect, log } = fakeServer();
+    let time = noon;
+    const { guessTick } = attachHandlers({ io, room: new Room(() => time), youtube: {}, hasKey: false, now: () => time });
+    const last = (event, target) => log.filter(e => e.event === event && e.target === target).at(-1)?.data;
+    const send = { a: connect('a'), b: connect('b') };
+    for (const id of ['a', 'b']) send[id]('join', { name: id.toUpperCase(), clientId: id });
+    const line = id => ({ id, c: '#000000', w: 5, p: [1, 1] });
+
+    send.a('drawGet');
+    send.a('drawStart', line('chung-1'));
+    send.a('guessStart', { rounds: 2 });
+    assert.match(last('problem', 'a'), /ít nhất 2 người/);
+    send.b('drawGet');
+    send.b('guessStart', { rounds: 2 });
+    assert.deepStrictEqual(last('drawState', 'a').strokes, []);
+    for (let turn = 0; turn < 4; turn++) {
+        const [me, other] = last('guessState', 'a').mine ? ['a', 'b'] : ['b', 'a'];
+        assert.strictEqual(last('guessState', other).choices, null);
+        send[me]('drawStart', line(`som-${turn}xx`));
+        send[me]('guessPick', { index: 0 });
+        send[other]('drawStart', line(`lau-${turn}xx`));
+        send[me]('drawStart', line(`ve-${turn}xxx`));
+        assert.strictEqual(last('drawStroke', other).id, `ve-${turn}xxx`);
+        const { word } = last('guessState', me);
+        send[me]('guessTry', word);
+        send[other]('guessTry', word);
+        assert.deepStrictEqual(last('guessSaid', me), { name: other.toUpperCase(), kind: 'right' });
+        time += 6000; guessTick();
+    }
+    assert.strictEqual(last('guessState', 'a').phase, 'end');
+    assert.ok(!log.some(e => e.event === 'drawStroke' && /^(lau|som)/.test(e.data.id)));
+    send.a('guessStop');
+    assert.strictEqual(last('guessState', 'b'), null);
+    assert.deepStrictEqual(last('drawState', 'b').strokes.map(s => s.id), ['chung-1']);
+});

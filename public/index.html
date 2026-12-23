@@ -237,7 +237,7 @@
                 <div id="tab-game" class="tab-body game-body" hidden>
                     <button id="drawEntry" type="button" class="game-card draw-entry">
                         <span class="game-card-icon">🎨</span>
-                        <span class="game-card-info"><span class="game-card-name">Vẽ chung</span><span id="drawEntryText" class="muted small">Hai đứa vẽ cùng lúc trên một bảng, lưu được vào nhật ký</span></span>
+                        <span class="game-card-info"><span class="game-card-name">Vẽ chung · Vẽ đoán</span><span id="drawEntryText" class="muted small">Hai đứa vẽ cùng lúc trên một bảng, hoặc chơi vẽ đoán</span></span>
                         <i class="fas fa-chevron-right"></i>
                     </button>
                     <div id="game" class="game"></div>
@@ -266,12 +266,31 @@
         <div class="checkin-wrap">
             <div class="checkin-top">
                 <button id="drawBack" type="button" class="icon-btn" title="Về phòng nghe nhạc" aria-label="Về phòng nghe nhạc"><i class="fas fa-arrow-left"></i></button>
-                <h2>Vẽ chung</h2>
+                <h2 id="drawTitle">Vẽ chung</h2>
                 <span id="drawPeople" class="muted small" aria-live="polite"></span>
             </div>
             <div class="draw-layout">
-                <div id="drawPaper" class="draw-paper"><canvas id="drawCanvas" width="600" height="600" aria-label="Bảng vẽ"></canvas></div>
-                <div id="drawTools" class="draw-tools"></div>
+                <div class="draw-main">
+                    <div id="guessBar" class="guess-bar" hidden>
+                        <span id="guessTime" class="guess-time" aria-label="Số giây còn lại"></span>
+                        <div class="guess-middle"><div id="guessWord" class="guess-word" role="img"></div><span id="guessRole" class="muted small"></span></div>
+                        <button id="guessQuit" type="button" class="icon-btn" title="Dừng ván" aria-label="Dừng ván"><i class="fas fa-xmark"></i></button>
+                    </div>
+                    <div id="drawPaper" class="draw-paper"><canvas id="drawCanvas" width="600" height="600" aria-label="Bảng vẽ"></canvas><div id="guessOverlay" class="guess-overlay" hidden></div></div>
+                </div>
+                <div class="draw-side">
+                    <div id="drawTools" class="draw-tools"></div>
+                    <div id="guessPanel" class="draw-tools" hidden>
+                        <form id="guessForm" class="guess-form"><input id="guessInput" type="text" maxlength="40" autocomplete="off" autocapitalize="off" enterkeyhint="send" aria-label="Đoán từ"><button id="guessSend" class="btn primary">Đoán</button></form>
+                        <ul id="guessPlayers" class="guess-players"></ul>
+                        <ul id="guessLog" class="guess-log" aria-live="polite"></ul>
+                    </div>
+                    <div id="guessLobby" class="draw-tools">
+                        <div><b>🎯 Chơi vẽ đoán</b><div class="muted small">Một người chọn từ rồi vẽ trong 90 giây, người kia gõ đoán. Đoán càng nhanh càng nhiều điểm.</div></div>
+                        <div id="guessRounds" class="draw-row"></div>
+                        <button id="guessStart" type="button" class="btn primary">Bắt đầu</button>
+                    </div>
+                </div>
             </div>
         </div>
     </section>
@@ -292,5 +311,6 @@
     <script src="season.js"></script>
     <script src="script.js"></script>
     <script src="draw.js"></script>
+    <script src="guess.js"></script>
 </body>
 </html>

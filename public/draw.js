@@ -8,6 +8,7 @@ const PAPER = "#ffffff";
 
 const draw = {
     strokes: [], byId: new Map(), color: DRAW_COLORS[0][0], width: 10, eraser: false, canRestore: false,
+    locked: false,          // đang chơi vẽ đoán mà không phải lượt mình vẽ
     live: null,             // nét mình đang vẽ: { stroke, pointer, pending }
     names: new Map()        // id nét -> nhãn tên của người đang vẽ
 };
@@ -86,7 +87,7 @@ function flushStroke() {
 setInterval(flushStroke, 50);
 
 drawCanvas.addEventListener("pointerdown", e => {
-    if (e.button !== 0 || draw.live) return;
+    if (e.button !== 0 || draw.live || draw.locked) return;
     e.preventDefault();
     drawCanvas.setPointerCapture(e.pointerId);
     beginStroke(e.pointerId, drawPoint(e));
@@ -160,7 +161,7 @@ socket.on("drawState", ({ strokes, canRestore }) => {
 });
 socket.on("drawPeople", names => {
     $("drawPeople").textContent = names.length > 1 ? `${names.join(", ")} đang vẽ` : names.length ? "Đang chờ người kia vào vẽ…" : "";
-    $("drawEntryText").textContent = names.length ? `${names.join(", ")} đang ở bảng vẽ, vào vẽ chung nào!` : "Hai đứa vẽ cùng lúc trên một bảng, lưu được vào nhật ký";
+    $("drawEntryText").textContent = names.length ? `${names.join(", ")} đang ở bảng vẽ, vào vẽ chung nào!` : "Hai đứa vẽ cùng lúc trên một bảng, hoặc chơi vẽ đoán";
     $("drawEntry").classList.toggle("hot", names.length > 0);
 });
 
@@ -275,7 +276,7 @@ $("drawBack").onclick = () => {
 document.addEventListener("keydown", e => {
     if (!drawOpen()) return;
     if (e.key === "Escape") $("drawBack").click();
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") { e.preventDefault(); if (!drawUndo.disabled) drawUndo.click(); }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") { e.preventDefault(); if (!drawUndo.disabled && !draw.locked) drawUndo.click(); }
 });
 updateDrawTools();
 syncDrawPage();
