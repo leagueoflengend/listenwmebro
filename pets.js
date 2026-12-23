@@ -213,6 +213,44 @@ function wearing(pet) {
     return Object.fromEntries(Object.entries(pet.owned || {}).filter(([slot]) => Object.hasOwn(WEAR, slot) && !hidden.has(slot)));
 }
 
+// Các bé thân nhau dần khi hai người cùng ở trong phòng
+const BONDS = [
+    { at: 0, name: 'Mới quen' },
+    { at: 30 * 60, name: 'Bạn mới' },
+    { at: 3 * 3600, name: 'Bạn thân' },
+    { at: 10 * 3600, name: 'Thân thiết' },
+    { at: 30 * 3600, name: 'Tri kỷ' }
+];
+const bondKey = (a, b) => [a.id, b.id].sort().join('|');
+const bondLevel = seconds => BONDS.findLastIndex(l => seconds >= l.at);
+const pairsOf = pets => pets.flatMap((a, i) => pets.slice(i + 1).map(b => [a, b]));
+
+// Cộng thêm thời gian cho mọi cặp, trả về những cặp vừa thân hơn một bậc
+function growBonds(garden, seconds) {
+    const closer = [];
+    for (const [a, b] of pairsOf(garden.pets)) {
+        const key = bondKey(a, b);
+        const before = garden.bonds[key] || 0;
+        garden.bonds[key] = before + seconds;
+        const level = bondLevel(garden.bonds[key]);
+        if (level > bondLevel(before)) closer.push({ a: a.name, b: b.name, name: BONDS[level].name });
+    }
+    return closer;
+}
+
+function viewBonds(garden) {
+    return pairsOf(garden.pets).map(([a, b]) => {
+        const seconds = garden.bonds[bondKey(a, b)] || 0;
+        const level = bondLevel(seconds);
+        const next = BONDS[level + 1];
+        return {
+            pets: [a.id, b.id], level, name: BONDS[level].name, minutes: Math.floor(seconds / 60),
+            progress: next ? (seconds - BONDS[level].at) / (next.at - BONDS[level].at) : 1,
+            next: next ? { name: next.name, minutes: Math.ceil((next.at - seconds) / 60) } : null
+        };
+    });
+}
+
 // action: 'feed' | 'treat' | 'play'
 function care(garden, username, petId, action, time = Date.now()) {
     const pet = findPet(garden, petId);
@@ -286,6 +324,7 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
         })),
         maxPets: MAX_PETS,
         petLevels: LEVELS,
+        bonds: viewBonds(garden),
         flowers: flowersLib.viewFlowers(garden, displayName, time),
         maxFlowers: flowersLib.MAX_FLOWERS,
         pets: garden.pets.map(p => {
@@ -321,4 +360,4 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
     };
 }
 
-module.exports = { harvest, harvestReady, buy, care, cheer, wear, adminGive, adminTake, adminRipen, ADMIN_MAX, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, STAR_XP, FRUIT_AT, REGROW, MAX_PETS };
+module.exports = { growBonds, viewBonds, harvest, harvestReady, buy, care, cheer, wear, adminGive, adminTake, adminRipen, ADMIN_MAX, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, STAR_XP, FRUIT_AT, REGROW, MAX_PETS };

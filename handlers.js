@@ -22,6 +22,9 @@ const ASK_FIRST = 10 * 60;                  // phát nhạc đủ 10 phút thì 
 const ASK_EVERY = 30 * 60;
 const SHOT_MINUTES = [15, 30];              // ảnh tạm trong chat tự xoá sau từng này phút
 const MAX_SHOTS = 40;                       // giữ tối đa 40 ảnh tạm trong bộ nhớ
+const ARRIVE_AFTER = 20 * 1000;             // vào phòng được 20 giây mới báo, khỏi báo nhầm lúc mạng chập chờn
+const ARRIVE_EVERY = 30 * 60 * 1000;        // mỗi người vào phòng chỉ báo 30 phút một lần
+const REMIND_HOUR = 20;                     // 20h nhắc tưới cây nếu sắp mất chuỗi
 const ASK_TTL = 2 * 60 * 1000;
 
 const clean = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
@@ -54,7 +57,7 @@ function limiter(limit, windowMs) {
 
 function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', loveSince = '', gifSearch = null,
     savedMessages = [], savedFavorites = [], saveMessage = () => {}, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {},
-    savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), shots = createPhotos(), now = Date.now }) {
+    savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), shots = createPhotos(), push = null, now = Date.now }) {
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
     const accounts = createAccounts(savedAccounts, { onChange: saveAccounts, now });
     const garden = gardenLib.createGarden(savedGarden);
@@ -194,6 +197,43 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     let lastTick = now();
     let lastSaved = now();
     let unsaved = false;
+    let bondsSaved = now();
+    let bondsDirty = false;
+
+    // ---------- Thông báo về điện thoại ----------
+    const arrivals = new Map();     // tài khoản -> lúc vừa vào phòng
+    const announced = new Map();    // tài khoản -> lần gần nhất đã báo cho người kia
+    const lastSeen = new Map();     // tài khoản -> lúc rời phòng
+    const accountOnline = username => [...users.values()].some(u => u.account === username);
+    function sendArrivals(time) {
+        for (const [username, at] of arrivals) {
+            if (time - at < ARRIVE_AFTER) continue;
+            arrivals.delete(username);
+            if (!accountOnline(username) || time - (announced.get(username) ?? -Infinity) < ARRIVE_EVERY) continue;
+            const targets = push.accounts().filter(u => u !== username && accounts.exists(u) && !accountOnline(u));
+            if (!targets.length) continue;
+            announced.set(username, time);
+            for (const to of targets) push.send(to, {
+                title: `${accounts.displayName(username)} đang ở trong phòng nè 🎧`,
+                body: room.current && room.playing ? `Đang nghe: ${room.current.title}` : 'Vào nghe chung nhé!',
+                tag: 'room', url: '/'
+            }, 15 * 60);
+        }
+    }
+    function sendReminders(time) {
+        if (new Date(time + 7 * 3600 * 1000).getUTCHours() < REMIND_HOUR) return;
+        const today = gardenLib.vnDate(time);
+        const yesterday = gardenLib.vnDate(time - 24 * 3600 * 1000);
+        for (const username of push.accounts()) {
+            const person = garden.people[username];
+            if (person?.last !== yesterday || !push.claimReminder(username, today)) continue;
+            push.send(username, {
+                title: `Chuỗi ${person.streak} ngày sắp mất rồi 🔥`,
+                body: 'Hôm nay bạn chưa tưới cây, vào tưới trước 0h nhé 💧',
+                tag: 'water', url: '/#diem-danh'
+            }, 3 * 3600);
+        }
+    }
     let playedSinceAsk = ASK_EVERY - ASK_FIRST;
     let petAsk = null;              // { petId, name, song, until }
     const sendPetAsk = () => joined().emit('petAsk', petAsk && { petId: petAsk.petId, name: petAsk.name, song: petAsk.song });
@@ -220,6 +260,19 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         if (petAsk && time > petAsk.until) { petAsk = null; sendPetAsk(); }
         const online = new Set([...users.values()].map(u => u.account).filter(Boolean));
         const active = Boolean(room.current && room.playing && online.size);
+        if (push) { sendArrivals(time); sendReminders(time); }
+        // Hai người cùng ở trong phòng thì các bé thân nhau dần
+        if (online.size >= 2 && garden.pets.length >= 2) {
+            const closer = petsLib.growBonds(garden, seconds);
+            bondsDirty = true;
+            for (const c of closer) notice(`💞 ${c.a} và ${c.b} giờ là ${c.name}`);
+            if (closer.length) sendGarden();
+        }
+        if (bondsDirty && (online.size < 2 || time - bondsSaved >= SAVE_LISTENING_MS)) {
+            saveGarden(garden);
+            bondsSaved = time;
+            bondsDirty = false;
+        }
         if (active) {
             const { id, title, artist } = room.current;
             listeningLib.record(listening, { id, title, artist, by: pickerOf(room.current) }, seconds, online.size >= 2, time);
@@ -265,6 +318,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         sockets.set(socket.id, socket);
         const chatLimit = limiter(5, 3000);
         const shotLimit = limiter(5, 60000);
+        const pushLimit = limiter(6, 60000);
         const reactLimit = limiter(8, 3000);
         const gifLimit = limiter(10, 30000);
         const nudgeLimit = limiter(3, 10000);
@@ -278,7 +332,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             needPassword: Boolean(password),
             hasAdmin: Boolean(adminPassword),
             loveSince: clean(loveSince, 20),
-            gifSearch: Boolean(gifSearch)
+            gifSearch: Boolean(gifSearch),
+            pushKey: push?.publicKey || null
         });
 
         // Chỉ người đã vào phòng mới được điều khiển
@@ -326,7 +381,12 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('authResult', result);
         });
 
-        socket.on('logout', token => accounts.logout(token));
+        // endpoint: máy đang bật thông báo, đăng xuất thì thôi gửi về máy đó
+        socket.on('logout', (token, endpoint) => {
+            const account = accounts.fromToken(token);
+            if (account && typeof endpoint === 'string') push?.unsubscribe(account.username, endpoint);
+            accounts.logout(token);
+        });
 
         socket.on('join', raw => {
             const isNew = !users.has(socket.id);
@@ -358,6 +418,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 users.delete(socket.id);
                 return socket.emit('joinError', 'Bạn đã bị Admin chặn khỏi phòng ⛔');
             }
+            if (user.account && !accountOnline(user.account) && now() - (lastSeen.get(user.account) ?? -Infinity) > 5 * 60 * 1000) arrivals.set(user.account, now());
             users.set(socket.id, user);
             socket.join('room');
             socket.emit('joined', { isAdmin, account });
@@ -374,6 +435,18 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('game', games.viewGame(game, clientId));
             if (petAsk) socket.emit('petAsk', { petId: petAsk.petId, name: petAsk.name, song: petAsk.song });
             if (isNew) socket.to('room').emit('notice', `${name} vừa vào phòng`);
+        });
+
+        // ---------- Bật / tắt thông báo về máy này ----------
+        on('pushOn', (raw, name, user) => {
+            if (!push || !user.account || pushLimit.full()) return;
+            pushLimit.hit();
+            const sub = push.subscribe(user.account, raw.sub);
+            if (!sub) return socket.emit('problem', 'Máy này chưa nhận được thông báo, thử trình duyệt khác nhé');
+            if (raw.fresh) push.sendTo(sub, { title: 'Đã bật thông báo 🔔', body: 'Có người vào phòng hoặc sắp mất chuỗi tưới cây là mình báo liền.', tag: 'hello', url: '/' }, 300);
+        });
+        on('pushOff', (raw, name, user) => {
+            if (push && user.account && typeof raw.endpoint === 'string') push.unsubscribe(user.account, raw.endpoint);
         });
 
         on('search', async raw => {
@@ -957,7 +1030,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             for (const [sid, u] of [...users]) {
                 if (userKey(u) === key && !u.isAdmin) kickSocket(sid, `Bạn đã bị Admin ${name} chặn khỏi phòng ⛔`);
             }
-            if (t.u.account) accounts.revokeSessions(t.u.account);
+            if (t.u.account) { accounts.revokeSessions(t.u.account); push?.drop(t.u.account); }
             sendUsers();
             notice(`⛔ Admin ${name} đã chặn ${t.u.name}`);
         });
@@ -1071,6 +1144,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (!username) return;
             const result = accounts.setPassword(username, raw.password);
             if (result.error) return socket.emit('problem', result.error);
+            push?.drop(username);
             kickAccount(username, 'Admin đã đổi mật khẩu tài khoản này, đăng nhập lại nhé');
             sendUsers();
             socket.emit('adminDone', `Đã đặt mật khẩu mới cho ${accounts.displayName(username)}`);
@@ -1081,6 +1155,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const username = accountArg(raw);
             if (!username) return;
             const count = accounts.revokeSessions(username);
+            push?.drop(username);
             kickAccount(username, 'Admin đã đăng xuất tài khoản này khỏi mọi máy');
             sendUsers();
             socket.emit('adminDone', `Đã đăng xuất ${accounts.displayName(username)} khỏi ${count} máy`);
@@ -1169,6 +1244,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const user = users.get(socket.id);
             if (!user) return;
             users.delete(socket.id);
+            if (user.account) lastSeen.set(user.account, now());
             socket.to('room').emit('typing', { name: user.name, typing: false });
             sendUsers();
             notice(`${user.name} đã rời phòng`);

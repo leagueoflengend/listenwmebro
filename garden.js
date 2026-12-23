@@ -31,6 +31,7 @@ function createGarden(saved) {
         harvests: Number.isFinite(saved?.harvests) ? saved.harvests : 0,
         wallets: saved?.wallets && typeof saved.wallets === 'object' ? saved.wallets : {},
         pets: Array.isArray(saved?.pets) ? saved.pets : [],
+        bonds: saved?.bonds && typeof saved.bonds === 'object' ? saved.bonds : {},     // độ thân của từng cặp bé, tính bằng giây
         flowers: Array.isArray(saved?.flowers) ? saved.flowers : []
     };
 }

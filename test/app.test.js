@@ -1474,3 +1474,83 @@ test('ảnh tạm trong chat: tự xoá đúng giờ, không lưu lại, ngườ
     a('deleteMessage', second.id);
     assert.strictEqual(await shots.get(second.shot.photo), null);
 });
+
+test('sân theo mùa: đúng Noel, giao thừa, Tết', () => {
+    const { seasonOf, SEASONS } = require('../public/season');
+    const cases = { '2026-12-23': 'noel', '2026-12-31': 'newyear', '2027-01-02': 'newyear', '2027-01-10': 'winter', '2027-01-16': 'tet', '2027-02-16': 'tet',
+        '2027-02-17': 'spring', '2027-07-01': 'summer', '2027-10-01': 'autumn', '2040-02-01': 'spring' };
+    for (const [date, season] of Object.entries(cases)) {
+        assert.strictEqual(seasonOf(date), season, date);
+        assert.ok(SEASONS[season]);
+    }
+});
+
+test('các bé thân nhau dần theo thời gian hai người cùng ở phòng', () => {
+    const g = gardenLib.createGarden(null);
+    g.pets.push({ id: 'b', name: 'Bé Dâu' }, { id: 'a', name: 'Chill' });
+    assert.deepStrictEqual(petsLib.growBonds(g, 29 * 60), []);
+    assert.deepStrictEqual(petsLib.growBonds(g, 60), [{ a: 'Bé Dâu', b: 'Chill', name: 'Bạn mới' }]);
+    const [bond] = petsLib.viewBonds(gardenLib.createGarden(JSON.parse(JSON.stringify(g))));
+    assert.deepStrictEqual([bond.level, bond.minutes, bond.next.name], [1, 30, 'Bạn thân']);
+    petsLib.growBonds(g, 40 * 3600);
+    assert.strictEqual(petsLib.viewBonds(g)[0].next, null);
+});
+
+const pushSub = (n, host = 'fcm.googleapis.com') => ({ endpoint: `https://${host}/fcm/send/${n}`, keys: { p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) } });
+
+test('thông báo: chỉ nhận địa chỉ của hãng, máy hết hạn thì bỏ, khoá giữ nguyên', async () => {
+    const { createPush } = require('../push');
+    let saved;
+    let fail = null;
+    const push = createPush(null, { save: d => { saved = JSON.parse(JSON.stringify(d)); }, deliver: async () => { if (fail) throw Object.assign(new Error('x'), { statusCode: fail }); } });
+    for (const bad of [null, {}, pushSub(1, 'localhost'), pushSub(1, 'fcm.googleapis.com.evil.com'), { ...pushSub(1), endpoint: 'http://fcm.googleapis.com/x' }, { ...pushSub(1), keys: {} }])
+        assert.strictEqual(push.subscribe('an', bad), null);
+    push.subscribe('an', pushSub(1));
+    push.subscribe('binh', pushSub(1));                 // cùng một máy đổi tài khoản
+    assert.deepStrictEqual(push.accounts(), ['binh']);
+    assert.strictEqual(createPush(saved).publicKey, push.publicKey);
+    await push.send('binh', { title: 'x' }, 60);
+    assert.deepStrictEqual(push.accounts(), ['binh']);
+    fail = 410;
+    await push.send('binh', { title: 'x' }, 60);
+    assert.deepStrictEqual(push.accounts(), []);
+});
+
+test('thông báo khi người kia vào phòng và nhắc tưới cây lúc 20h', () => {
+    const { createPush } = require('../push');
+    const { io, connect, log } = fakeServer();
+    let time = Date.parse('2026-12-23T05:00:00Z');      // 12h trưa giờ Việt Nam
+    const sent = [];
+    const push = createPush(null, { deliver: async (sub, body) => { sent.push([sub.endpoint.at(-1), JSON.parse(body).title]); } });
+    const { tick } = attachHandlers({ io, room: new Room(() => time), youtube: {}, hasKey: false, now: () => time, push,
+        savedGarden: { people: { an: { last: '2026-12-22', streak: 6, total: 6 }, binh: { last: '2026-12-23', streak: 2, total: 2 } } } });
+    const login = (id, username) => {
+        const send = connect(id);
+        send('register', { username, password: 'matkhau', displayName: username });
+        send('join', { token: log.findLast(e => e.event === 'authResult' && e.target === id).data.token, clientId: id });
+        return send;
+    };
+    const run = ms => { for (let i = 0; i < ms; i += 15000) { time += 15000; tick(); } };
+
+    const a = login('a', 'an');
+    a('pushOn', { sub: pushSub(1), fresh: true });
+    assert.deepStrictEqual(sent.splice(0), [['1', 'Đã bật thông báo 🔔']]);
+    a('disconnect');
+    run(10 * 60000);
+    const b = login('b', 'binh');
+    b('pushOn', { sub: pushSub(2) });
+    run(15000);
+    assert.deepStrictEqual(sent, []);                   // chờ 20 giây cho chắc
+    run(15000);
+    assert.deepStrictEqual(sent.splice(0), [['1', 'binh đang ở trong phòng nè 🎧']]);
+    b('disconnect');
+    run(60000);
+    connect('b2')('join', { name: 'Khách', clientId: 'k' });     // khách vào thì không báo
+    run(60000);
+    assert.deepStrictEqual(sent, []);
+
+    time = Date.parse('2026-12-23T12:59:00Z'); tick();
+    assert.deepStrictEqual(sent, []);
+    time = Date.parse('2026-12-23T13:00:00Z'); tick(); tick();
+    assert.deepStrictEqual(sent.splice(0), [['1', 'Chuỗi 6 ngày sắp mất rồi 🔥']]);     // Bình tưới rồi nên không nhắc
+});

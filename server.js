@@ -9,6 +9,7 @@ const { attachHandlers, HISTORY_SIZE } = require('./handlers');
 const { createStore } = require('./store');
 const { createGiphySearch } = require('./gifs');
 const { createPhotos } = require('./photos');
+const { createPush } = require('./push');
 
 const app = express();
 const server = http.createServer(app);
@@ -70,6 +71,12 @@ async function start() {
     // Tải tin cũ xong mới nhận kết nối, để người vào sớm không thấy chat trống
     const room = new Room();
     if (store) room.restore(await store.loadRoom());
+    // Không đọc được khoá cũ thì tạm tắt thông báo, tạo khoá mới sẽ làm các máy đã bật mất thông báo
+    const savedPush = store ? await store.loadJson('push') : null;
+    const push = store?.isBlocked('push') ? null : createPush(savedPush, {
+        save: data => store?.saveJson('push', data),
+        contact: process.env.RENDER_EXTERNAL_URL || undefined
+    });
     attachHandlers({
         io, room, youtube, hasKey: Boolean(key), password, adminPassword, loveSince, gifSearch,
         savedMessages: store ? await store.load() : [],
@@ -85,7 +92,8 @@ async function start() {
         saveAccounts: data => store?.saveJson('accounts', data),
         saveGarden: data => store?.saveJson('garden', data),
         photos,
-        shots
+        shots,
+        push
     });
 
     const port = process.env.PORT || 10000;

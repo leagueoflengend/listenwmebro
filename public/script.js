@@ -194,8 +194,86 @@ function showJoinScreen(mode, error = "") {
 
 $("joinBack").onclick = () => { $("join").hidden = true; };
 
+// ---------- Thông báo về điện thoại ----------
+let pushKey = "";
+const pushReady = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const pushOn = () => pushReady() && Notification.permission === "granted" && Boolean(localStorage.getItem("pushEndpoint"));
+const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+function dropSession() {
+    socket.emit("logout", authToken, localStorage.getItem("pushEndpoint"));
+    localStorage.removeItem("pushEndpoint");
+}
+
+async function subscribePush(fresh) {
+    await navigator.serviceWorker.register("sw.js");
+    const reg = await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob(pushKey.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+    let sub = await reg.pushManager.getSubscription();
+    // Server đổi khoá thì phải đăng ký lại
+    const old = sub && new Uint8Array(sub.options.applicationServerKey || []);
+    if (sub && (old.length !== key.length || old.some((v, i) => v !== key[i]))) {
+        await sub.unsubscribe();
+        sub = null;
+    }
+    // Có máy treo luôn ở bước này (mạng chặn dịch vụ đẩy), chờ quá 25 giây thì báo lỗi
+    sub ||= await Promise.race([
+        reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }),
+        new Promise((_, fail) => setTimeout(() => fail(new Error("Chờ quá lâu")), 25000))
+    ]);
+    localStorage.setItem("pushEndpoint", sub.endpoint);
+    socket.emit("pushOn", { sub: sub.toJSON(), fresh });
+}
+// Mỗi lần vào phòng gửi lại địa chỉ nhận, phòng khi trình duyệt đã đổi
+function syncPush() {
+    if (pushKey && myAccount && pushOn()) subscribePush(false).catch(e => console.warn("Không nối lại được thông báo:", e));
+}
+
+let pushBusy = false;
+async function togglePush() {
+    if (pushBusy) return;
+    pushBusy = true;
+    try {
+        if (pushOn()) {
+            socket.emit("pushOff", { endpoint: localStorage.getItem("pushEndpoint") });
+            localStorage.removeItem("pushEndpoint");
+            const reg = await navigator.serviceWorker.getRegistration();
+            await (await reg?.pushManager.getSubscription())?.unsubscribe();
+            toast("Đã tắt thông báo trên máy này");
+        } else if (await Notification.requestPermission() === "granted") {
+            await subscribePush(true);
+            toast("Đã bật thông báo 🔔");
+        }
+    } catch (e) {
+        console.warn("Lỗi bật thông báo:", e);
+        toast("Chưa bật được thông báo, thử lại hoặc đổi trình duyệt nhé", "error");
+    }
+    pushBusy = false;
+    renderCheckin();
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => {
+    if (e.data?.open === "#diem-danh") location.hash = e.data.open;
+});
+
+function pushCard() {
+    if (!myAccount || !pushKey) return null;
+    const on = pushOn();
+    let text = on ? "Đang bật trên máy này" : "Báo khi người kia vào phòng, nhắc tưới cây khi sắp mất chuỗi";
+    let action = el("button", { type: "button", className: `btn ${on ? "ghost" : "primary"} small`, onclick: togglePush }, on ? "Tắt" : "Bật");
+    if (!pushReady()) {
+        action = null;
+        text = isIos ? "iPhone: mở bằng Safari, bấm Chia sẻ → Thêm vào MH chính, rồi mở app từ màn hình chính để bật"
+            : "Trình duyệt này không nhận được thông báo, mở bằng Chrome nhé";
+    } else if (Notification.permission === "denied") {
+        action = null;
+        text = "Bạn đang chặn thông báo của web này, vào cài đặt trình duyệt cho phép lại rồi tải lại trang";
+    }
+    return card("ck-push", el("span", { className: "ck-push-icon" }, "🔔"),
+        el("div", {}, el("strong", {}, "Thông báo về máy"), el("span", { className: "muted small" }, text)), action);
+}
+
 function logout() {
-    socket.emit("logout", authToken);
+    dropSession();
     localStorage.removeItem("authToken");
     setTimeout(() => location.reload(), 200);   // chờ server nhận lệnh huỷ phiên
 }
@@ -231,7 +309,7 @@ $("joinForm").onsubmit = e => {
     myName = $("nameInput").value.trim();
     if (!myName) return;
     // Chọn vào làm khách thì bỏ phiên tài khoản cũ trên máy này
-    if (authToken) socket.emit("logout", authToken);
+    if (authToken) dropSession();
     authToken = "";
     localStorage.removeItem("authToken");
     localStorage.setItem("name", myName);
@@ -257,7 +335,8 @@ socket.on("sessionExpired", text => {
 });
 
 let roomHasAdmin = false;
-socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch }) => {
+socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch, pushKey: key }) => {
+    pushKey = key || "";
     roomHasAdmin = Boolean(hasAdmin);
     $("passInput").hidden = !needPassword;
     $("passInput").required = needPassword;
@@ -288,6 +367,7 @@ socket.on("joined", data => {
     $("join").hidden = true;
     renderAvatarChoice();
     renderCheckin();
+    syncPush();
 });
 socket.on("joinError", text => {
     myName = "";
@@ -1718,7 +1798,7 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
     syncDiaryEditor();
     // Máy tính: hai cột. Điện thoại: một cột, thứ tự do CSS xếp (order)
     $("checkin").replaceChildren(tabs,
-        el("div", { className: "ck-col" }, hero, action, recapBanner(g), people, rules),
+        el("div", { className: "ck-col" }, hero, action, recapBanner(g), pushCard(), people, rules),
         el("div", { className: "ck-col" }, diaryCard(), renderCalendar(g), renderJournal(g)));
 }
 
@@ -1894,7 +1974,27 @@ function renderPets(g) {
             wardrobe(p));
     });
     return [walletBar(g), el("div", { className: "ck-pet-grid" }, ...cards),
+        bondCard(g),
         el("p", { className: "muted small ck-pet-hint" }, "Cho ăn khi bé đói (khoảng 1 ngày 1 bữa), chơi mỗi giờ một lần. Cho ăn +10 điểm, bánh +8, chơi +5. Bé lên cấp thì cả nhà được tặng xu 🐾")];
+}
+
+// Tình bạn của các bé
+function bondCard(g) {
+    if (!g.bonds?.length) return null;
+    const pet = id => g.pets.find(p => p.id === id);
+    const rows = [...g.bonds].sort((a, b) => b.minutes - a.minutes).map(b => {
+        const [x, y] = b.pets.map(pet);
+        const faces = el("div", { className: "ck-bond-art" });
+        faces.innerHTML = petSvg(x.kind, x.color, x.level, "happy", x.wear) + petSvg(y.kind, y.color, y.level, "happy", y.wear);   // SVG từ số liệu cố định trong pet-art.js
+        const fill = el("div", { className: "ck-progress-fill pet" });
+        fill.style.width = `${Math.round(b.progress * 100)}%`;
+        return el("div", { className: "ck-bond" }, faces, el("div", { className: "ck-bond-info" },
+            el("div", { className: "ck-pet-head" }, el("strong", {}, `${x.name} & ${y.name}`), el("span", { className: "ck-level" }, `${"💗".repeat(b.level) || "🤝"} ${b.name}`)),
+            el("div", { className: "ck-progress" }, fill),
+            el("div", { className: "muted small" }, b.next ? `Còn ${listenTime(b.next.minutes)} nữa thành ${b.next.name}` : "Thân hết cỡ rồi, đi đâu cũng có nhau")));
+    });
+    return card("ck-bonds", el("h3", {}, "Tình bạn của các bé"),
+        el("p", { className: "muted small" }, "Hai bạn cùng ở trong phòng thì các bé thân nhau dần, và có thêm trò để chơi với nhau."), ...rows);
 }
 
 // Các cấp của bé: cấp chưa tới chỉ hiện bóng đen để ngóng
@@ -2156,9 +2256,39 @@ function renderYard() {
         }
     });
     updateYardMusic();
+    renderSeason();
 }
 setInterval(renderYard, 60000);     // tới giờ ngủ / giờ dậy thì đổi dáng
 
+
+// Trang trí sân theo mùa, chỉ dựng lại khi sang mùa khác
+let yardSeason = "";
+function renderSeason() {
+    const season = seasonOf(new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10));
+    if (season === yardSeason) return;
+    yardSeason = season;
+    const s = SEASONS[season];
+    const side = (art, className) => {
+        if (!art) return null;
+        const node = el("span", { className: `yard-side ${className}` });
+        if (art.startsWith("<svg")) { node.classList.add("drawn"); node.innerHTML = art; }     // SVG cố định trong season.js
+        else node.textContent = art;
+        return node;
+    };
+    const falling = s.fall.length ? Array.from({ length: 9 }, (_, i) => {
+        const f = el("span", { className: "yard-fall" }, s.fall[i % s.fall.length]);
+        f.style.left = `${4 + i * 11}%`;
+        f.style.animationDelay = `${-i * 1.7}s`;
+        f.style.animationDuration = `${7 + (i % 4) * 1.6}s`;
+        return f;
+    }) : [];
+    const decor = el("div", { className: `yard-decor season-${season}` },
+        s.sun ? el("span", { className: "yard-sun" }) : null, s.snow ? el("span", { className: "yard-snow" }) : null,
+        side(s.left, "left"), side(s.right, "right"), side(s.small, "gift"), ...falling);
+    decor.setAttribute("aria-hidden", "true");
+    $("petYard").querySelector(".yard-decor")?.remove();
+    $("petYard").prepend(decor);
+}
 
 // Vị trí bé tính bằng % chiều ngang sân, đổi ra px để dùng transform (nhẹ hơn đổi left)
 let yardWidth = 0;
@@ -2175,29 +2305,117 @@ window.addEventListener("resize", () => {
 });
 
 // Đi tới một chỗ ngẫu nhiên, nghỉ một lúc rồi đi tiếp
-function wander(entry) {
-    if (!yardPets.has(entry.pet.id)) return;
-    const tired = entry.pet.mood === "hungry" || entry.pet.mood === "sad" || petBedtime();
-    // Không ai nhìn thấy (ẩn tab, mở trang Điểm danh) thì khỏi đi, đỡ tốn pin
-    if (calmMotion.matches || document.hidden || $("petYard").hidden || !$("checkinPage").hidden) {
-        entry.timer = setTimeout(() => wander(entry), 5000);
-        return;
-    }
+const isTired = p => p.mood === "hungry" || p.mood === "sad" || petBedtime();
+// Không ai nhìn thấy (ẩn tab, mở trang Điểm danh) thì khỏi đi, đỡ tốn pin
+const yardAsleep = () => calmMotion.matches || document.hidden || $("petYard").hidden || !$("checkinPage").hidden;
+
+// Cho bé đi tới target (% chiều ngang), trả về số mili giây đi hết quãng đó
+function walk(entry, target, speed) {
     yardWidth ||= $("petYard").clientWidth || 300;
-    const target = 6 + Math.random() * 88;
-    const px = Math.abs(target - entry.x) / 100 * yardWidth;
-    const speed = tired ? 22 : 48;                       // bé đói / buồn thì lết chậm
-    const secs = Math.max(0.6, px / speed);
+    const secs = Math.max(0.4, Math.abs(target - entry.x) / 100 * yardWidth / speed);
     entry.btn.style.setProperty("--dir", target > entry.x ? "1" : "-1");
     entry.btn.style.transitionDuration = `${secs}s`;
     entry.btn.classList.add("walking");
     entry.x = target;
     placePet(entry);
+    return secs * 1000;
+}
+
+function wander(entry) {
+    if (!yardPets.has(entry.pet.id)) return;
+    const tired = isTired(entry.pet);
+    if (yardAsleep()) {
+        entry.timer = setTimeout(() => wander(entry), 5000);
+        return;
+    }
+    const ms = walk(entry, 6 + Math.random() * 88, tired ? 22 : 48);     // bé đói / buồn thì lết chậm
     entry.timer = setTimeout(() => {
         entry.btn.classList.remove("walking");
         entry.timer = setTimeout(() => wander(entry), (petBedtime() ? 15000 : tired ? 5000 : 2000) + Math.random() * 4000);
-    }, secs * 1000);
+    }, ms);
 }
+
+// ---------- Các bé chơi với nhau ----------
+const PALS = {
+    hello: [["Chào bạn nha! 👋", "Hi hi, chơi hông? 😆"], ["Bạn đi đâu đó? 👀", "Đi kiếm bạn nè 💗"]],
+    chase: [["Đố bắt được mình! 💨", "Đứng lại đóoo! 😝"], ["Rượt mình đi! 🏃", "Tới liền! 💨"]],
+    ball: [["Chụp nè! 🎾", "Bắt được rồi! 🙌"]],
+    dance: [["Nhảy với mình nha 💃", "Một hai ba, lên! 🕺"]],
+    cuddle: [["Ngồi đây với mình nha 🥰", "Thương bạn nhất 💞"]],
+    nap: [["Ngủ chung cho ấm nha 😴", "Ngủ ngon nha 💤"]]
+};
+const later = ms => new Promise(done => setTimeout(done, ms));
+let palsBusy = false;
+
+async function walkAll(moves, speed) {
+    const ms = moves.map(([entry, target]) => walk(entry, target, speed));
+    await Promise.all(moves.map(async ([entry], i) => { await later(ms[i]); entry.btn.classList.remove("walking"); }));
+}
+
+// Thân càng lâu thì càng có nhiều trò: ném bóng, nhảy đôi, ôm nhau
+async function playTogether(a, b, bond) {
+    const games = petBedtime() ? ["nap"] : ["hello", "chase", ...(bond >= 1 ? ["ball"] : []), ...(bond >= 2 ? ["dance"] : []), ...(bond >= 3 ? ["cuddle", "cuddle"] : [])];
+    const game = games[Math.floor(Math.random() * games.length)];
+    const [first, second] = PALS[game][Math.floor(Math.random() * PALS[game].length)];
+    yardWidth ||= $("petYard").clientWidth || 300;
+    if (a.x > b.x) [a, b] = [b, a];                         // a luôn đứng bên trái
+    const near = 46 / yardWidth * 100;                      // đứng sát nhau
+    const gap = game === "ball" ? Math.min(60, 170 / yardWidth * 100) : near;
+    const left = Math.max(12, Math.min(88 - gap, (a.x + b.x - gap) / 2));
+    await walkAll([[a, left], [b, left + gap]], petBedtime() ? 24 : 60);
+    a.btn.style.setProperty("--dir", "1");
+    b.btn.style.setProperty("--dir", "-1");
+    say(a, first);
+    await later(1300);
+    say(b, second);
+    if (game === "chase") {
+        for (let lap = 0; lap < 3; lap++) {
+            const right = lap % 2 === 0;
+            // Bé dẫn đầu chạy trước, bé kia đuổi ngay phía sau
+            const lead = right ? b : a, tail = right ? a : b;
+            const goal = right ? 92 : 8;
+            await walkAll([[lead, goal], [tail, right ? goal - near : goal + near]], 130);
+        }
+    } else if (game === "ball") {
+        const ball = el("span", { className: "yard-ball" }, "🎾");
+        $("petYard").append(ball);
+        for (let i = 0; i < 4; i++) {
+            const [from, to] = (i % 2 ? [b, a] : [a, b]).map(e => e.x / 100 * yardWidth - 9);
+            await ball.animate([{ transform: `translate(${from}px, 0)` }, { transform: `translate(${(from + to) / 2}px, -44px) rotate(200deg)` }, { transform: `translate(${to}px, 0) rotate(400deg)` }],
+                { duration: 800, easing: "linear", fill: "forwards" }).finished;
+            hop(i % 2 ? a : b);
+        }
+        ball.remove();
+    } else if (game === "dance") {
+        for (let i = 0; i < 4; i++) { hop(i % 2 ? a : b); await later(420); }
+    } else if (game === "nap") {
+        await later(20000);
+    }
+    hearts(a, bond >= 3 ? 3 : 1);
+    hearts(b, bond >= 3 ? 3 : 1);
+    await later(game === "cuddle" ? 4000 : 1500);
+}
+
+async function pickPals() {
+    if (palsBusy || yardAsleep()) return;
+    // Bé đói hoặc buồn thì không chơi nổi, bé đang đi dở thì để đi cho xong
+    const free = [...yardPets.values()].filter(e => e.pet.mood !== "hungry" && e.pet.mood !== "sad" && !e.btn.classList.contains("walking"));
+    if (free.length < 2) return;
+    const a = free.splice(Math.floor(Math.random() * free.length), 1)[0];
+    const b = free[Math.floor(Math.random() * free.length)];
+    const bond = gardenState.bonds?.find(x => x.pets.includes(a.pet.id) && x.pets.includes(b.pet.id))?.level || 0;
+    palsBusy = true;
+    clearTimeout(a.timer);
+    clearTimeout(b.timer);
+    try { await playTogether(a, b, bond); }
+    finally {
+        palsBusy = false;
+        for (const e of [a, b]) { clearTimeout(e.timer); e.timer = setTimeout(() => wander(e), 1500 + Math.random() * 3000); }
+    }
+}
+(function palsLoop() {
+    setTimeout(() => pickPals().catch(e => console.warn("Các bé chơi bị lỗi:", e)).finally(palsLoop), 9000 + Math.random() * 9000);
+})();
 
 function petLines(p) {
     if (p.mood === "hungry") return ["Đói bụng quá 🍖"];
@@ -2207,28 +2425,40 @@ function petLines(p) {
     return [...(SAYS[p.kind] || SAYS.dog), ...(p.taste ? [`Mê ${p.taste.artist} lắm luôn 🎧`] : [])];
 }
 
-function poke(entry) {
-    const p = entry.pet;
-    const lines = petLines(p);
-    entry.btn.querySelector(".yard-bubble")?.remove();
+function hop(entry) {
     entry.btn.classList.remove("jump");
     void entry.btn.offsetWidth;                          // chạy lại hiệu ứng nhảy
     entry.btn.classList.add("jump");
     clearTimeout(entry.jumpTimer);
     entry.jumpTimer = setTimeout(() => entry.btn.classList.remove("jump"), 650);    // nhảy xong thì nhún theo nhạc tiếp
+}
+
+function say(entry, text) {
+    entry.btn.querySelector(".yard-bubble")?.remove();
     const yardBox = $("petYard").getBoundingClientRect();
     const petBox = entry.btn.getBoundingClientRect();
     const middle = (petBox.left + petBox.width / 2 - yardBox.left) / (yardBox.width || 1);
     const edge = middle < 0.3 ? " edge-left" : middle > 0.7 ? " edge-right" : "";
-    entry.btn.append(el("span", { className: `yard-bubble${edge}` }, `${p.name}: ${lines[Math.floor(Math.random() * lines.length)]}`));
-    for (let i = 0; i < 3; i++) {
+    entry.btn.append(el("span", { className: `yard-bubble${edge}` }, `${entry.pet.name}: ${text}`));
+    const bubble = entry.btn.lastChild;
+    setTimeout(() => bubble.remove(), 2300);
+}
+
+function hearts(entry, count) {
+    for (let i = 0; i < count; i++) {
         const h = el("span", { className: "yard-heart" }, "💗");
-        h.style.setProperty("--hx", `${(i - 1) * 18}px`);
+        h.style.setProperty("--hx", `${(i - (count - 1) / 2) * 18}px`);
         h.style.animationDelay = `${i * 0.12}s`;
         entry.btn.append(h);
         setTimeout(() => h.remove(), 1500);
     }
-    setTimeout(() => entry.btn.querySelector(".yard-bubble")?.remove(), 2300);
+}
+
+function poke(entry) {
+    const lines = petLines(entry.pet);
+    hop(entry);
+    say(entry, lines[Math.floor(Math.random() * lines.length)]);
+    hearts(entry, 3);
 }
 // Bé xin nghe một bài: ai bấm trước thì bài vào hàng đợi, bé vui hơn
 socket.on("petAsk", ask => {

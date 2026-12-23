@@ -131,6 +131,8 @@ function createStore({ url, token, size, fetchImpl = fetch }) {
                 .catch(e => console.error('Không xoá được ảnh:', e.message));
             return queue;
         },
+        // Đọc lỗi nên đang không ghi
+        isBlocked: name => blocked.has(name),
         saveJson(name, value) {
             if (blocked.has(name)) return queue;
             queue = queue

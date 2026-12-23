@@ -1827,3 +1827,39 @@ body.checkin-open .eq span { animation-play-state: paused; }
 .shot-open { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .shot-open img { max-height: 260px; object-fit: cover; }
 .shot-left { display: block; margin-top: 4px; font-size: 11px; opacity: 0.8; }
+
+/* Sân theo mùa */
+.yard-decor { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.yard-side { position: absolute; bottom: 14px; font-size: 32px; line-height: 1; }
+.yard-side.left { left: 10px; }
+.yard-side.right { right: 10px; }
+.yard-side.gift { left: 68px; bottom: 8px; font-size: 18px; }
+.yard-side.drawn { width: 66px; height: 80px; bottom: 9px; }
+.yard-side.drawn svg { display: block; width: 100%; height: 100%; }
+.s-light { animation: seasonBlink 1.8s ease-in-out infinite; }
+.s-light:nth-of-type(3n) { animation-delay: -0.6s; }
+.s-light:nth-of-type(3n + 1) { animation-delay: -1.2s; }
+@keyframes seasonBlink { 50% { opacity: 0.25; } }
+.yard-snow { position: absolute; inset: auto 0 0; height: 26px; background: linear-gradient(#fff, #dbeafe); border-radius: 50% 50% 0 0 / 10px 10px 0 0; opacity: 0.94; }
+:root:not(.light) .yard-snow { background: linear-gradient(#cbd5f5, #8fa3d1); }
+.yard-sun { position: absolute; top: 8px; right: 70px; width: 24px; height: 24px; border-radius: 50%; background: #fde047; box-shadow: 0 0 18px 6px rgba(253, 224, 71, 0.55); }
+.pet-yard.bedtime .yard-sun { background: #e2e8f0; box-shadow: 0 0 14px 3px rgba(226, 232, 240, 0.4); }
+.yard-fall { position: absolute; top: -18px; font-size: 13px; line-height: 1; color: #fff; text-shadow: 0 0 3px rgba(60, 80, 140, 0.5); animation: yardFall 8s linear infinite; }
+@keyframes yardFall { 0% { transform: translate(0, 0) rotate(0); } 50% { transform: translate(14px, 58px) rotate(140deg); } 100% { transform: translate(-6px, 118px) rotate(300deg); } }
+.yard-ball { position: absolute; left: 0; bottom: 26px; font-size: 18px; line-height: 1; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .yard-fall { display: none; } .s-light { animation: none; } }
+
+/* Bật thông báo, tình bạn của các bé */
+.ck-push { display: flex; align-items: center; gap: 12px; order: 3; }
+.ck-push > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ck-push .btn { flex: none; }
+.ck-push-icon { font-size: 28px; }
+.ck-bonds { display: flex; flex-direction: column; gap: 14px; }
+.ck-bonds h3, .ck-bonds p { margin: 0; }
+.ck-bond { display: flex; align-items: center; gap: 12px; }
+.ck-bond-art { flex: none; display: flex; }
+.ck-bond-art svg { width: 54px; height: 54px; }
+.ck-bond-art svg + svg { margin-left: -12px; }
+.ck-bond-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.ck-bond .ck-pet-head { flex-wrap: wrap; gap: 4px 8px; }
+.ck-bond .ck-pet-head strong { font-size: 14.5px; white-space: normal; overflow: visible; }

@@ -23,6 +23,9 @@ Nghe nhạc YouTube chung theo thời gian thực.
 - Đồ cho bé: mua nơ (chọn màu), mũ tiệc, kính tròn, vòng cổ chuông cho từng bé; bé mặc luôn, thay ra mặc lại miễn phí
 - Vườn hoa (tab 🌷 Hoa, tối đa 8 chậu): mua hạt trong Shop là gieo luôn; cúc hoạ mi, hướng dương, tulip, hoa hồng, hoa sen. Ai cũng tưới được, mỗi chậu 2 tiếng một lần; tưới đủ thì hoa nở, ai hái cũng được và xu về người gieo (nhiều hơn tiền hạt, ví dụ hoa hồng 120 xu → 280 xu)
 - Bé chạy chơi trong phòng nhạc: các bé đi lon ton dưới khung nhạc, bấm vào thì bé nhảy lên và nói chuyện
+- Các bé chơi với nhau: chào nhau, rượt đuổi, khuya thì ngủ cạnh nhau; hai tài khoản cùng ở trong phòng thì các bé thân dần (Mới quen → Tri kỷ, xem ở tab Thú cưng) và có thêm trò ném bóng, nhảy đôi, ôm nhau
+- Sân theo mùa: Noel, giao thừa, Tết (mai, đào), xuân, hạ, thu, đông, tự đổi theo ngày
+- Thông báo về điện thoại (bật ở tab Vườn, cần tài khoản): báo khi người kia vào phòng lúc bạn không có mặt, và 20h nhắc tưới cây nếu sắp mất chuỗi. iPhone (iOS 16.4 trở lên) phải Thêm vào MH chính trước. Server đang ngủ thì không gửi được lời nhắc
 - Bài hát của ngày: mỗi trang nhật ký tự hiện bài hai người nghe chung nhiều nhất hôm đó, bấm ▶ để thêm lại vào hàng đợi; người viết có thể ẩn hoặc tự chọn bài khác cho từng trang. Nghe chung = nhạc đang phát và có từ 2 tài khoản khác nhau trong phòng
 - Thú cưng có gu nhạc: bé nhún nhảy khi có nhạc; bé của ai thì mê theo nhạc người đó thêm vào hàng đợi (phát đủ 20 phút một ca sĩ trong 30 ngày), thỉnh thoảng xin nghe bài (bấm "Chiều bé" thì bài vào hàng đợi và bé vui hơn); bấm "Xoá gu nhạc" trên thẻ của bé để bé làm quen lại từ đầu; từ 23h đến 5h bé buồn ngủ
 - Tổng kết năm (nút 🎁 trong tab Vườn): giờ nghe chung, bài ruột, ca sĩ, đêm nghe khuya nhất, ngày nghe nhiều nhất, ảnh nhật ký nổi bật
@@ -51,6 +54,7 @@ npm test
 - `handlers.js`: xử lý sự kiện socket
 - `room.js`: logic hàng đợi và phát nhạc
 - `listening.js`: lịch sử nghe chung, gu nhạc của bé, tổng kết năm
+- `push.js`: thông báo đẩy, khoá tự tạo và lưu cùng dữ liệu phòng
 - `public/`: giao diện
 
 Lịch sử chat, hàng đợi, tài khoản, khu vườn, nhật ký, ảnh và lịch sử nghe được giữ lại nếu đặt `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` (lấy tại console.upstash.com). Sau khi khởi động lại, bài đang phát ở trạng thái tạm dừng. Không đặt thì chỉ nằm trong bộ nhớ.
