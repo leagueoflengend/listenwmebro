@@ -77,7 +77,7 @@ let ambienceMode = localStorage.getItem("ambience") || "off";
 let isAdmin = false;
 let roomLocked = false;     // Admin khoá: người thường chỉ nghe và chat
 let adminState = { locked: false, users: [], bans: [] };
-const adminTools = { account: "", amount: "", newPass: "", newName: "", announce: "" };
+const adminTools = { petKind: "dog", petColor: "", petLevel: "", account: "", amount: "", newPass: "", newName: "", announce: "" };
 const lockedForMe = () => roomLocked && !isAdmin;
 
 let audioCtx = null;
@@ -1688,7 +1688,10 @@ socket.on("garden", view => {
     const justWatered = gardenState && !gardenState.checkedIn && view.checkedIn;
     const grew = shownStage !== null && view.stage.index > shownStage;
     shownStage = view.stage.index;
+    const testCount = g => g?.pets.filter(p => p.test).length;
+    const testsChanged = testCount(gardenState) !== testCount(view);
     gardenState = view;
+    if (testsChanged && !$("tab-admin").hidden) renderAdmin();
     $("gardenDot").hidden = !myAccount || view.checkedIn;
     renderCheckin({ justWatered, grew });
     renderYard();
@@ -1892,7 +1895,7 @@ function renderCheckinTabs(g) {
         b.setAttribute("aria-pressed", String(ckTab === id));
         return b;
     };
-    const hungry = g.pets.filter(p => p.mood === "hungry" || p.mood === "sad").length;
+    const hungry = g.pets.filter(p => !p.test && (p.mood === "hungry" || p.mood === "sad")).length;
     return el("div", { className: "ck-tabs" },
         tab("garden", "🌱 Vườn", g.harvestReady ? "🍎" : ""),
         tab("pets", "🐾 Thú cưng", hungry ? String(hungry) : ""),
@@ -1999,13 +2002,16 @@ function renderPets(g) {
             if (title) b.title = title;
             return b;
         };
-        return card("ck-pet",
+        return card(`ck-pet ${p.test ? "ck-pet-test" : ""}`,
             art,
+            p.test ? el("div", { className: "ck-test-row" }, el("span", { className: "ck-test-tag" }, "🧪 Bé thử"),
+                isAdmin ? testLevelPick(g, p) : null,
+                isAdmin ? iconButton("xmark", `Cất ${p.name}`, () => socket.emit("adminTestClear", { id: p.id })) : null) : null,
             el("div", { className: "ck-pet-head" },
                 el("strong", {}, p.name),
                 el("span", { className: `ck-level lv${p.level}` }, p.stars ? `${p.levelName} ${p.stars}⭐` : p.levelName)),
-            el("div", { className: "muted small" }, `${MOOD_TEXT[p.mood]} · ${p.days ? `về nhà ${p.days} ngày` : "mới về nhà"} · của ${p.owner}`),
-            el("div", { className: "ck-taste small" }, p.taste
+            el("div", { className: "muted small" }, `${MOOD_TEXT[p.mood]} · ${p.test ? `${p.owner} thả ra chơi thử, không lưu lại` : `${p.days ? `về nhà ${p.days} ngày` : "mới về nhà"} · của ${p.owner}`}`),
+            p.test ? null : el("div", { className: "ck-taste small" }, p.taste
                 ? `🎧 Mê ${p.taste.artist} · đã nghe ${listenTime(p.taste.minutes)}`
                 : `🎧 Chưa có gu nhạc, bé sẽ mê theo nhạc ${p.owner} chọn`),
             p.taste ? el("div", { className: "ck-taste-why muted small" },
@@ -2014,14 +2020,14 @@ function renderPets(g) {
                     if (confirm(`Xoá gu nhạc của ${p.name}? Bé sẽ làm quen lại từ đầu, lịch sử nghe của hai đứa vẫn còn.`)) socket.emit("petTasteReset", { id: p.id });
                 } }, "Xoá gu nhạc")) : null,
             el("div", { className: "ck-progress" }, fill),
-            el("div", { className: "muted small" }, `Cấp ${p.level + 1}/${p.levelCount} · còn ${p.next.xp} điểm lên ${p.next.name} (+${p.next.gift} xu)`),
+            el("div", { className: "muted small" }, `Cấp ${p.level + 1}/${p.levelCount} · còn ${p.next.xp} điểm lên ${p.next.name}${p.test ? "" : ` (+${p.next.gift} xu)`}`),
             petLadder(p, g.petLevels),
             statBar("No bụng", p.full, "full"),
             statBar("Vui vẻ", p.happy, "happy"),
             el("div", { className: "ck-care-row" },
-                careBtn("feed", `🍖 Cho ăn`, g.wallet.food < 1 || p.full >= 90,
-                    g.wallet.food < 1 ? "Hết thức ăn, mua thêm ở Shop" : p.full >= 90 ? "Bé no rồi" : ""),
-                careBtn("treat", `🍪 Bánh`, g.wallet.treats < 1, g.wallet.treats < 1 ? "Hết bánh, mua thêm ở Shop" : ""),
+                careBtn("feed", `🍖 Cho ăn`, !p.test && (g.wallet.food < 1 || p.full >= 90),
+                    p.test ? "" : g.wallet.food < 1 ? "Hết thức ăn, mua thêm ở Shop" : p.full >= 90 ? "Bé no rồi" : ""),
+                careBtn("treat", `🍪 Bánh`, !p.test && g.wallet.treats < 1, !p.test && g.wallet.treats < 1 ? "Hết bánh, mua thêm ở Shop" : ""),
                 careBtn("play", p.playIn ? `🎾 ${playMins}p` : "🎾 Chơi", p.playIn > 0, p.playIn ? `Bé đang nghỉ, ${playMins} phút nữa chơi tiếp` : "")),
             wardrobe(p));
     });
@@ -2030,11 +2036,26 @@ function renderPets(g) {
         el("p", { className: "muted small ck-pet-hint" }, "Cho ăn khi bé đói (khoảng 1 ngày 1 bữa), chơi mỗi giờ một lần. Cho ăn +10 điểm, bánh +8, chơi +5. Bé lên cấp thì cả nhà được tặng xu 🐾")];
 }
 
+// Admin đổi cấp bé thử để ngắm từng hình dạng
+function levelOptions(levels, current) {
+    return levels.map((l, i) => {
+        const o = el("option", { value: i }, `${i + 1}. ${l.name}`);
+        o.selected = i === current;
+        return o;
+    });
+}
+function testLevelPick(g, p) {
+    const pick = el("select", { className: "admin-input", onchange: () => socket.emit("adminTestLevel", { id: p.id, level: Number(pick.value) }) }, ...levelOptions(g.petLevels, p.level));
+    pick.setAttribute("aria-label", `Cấp của ${p.name}`);
+    return pick;
+}
+
 // Tình bạn của các bé
 function bondCard(g) {
-    if (!g.bonds?.length) return null;
     const pet = id => g.pets.find(p => p.id === id);
-    const rows = [...g.bonds].sort((a, b) => b.minutes - a.minutes).map(b => {
+    const real = (g.bonds || []).filter(b => !b.pets.some(id => pet(id).test));
+    if (!real.length) return null;
+    const rows = real.sort((a, b) => b.minutes - a.minutes).map(b => {
         const [x, y] = b.pets.map(pet);
         const faces = el("div", { className: "ck-bond-art" });
         faces.innerHTML = petSvg(x.kind, x.color, x.level, "happy", x.wear) + petSvg(y.kind, y.color, y.level, "happy", y.wear);   // SVG từ số liệu cố định trong pet-art.js
@@ -2094,12 +2115,13 @@ function wardrobe(p) {
 
 // Form chọn bé và màu khi mua đồ, có hình xem trước
 function wearForm(g, item, art) {
-    const pet = g.pets.find(p => p.id === buying.petId) || g.pets[0];
+    const mine = g.pets.filter(p => !p.test);
+    const pet = mine.find(p => p.id === buying.petId) || mine[0];
     buying.petId = pet.id;
     const preview = { ...pet.wear, [item.wear]: buying.color || true };
     art.innerHTML = petSvg(pet.kind, pet.color, pet.level, "happy", preview);
     const owned = pet.owned.includes(item.wear) && (pet.wear[item.wear] ?? true) === (buying.color || true);
-    const pets = el("div", { className: "ck-pick-pets" }, ...g.pets.map(p =>
+    const pets = el("div", { className: "ck-pick-pets" }, ...mine.map(p =>
         el("button", { type: "button", className: `ck-pick ${p.id === pet.id ? "active" : ""}`,
             onclick: () => { buying.petId = p.id; renderCheckin(); } }, p.name)));
     const colors = item.colors.length ? el("div", { className: "ck-colors" }, ...item.colors.map(col => {
@@ -2172,10 +2194,11 @@ function renderShop(g) {
         else if (item.flower) art.innerHTML = seedPacketSvg(item.flower);     // SVG từ số liệu cố định trong pet-art.js
         else art.textContent = item.wear ? WEAR_ICON[item.wear] : item.id === "food" ? "🍖" : "🍪";
         const short = g.wallet.coins < item.price;
-        const full = (item.pet && g.pets.length >= g.maxPets) || (item.flower && g.flowers.length >= g.maxFlowers);
-        const noPet = item.wear && !g.pets.length;
+        const housed = g.pets.filter(p => !p.test).length;
+        const full = (item.pet && housed >= g.maxPets) || (item.flower && g.flowers.length >= g.maxFlowers);
+        const noPet = item.wear && !housed;
         let form = null;
-        if (buying?.id === item.id && item.wear && g.pets.length) {
+        if (buying?.id === item.id && item.wear && housed) {
             form = wearForm(g, item, art);
         } else if (buying?.id === item.id && item.pet) {
             const nameInput = el("input", { className: "ck-pet-name", maxLength: 16, placeholder: `Tên bé, ví dụ: ${NAME_HINT[item.pet]}`, value: buying.name || "" });
@@ -3085,6 +3108,34 @@ function adminBtn(label, onclick, extra = "") {
 
 const confirmThen = (question, fn) => () => { if (confirm(question)) fn(); };
 
+// Thả bé cấp bất kỳ vào sân để xem thử, không đụng tới các bé thật
+function adminTestPets() {
+    const g = gardenState;
+    if (!g) return null;
+    const kinds = g.shop.filter(i => i.pet);
+    const kind = kinds.find(i => i.pet === adminTools.petKind) || kinds[0];
+    if (!kind.colors.includes(adminTools.petColor)) adminTools.petColor = kind.colors[0];
+    const level = adminTools.petLevel === "" ? g.petLevels.length - 1 : Number(adminTools.petLevel);
+    const choose = (key, label, options) => {
+        const pick = el("select", { className: "admin-input", onchange: () => { adminTools[key] = pick.value; renderAdmin(); } }, ...options);
+        pick.setAttribute("aria-label", label);
+        return pick;
+    };
+    const option = (value, text, selected) => { const o = el("option", { value }, text); o.selected = selected; return o; };
+    const art = el("div", { className: "admin-pet-art" });
+    art.innerHTML = petSvg(kind.pet, adminTools.petColor, level, "happy");     // SVG từ số liệu cố định trong pet-art.js
+    const out = g.pets.filter(p => p.test).length;
+    return adminSection("🧪 Thả bé thử nghiệm",
+        el("div", { className: "admin-row" }, art, el("div", { className: "admin-stack admin-pet-form" },
+            choose("petKind", "Loại bé", kinds.map(i => option(i.pet, i.name, i === kind))),
+            choose("petColor", "Màu", kind.colors.map(c => option(c, `Màu ${PET_COLORS[kind.pet][c].label.toLowerCase()}`, c === adminTools.petColor))),
+            choose("petLevel", "Cấp", levelOptions(g.petLevels, level)))),
+        el("div", { className: "admin-row wrap" },
+            adminBtn("🐾 Thả vào sân", () => socket.emit("adminTestPet", { kind: kind.pet, color: adminTools.petColor, level }), "primary"),
+            out ? adminBtn(`Cất hết ${out} bé thử`, () => socket.emit("adminTestClear"), "danger-text") : null),
+        el("p", { className: "muted small admin-note" }, "Cả phòng đều thấy bé. Cho ăn và chơi thoải mái, không tốn đồ, không ra xu, không ảnh hưởng các bé thật. Bé tự mất khi bạn cất hoặc server khởi động lại."));
+}
+
 function renderAdmin() {
     if (!isAdmin) return;
     const { users, bans, locked } = adminState;
@@ -3170,6 +3221,8 @@ function renderAdmin() {
                 adminBtn("🚪 Đăng xuất khỏi mọi máy", confirmThen(`Đăng xuất ${accName()} khỏi mọi máy?`,
                     () => socket.emit("adminLogoutAccount", { username: acc() })), "danger-text"))
                 : el("p", { className: "muted small" }, "Chưa có tài khoản nào.")),
+
+        adminTestPets(),
 
         adminSection("🌳 Vườn",
             el("div", { className: "admin-row wrap" }, adminBtn("🍎 Cho cây ra trái ngay", () => socket.emit("adminRipen"))))

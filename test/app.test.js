@@ -1707,3 +1707,49 @@ test('vẽ đoán: chỉ người tới lượt vẽ được, chơi xong tranh 
     assert.strictEqual(last('guessState', 'b'), null);
     assert.deepStrictEqual(last('drawState', 'b').strokes.map(s => s.id), ['chung-1']);
 });
+
+test('admin thả bé thử cấp tối đa: không lưu, không ra xu, người thường không thả được', () => {
+    const { io, log, connect } = fakeServer();
+    const saves = [];
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false, now: () => noon, adminPassword: 'boss-pass',
+        saveGarden: g => saves.push(JSON.stringify(g)) });
+    const last = (event, target) => log.findLast(e => e.event === event && e.target === target)?.data;
+    const a = connect('a');
+    a('register', { username: 'an', password: 'matkhau', displayName: 'An' });
+    a('join', { token: last('authResult', 'a').token, clientId: 'a' });
+    a('adminTestPet', { kind: 'fox' });
+    assert.match(last('problem', 'a'), /Chỉ Admin/);
+    const boss = connect('boss');
+    boss('join', { name: 'Sếp', clientId: 'x', adminPassword: 'boss-pass' });
+    boss('adminTestPet', { kind: '__proto__' });
+    assert.match(last('problem', 'boss'), /Chọn loại bé/);
+
+    const before = saves.length;
+    boss('adminTestPet', { kind: 'fox', color: 'bac' });
+    boss('adminTestPet', { kind: 'cat', level: 5 });
+    let [fox, cat] = last('garden', 'a').pets;
+    assert.deepStrictEqual([fox.level, fox.levelName, fox.color, fox.test, fox.owner], [9, 'Huyền thoại', 'bac', true, 'Sếp']);
+    assert.strictEqual(cat.level, 5);
+    assert.strictEqual(last('garden', 'a').bonds[0].name, 'Tri kỷ');
+
+    const wallet = last('garden', 'a').wallet;
+    for (const action of ['play', 'play', 'feed', 'feed', 'treat']) a('petCare', { id: fox.id, action });
+    a('petWear', { id: fox.id, slot: 'glasses', on: true });
+    assert.strictEqual(last('petCared', 'a').action, 'treat');
+    assert.strictEqual(log.filter(e => e.event === 'petCared').length, 5);
+    assert.deepStrictEqual(last('garden', 'a').wallet, wallet);
+    assert.deepStrictEqual(last('garden', 'a').pets[0].wear, { glasses: true });
+    boss('adminTestLevel', { id: fox.id, level: 0 });
+    boss('adminTestLevel', { id: fox.id, level: 99 });
+    assert.strictEqual(last('garden', 'a').pets[0].level, 0);
+
+    boss('adminTestPet', { kind: 'dog' });
+    boss('adminTestPet', { kind: 'dog' });
+    assert.match(last('problem', 'boss'), /tối đa 3/);
+    boss('adminTestClear', { id: fox.id });
+    assert.strictEqual(last('garden', 'a').pets.length, 2);
+    boss('adminTestClear');
+    assert.strictEqual(last('garden', 'a').pets.length, 0);
+    assert.strictEqual(saves.length, before);
+    assert.ok(!saves.some(s => s.includes('thu-')));
+});

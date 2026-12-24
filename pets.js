@@ -293,6 +293,59 @@ function care(garden, username, petId, action, time = Date.now()) {
     return { pet, grew: level > levelBefore, levelName: LEVELS[level].name, stars: newStars > 0 ? starsOf(pet.xp) : 0, gift, found };
 }
 
+// ---------- Bé thử nghiệm của Admin ----------
+// Sống trong một "vườn" riêng chỉ nằm trong bộ nhớ: không lưu, không đụng xu, đồ ăn hay các bé thật
+const MAX_TEST_PETS = 3;
+const createLab = () => ({ pets: [], wallets: {}, bonds: {} });
+const isLevel = level => Number.isInteger(level) && level >= 0 && level < LEVELS.length;
+
+function addTestPet(lab, { kind, color, level } = {}, by = 'Admin', time = Date.now()) {
+    if (!Object.hasOwn(PET_KINDS, kind)) return { error: 'Chọn loại bé muốn thả' };
+    if (lab.pets.length >= MAX_TEST_PETS) return { error: `Thả tối đa ${MAX_TEST_PETS} bé thử thôi, cất bớt nhé` };
+    const { colors, defaultName } = PET_KINDS[kind];
+    const pet = {
+        id: `thu-${crypto.randomBytes(6).toString('hex')}`,
+        kind, by,
+        color: colors.includes(color) ? color : colors[0],
+        name: `${defaultName} thử`,
+        owner: '',
+        born: time,
+        xp: LEVELS[isLevel(level) ? level : LEVELS.length - 1].at,
+        full: 80, fullAt: time, happy: 90, happyAt: time,
+        played: {},
+        owned: Object.fromEntries(Object.entries(WEAR).map(([slot, w]) => [slot, w.colors[0] || true])),
+        hidden: Object.keys(WEAR)
+    };
+    lab.pets.push(pet);
+    return { pet };
+}
+function setTestLevel(lab, id, level) {
+    const pet = findPet(lab, id);
+    if (!pet || !isLevel(level)) return null;
+    pet.xp = LEVELS[level].at;
+    return pet;
+}
+// Thử thoải mái: đồ ăn không cạn, bé không no, không phải chờ giữa hai lần chơi
+const isTest = (lab, id) => Boolean(findPet(lab, id));
+function careTest(lab, petId, action, time = Date.now()) {
+    const pet = findPet(lab, petId);
+    if (!pet) return { error: 'Bé thử này đã được cất rồi' };
+    lab.wallets = { thu: { coins: 0, food: 1, treats: 1 } };
+    pet.played = {};
+    if (action === 'feed') { pet.full = 40; pet.fullAt = time; }
+    const result = care(lab, 'thu', petId, action, time);
+    pet.played = {};
+    return result;
+}
+// Vườn để hiển thị: các bé thật rồi tới các bé thử, bé thử thân sẵn với mọi bé để xem hết trò
+function withTestPets(garden, lab) {
+    if (!lab.pets.length) return garden;
+    const pets = [...garden.pets, ...lab.pets];
+    const bonds = { ...garden.bonds };
+    for (const [a, b] of pairsOf(pets)) if (lab.pets.includes(b)) bonds[bondKey(a, b)] = BONDS[BONDS.length - 1].at;
+    return { ...garden, pets, bonds };
+}
+
 function levelOf(xp) {
     let index = 0;
     LEVELS.forEach((l, i) => { if (xp >= l.at) index = i; });
@@ -360,4 +413,4 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
     };
 }
 
-module.exports = { growBonds, viewBonds, harvest, harvestReady, buy, care, cheer, wear, adminGive, adminTake, adminRipen, ADMIN_MAX, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, STAR_XP, FRUIT_AT, REGROW, MAX_PETS };
+module.exports = { createLab, addTestPet, setTestLevel, careTest, isTest, withTestPets, growBonds, viewBonds, harvest, harvestReady, buy, care, cheer, wear, adminGive, adminTake, adminRipen, ADMIN_MAX, viewPets, SHOP, PET_KINDS, WEAR, LEVELS, STAR_XP, FRUIT_AT, REGROW, MAX_PETS };

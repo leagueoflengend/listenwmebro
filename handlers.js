@@ -138,11 +138,12 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     };
     const isOnline = clientId => [...users.values()].some(u => u.clientId === clientId);
 
+    const lab = petsLib.createLab();        // bé thử nghiệm của Admin, chỉ nằm trong bộ nhớ
     const gardenView = user => {
         const time = now();
         const view = {
             ...gardenLib.viewGarden(garden, user?.account, accounts.displayName, time, accounts.avatarOf),
-            ...petsLib.viewPets(garden, user?.account, accounts.displayName, time)
+            ...petsLib.viewPets(petsLib.withTestPets(garden, lab), user?.account, accounts.displayName, time)
         };
         // Bài hát của ngày trên từng trang nhật ký
         for (const entry of view.diary) {
@@ -151,6 +152,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (song) entry.song = song;
         }
         view.pets.forEach((p, i) => {
+            const test = lab.pets[i - garden.pets.length];
+            if (test) return Object.assign(p, { test: true, owner: test.by, taste: null });
             const taste = listeningLib.tasteOf(listening, garden.pets[i], time);
             p.taste = taste && { artist: taste.artist, minutes: taste.minutes, song: listening.songs[taste.songs[0]]?.title || '' };
         });
@@ -1056,6 +1059,12 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
 
         on('petCare', (raw, name, user) => {
             if (!needAccount(user) || petBusy()) return;
+            if (petsLib.isTest(lab, raw.id)) {
+                const tried = petsLib.careTest(lab, raw.id, raw.action, now());
+                if (tried.error) return socket.emit('problem', tried.error);
+                socket.emit('petCared', { id: raw.id, action: raw.action, grew: tried.grew || tried.stars > 0, found: 0 });
+                return sendGarden();
+            }
             const result = petsLib.care(garden, user.account, raw.id, raw.action, now());
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
@@ -1155,6 +1164,24 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             sendGarden();
             socket.emit('adminDone', 'Cây đã có trái, vào tab Vườn để thu hoạch');
             notice(`👑 Admin ${name} vừa cho cây ra trái 🍎`);
+        });
+
+        // ---------- Admin: thả bé thử nghiệm ----------
+        on('adminTestPet', (raw, name, user) => {
+            if (!needAdmin(user) || petBusy()) return;
+            const result = petsLib.addTestPet(lab, raw || {}, name, now());
+            if (result.error) return socket.emit('problem', result.error);
+            sendGarden();
+            socket.emit('adminDone', `Đã thả ${result.pet.name} vào sân 🧪`);
+        });
+        on('adminTestLevel', (raw, _, user) => {
+            if (!needAdmin(user) || petBusy()) return;
+            if (petsLib.setTestLevel(lab, raw?.id, raw?.level)) sendGarden();
+        });
+        on('adminTestClear', (raw, _, user) => {
+            if (!needAdmin(user) || !lab.pets.length) return;
+            lab.pets = raw?.id ? lab.pets.filter(p => p.id !== raw.id) : [];
+            sendGarden();
         });
 
         // ---------- Admin: quản lý người trong phòng ----------
@@ -1342,9 +1369,10 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
 
         on('petWear', (raw, _, user) => {
             if (!needAccount(user) || petBusy()) return;
-            const result = petsLib.wear(garden, raw.id, raw.slot, Boolean(raw.on));
+            const test = petsLib.isTest(lab, raw.id);
+            const result = petsLib.wear(test ? lab : garden, raw.id, raw.slot, Boolean(raw.on));
             if (result.error) return socket.emit('problem', result.error);
-            saveGarden(garden);
+            if (!test) saveGarden(garden);
             sendGarden();
         });
 
