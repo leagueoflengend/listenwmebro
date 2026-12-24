@@ -34,6 +34,7 @@ Nghe nhạc YouTube chung theo thời gian thực.
 - Bảng điều khiển 👑 Admin (tab 👑 cạnh tab Game, chỉ Admin thấy):
   - 📢 Thông báo nổi bật hiện trên màn hình của cả phòng
   - 🔒 Khoá điều khiển nhạc: người khác chỉ nghe và chat, không thêm / bỏ qua / tua / xếp bài được; ⚡ Phát ngay một bài trong hàng đợi; xoá hết hàng đợi; dọn chat
+  - Tin nhắn Admin gửi trong Chat có vương miện 👑 cạnh tên
   - 🧪 Thả bé thử nghiệm cấp bất kỳ (tối đa 3 bé) vào sân để xem thử: không lưu, không tốn đồ, không ra xu
   - 👥 Người trong phòng: cấm chat / cho chat lại, trao hoặc thu quyền Admin, mời ra khỏi phòng, chặn (không vào lại được tới khi bỏ chặn hoặc server khởi động lại)
   - 🔑 Tài khoản: tặng / thu lại xu, đổi tên hiển thị, đặt lại mật khẩu, đăng xuất khỏi mọi máy

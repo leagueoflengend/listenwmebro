@@ -1,3 +1,4 @@
+// Hình tự vẽ, không lấy từ nhân vật có sẵn.
 // Vẽ chó / mèo / thỏ / hamster / cáo / chim cánh cụt / gấu trúc ngồi, capybara đứng 4 chân nhìn nghiêng, đồ cho bé và chậu hoa bằng SVG. Chỉ dùng số liệu cố định trong file, không có dữ liệu người dùng.
 (function () {
     const PALETTES = {
@@ -42,84 +43,89 @@
             vang: { fur: "#e0b072", dark: "#a8793f", light: "#f8dcae", label: "Vàng" }
         }
     };
-    const INK = "#2b2430";
+    const INK = "#3a2a35";
     const SCALE = [0.56, 0.66, 0.78, 0.89, 1];      // từ cấp 5 trở lên giữ cỡ trưởng thành, thêm đồ trang trí
 
-    function eyes(mood, cat, c) {
-        const ink = cat && c.fur === "#3d3d48" ? "#f6e27a" : INK;       // mèo đen mắt vàng
-        if (mood === "happy") {
-            return `<path d="M77 92 q7 -9 14 0 M109 92 q7 -9 14 0" stroke="${INK}" stroke-width="4" fill="none" stroke-linecap="round"/>`;
-        }
-        if (mood === "sleepy") {
-            return `<path d="M77 90 q7 6 14 0 M109 90 q7 6 14 0" stroke="${ink}" stroke-width="4" fill="none" stroke-linecap="round"/>`;
-        }
-        const r = cat ? 7.5 : 6.5;
-        const pupils = `<circle cx="84" cy="90" r="${r}" fill="${ink}"/><circle cx="116" cy="90" r="${r}" fill="${ink}"/>`
-            + (cat && ink !== INK ? `<ellipse cx="84" cy="90" rx="2.2" ry="5.5" fill="${INK}"/><ellipse cx="116" cy="90" rx="2.2" ry="5.5" fill="${INK}"/>` : "")
-            + `<circle cx="86.5" cy="87" r="2.4" fill="#fff"/><circle cx="118.5" cy="87" r="2.4" fill="#fff"/>`;
-        if (mood === "sad") {
-            return pupils + `<path d="M74 78 l14 -5 M126 78 l-14 -5" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>`
-                + `<path d="M80 100 q-3 6 0 9 q3 -3 0 -9 Z" fill="#7cc6f5"/>`;
-        }
-        return pupils;
+    // Viền mềm: màu lông pha chút nâu hồng, không dùng viền đen
+    const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+    const mix = (a, b, k) => `#${rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * k).toString(16).padStart(2, "0")).join("")}`;
+    const isDark = hex => rgb(hex).reduce((s, v) => s + v, 0) < 240;
+    const lineOf = hex => (isDark(hex) ? mix(hex, "#000000", 0.35) : mix(hex, "#7a4436", 0.42));
+
+    // ---------- Khuôn mặt chung: mắt to đặt thấp, cách xa nhau, má hồng ----------
+    const EYE = { l: 75, r: 125, y: 99 };
+    const HEAD = "M100 46 C135 46 154 69 154 95 C154 121 132 133 100 133 C68 133 46 121 46 95 C46 69 65 46 100 46 Z";
+    const shine = `<ellipse cx="78" cy="61" rx="15" ry="6.5" transform="rotate(-24 78 61)" fill="#fff" opacity=".32"/>`;
+    const blush = `<ellipse cx="62" cy="115" rx="9" ry="5.5" fill="#ff8fab" opacity=".5"/><ellipse cx="138" cy="115" rx="9" ry="5.5" fill="#ff8fab" opacity=".5"/>`;
+
+    function eyes(mood, { gold = false, ring = "", lid = INK } = {}) {
+        const both = fn => fn(EYE.l) + fn(EYE.r);
+        const y = EYE.y;
+        if (mood === "sleepy") return `<g class="p-eyes">${both(x => `<path d="M${x - 9} ${y} q9 7 18 0" stroke="${lid}" stroke-width="4" fill="none" stroke-linecap="round"/>`)}</g>`;
+        const open = both(x => (ring ? `<ellipse cx="${x}" cy="${y}" rx="11.5" ry="13" fill="${ring}"/>` : "")
+            + `<ellipse cx="${x}" cy="${y}" rx="9.5" ry="11" fill="${gold ? "#fbd34d" : INK}"/>`
+            + (gold ? `<ellipse cx="${x}" cy="${y}" rx="5.5" ry="8.5" fill="${INK}"/>` : `<ellipse cx="${x}" cy="${y + 5}" rx="6" ry="4.2" fill="#a0654f" opacity=".6"/>`)
+            + `<circle cx="${x - 3}" cy="${y - 4}" r="3.8" fill="#fff"/><circle cx="${x + 3.5}" cy="${y + 4}" r="1.9" fill="#fff" opacity=".95"/>`
+            + (mood === "happy" ? `<circle cx="${x + 4}" cy="${y - 5}" r="1.4" fill="#fff"/>` : ""));
+        const sad = mood === "sad"
+            ? `<path d="M64 84 l14 -5 M136 84 l-14 -5" stroke="${lid}" stroke-width="3" stroke-linecap="round"/><path d="M66 110 q-5 8 0 11 q5 -3 0 -11 Z" fill="#7cc6f5"/>` : "";
+        return `<g class="p-eyes">${open}</g>${sad}`;
     }
 
-    function mouth(mood, cat) {
-        const y = cat ? 110 : 112;
-        if (mood === "happy") {
-            const tongue = cat ? "" : `<path d="M95 ${y + 3} q5 12 10 0 Z" fill="#ff7d9a"/>`;
-            return `<path d="M90 ${y} q5 6 10 0 q5 6 10 0" stroke="${INK}" stroke-width="2.8" fill="none" stroke-linecap="round"/>` + tongue;
-        }
-        if (mood === "sad") return `<path d="M92 ${y + 5} q8 -7 16 0" stroke="${INK}" stroke-width="2.8" fill="none" stroke-linecap="round"/>`;
-        if (mood === "hungry") return `<ellipse cx="100" cy="${y + 3}" rx="5" ry="6" fill="${INK}"/><ellipse cx="100" cy="${y + 6}" rx="3" ry="2.5" fill="#ff7d9a"/>`;
-        return `<path d="M92 ${y} q4 5 8 0 q4 5 8 0" stroke="${INK}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
+    // Miệng nhỏ nằm sát mũi
+    function mouth(mood, y = 112) {
+        const w = `<path d="M91 ${y} q4.5 5.5 9 0 q4.5 5.5 9 0" stroke="${INK}" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+        if (mood === "happy") return `<path d="M93.5 ${y + 2.5} q6.5 14 13 0 q-3.5 1.5 -6.5 -2 q-3 3.5 -6.5 2 Z" fill="#c2415d"/><path d="M96.5 ${y + 7} q3.5 -2.5 7 0 q-3.5 4 -7 0 Z" fill="#ff9db5"/>${w}`;
+        if (mood === "sad") return `<path d="M93 ${y + 5} q7 -7 14 0" stroke="${INK}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
+        if (mood === "hungry") return `<ellipse cx="100" cy="${y + 4}" rx="4.5" ry="5.5" fill="#c2415d"/><ellipse cx="100" cy="${y + 7}" rx="2.8" ry="2.2" fill="#ff9db5"/>`;
+        return w;
     }
+
+    // Thân ngồi nhỏ xíu, bụng sáng, hai tay chụm trước ngực
+    const sit = (c, line, { wide = 0, feet = c.fur, paws = c.fur, toes = true } = {}) => `
+<path d="M100 118 C${126 + wide} 118 ${139 + wide} 142 ${137 + wide} 162 C${135 + wide} 180 120 185 100 185 C80 185 ${65 - wide} 180 ${63 - wide} 162 C${61 - wide} 142 ${74 - wide} 118 100 118 Z" fill="${c.fur}" stroke="${line}" stroke-width="2.6"/>
+<ellipse cx="100" cy="162" rx="${22 + wide}" ry="20" fill="${c.light}"/>
+${[80, 120].map(x => `<ellipse cx="${x}" cy="181" rx="13" ry="7.5" fill="${feet}" stroke="${line}" stroke-width="2.4"/>`
+        + (toes ? `<path d="M${x - 4} 180 v4 M${x + 4} 180 v4" stroke="${isDark(feet) ? "#ffffff" : line}" stroke-width="1.7" stroke-linecap="round" opacity=".6"/>` : "")).join("")}
+${[[87, 14], [113, -14]].map(([x, a]) => `<ellipse cx="${x}" cy="149" rx="7.5" ry="9.5" transform="rotate(${a} ${x} 149)" fill="${paws}" stroke="${line}" stroke-width="2.2"/>`).join("")}`;
+    const head = (c, line) => `<path d="${HEAD}" fill="${c.fur}" stroke="${line}" stroke-width="2.8"/>`;
 
     function dog(c, mood, extra) {
+        const line = lineOf(c.fur), ear = lineOf(c.dark);
+        const flop = `<path d="M66 54 C46 46 28 62 28 88 C28 108 38 118 48 112 C58 106 56 84 70 68 Z" fill="${c.dark}" stroke="${ear}" stroke-width="2.6" stroke-linejoin="round"/>`;
         return `
-<path class="p-tail" d="M132 160 C150 152 160 136 158 118" stroke="${c.fur}" stroke-width="13" fill="none" stroke-linecap="round"/>
-<ellipse cx="100" cy="150" rx="42" ry="34" fill="${c.fur}"/>
-<ellipse cx="100" cy="158" rx="24" ry="22" fill="${c.light}"/>
-<ellipse cx="83" cy="180" rx="12" ry="7.5" fill="${c.fur}"/><ellipse cx="117" cy="180" rx="12" ry="7.5" fill="${c.fur}"/>
-<path d="M79 182 v-4 M85 182 v-4 M113 182 v-4 M119 182 v-4" stroke="${c.dark}" stroke-width="1.6" stroke-linecap="round"/>
+<path class="p-tail" d="M130 164 C150 162 162 146 154 132 C149 124 139 130 144 138" stroke="${line}" stroke-width="15" fill="none" stroke-linecap="round"/>
+<path class="p-tail" d="M130 164 C150 162 162 146 154 132 C149 124 139 130 144 138" stroke="${c.fur}" stroke-width="10" fill="none" stroke-linecap="round"/>
+${sit(c, line)}
 <g class="p-head">
-  <ellipse cx="62" cy="88" rx="13" ry="27" transform="rotate(18 62 88)" fill="${c.dark}"/>
-  <ellipse cx="138" cy="88" rx="13" ry="27" transform="rotate(-18 138 88)" fill="${c.dark}"/>
-  <circle cx="100" cy="92" r="40" fill="${c.fur}"/>
-  <ellipse cx="100" cy="66" rx="9" ry="6" fill="${c.light}" opacity=".7"/>
-  <ellipse cx="100" cy="108" rx="21" ry="16" fill="${c.light}"/>
-  <ellipse cx="100" cy="101" rx="7.5" ry="5.5" fill="${INK}"/>
-  <ellipse cx="98" cy="99.5" rx="2.2" ry="1.4" fill="#fff" opacity=".7"/>
-  ${eyes(mood, false, c)}
-  ${mouth(mood, false)}
-  <ellipse cx="73" cy="106" rx="7" ry="4" fill="#ff9db5" opacity=".55"/><ellipse cx="127" cy="106" rx="7" ry="4" fill="#ff9db5" opacity=".55"/>
+  ${head(c, line)}
+  <path d="M100 48 C107 62 108 80 118 96 C132 108 126 129 100 130 C74 129 68 108 82 96 C92 80 93 62 100 48 Z" fill="${c.light}"/>
+  ${shine}${blush}
+  ${flop}<g transform="translate(200 0) scale(-1 1)">${flop}</g>
+  <ellipse cx="78" cy="79" rx="5.5" ry="3.5" fill="${c.light}"/><ellipse cx="122" cy="79" rx="5.5" ry="3.5" fill="${c.light}"/>
+  ${eyes(mood)}
+  ${mouth(mood, 113)}
+  <path d="M92 104 Q100 100 108 104 Q107 112 100 112 Q93 112 92 104 Z" fill="${INK}"/><ellipse cx="97.5" cy="105" rx="2.6" ry="1.4" fill="#fff" opacity=".7"/>
   ${extra}
 </g>`;
     }
 
     function rabbit(c, mood, extra) {
-        const teeth = mood === "hungry" || mood === "sad" ? ""
-            : `<rect x="96.5" y="113" width="7" height="7" rx="1.5" fill="#fff" stroke="${c.dark}" stroke-width="1"/><path d="M100 113 v7" stroke="${c.dark}" stroke-width="1"/>`;
+        const line = lineOf(c.fur);
+        const ear = `<path d="M70 62 C56 40 54 6 70 4 C86 3 94 32 93 58 Z" fill="${c.fur}" stroke="${line}" stroke-width="2.8" stroke-linejoin="round"/><path d="M75 54 C66 38 64 15 71 14 C79 14 85 34 86 53 Z" fill="#ffb3c7"/>`;
         return `
-<circle class="p-puff" cx="136" cy="166" r="12" fill="${c.light}"/>
-<ellipse cx="100" cy="152" rx="38" ry="32" fill="${c.fur}"/>
-<ellipse cx="100" cy="160" rx="21" ry="20" fill="${c.light}"/>
-<ellipse cx="81" cy="182" rx="15" ry="7" fill="${c.fur}"/><ellipse cx="119" cy="182" rx="15" ry="7" fill="${c.fur}"/>
+<circle class="p-puff" cx="136" cy="166" r="12" fill="${c.light}" stroke="${line}" stroke-width="2.4"/>
+${sit(c, line)}
 <g class="p-head">
-  <g class="p-ears">
-    <ellipse cx="83" cy="44" rx="11" ry="31" transform="rotate(-10 83 72)" fill="${c.fur}"/>
-    <ellipse cx="117" cy="44" rx="11" ry="31" transform="rotate(10 117 72)" fill="${c.fur}"/>
-    <ellipse cx="83" cy="46" rx="5.5" ry="23" transform="rotate(-10 83 72)" fill="#f9a8c0"/>
-    <ellipse cx="117" cy="46" rx="5.5" ry="23" transform="rotate(10 117 72)" fill="#f9a8c0"/>
-  </g>
-  <circle cx="100" cy="94" r="37" fill="${c.fur}"/>
-  <circle cx="94" cy="108" r="7.5" fill="${c.light}"/><circle cx="106" cy="108" r="7.5" fill="${c.light}"/>
-  <ellipse cx="100" cy="103" rx="4.5" ry="3.2" fill="#f48aa8"/>
-  <path d="M62 103 l20 2 M62 110 l20 -1 M138 103 l-20 2 M138 110 l-20 -1" stroke="${c.dark}" stroke-width="1.3" stroke-linecap="round" opacity=".8"/>
-  ${eyes(mood, false, c)}
-  ${mood === "ok" || mood === "happy" ? "" : mouth(mood, true)}
-  ${teeth}
-  <ellipse cx="73" cy="106" rx="7" ry="4" fill="#ff9db5" opacity=".55"/><ellipse cx="127" cy="106" rx="7" ry="4" fill="#ff9db5" opacity=".55"/>
+  <g class="p-ears">${ear}<g transform="translate(200 0) scale(-1 1)">${ear}</g></g>
+  ${head(c, line)}
+  ${shine}${blush}
+  <path d="M91 49 Q93 60 98 62 Q98 55 101 50 Q103 58 108 60 Q109 54 108 48 Z" fill="${c.light}" stroke="${line}" stroke-width="1.8" stroke-linejoin="round"/>
+  <ellipse cx="92" cy="115" rx="11" ry="9" fill="${c.light}"/><ellipse cx="108" cy="115" rx="11" ry="9" fill="${c.light}"/>
+  ${eyes(mood)}
+  ${mood === "happy" || mood === "ok" ? `<path d="M96 116 h8 v6 q-4 3 -8 0 Z" fill="#fff" stroke="${line}" stroke-width="1.3"/><path d="M100 116 v7" stroke="${line}" stroke-width="1.2"/>` : ""}
+  ${mouth(mood === "happy" ? "ok" : mood, 113)}
+  <path d="M95 105 q5 -3 10 0 q-1 6 -5 6 q-4 0 -5 -6 Z" fill="#f47c9d"/>
   ${extra}
 </g>`;
     }
@@ -128,13 +134,13 @@
     const WEAR_COLORS = { hong: "#f472b6", do: "#ef4444", xanh: "#3b82f6" };
     // Chỗ đặt đồ trên đầu theo từng loài
     const SPOTS = {
-        dog: { hatY: 56, bow: [70, 62] },
-        cat: { hatY: 60, bow: [72, 70] },
-        rabbit: { hatY: 60, bow: [78, 66] },
-        hamster: { hatY: 60, bow: [72, 66] },
-        fox: { hatY: 60, bow: [74, 66] },
-        penguin: { hatY: 58, bow: [74, 64] },
-        panda: { hatY: 56, bow: [74, 62] },
+        dog: { hatY: 53, bow: [66, 58] },
+        cat: { hatY: 53, bow: [66, 60] },
+        rabbit: { hatY: 53, bow: [70, 60] },
+        hamster: { hatY: 53, bow: [68, 58] },
+        fox: { hatY: 53, bow: [68, 60] },
+        penguin: { hatY: 53, bow: [68, 58] },
+        panda: { hatY: 53, bow: [70, 56] },
         capybara: { hatY: 80, bow: [136, 84] }     // dáng nghiêng: mũ dời sang phải bằng translate
     };
 
@@ -150,8 +156,8 @@
 
     function glasses() {
         return `<g fill="rgba(255,255,255,0.18)" stroke="#3b2f2f" stroke-width="3">
-  <circle cx="84" cy="90" r="12"/><circle cx="116" cy="90" r="12"/>
-  <path d="M96 89 q4 -3 8 0 M72 88 L62 84 M128 88 L138 84" fill="none" stroke-linecap="round"/>
+  <circle cx="75" cy="99" r="16"/><circle cx="125" cy="99" r="16"/>
+  <path d="M91 97 q9 -5 18 0 M59 96 L49 91 M141 96 L151 91" fill="none" stroke-linecap="round"/>
 </g>`;
     }
 
@@ -168,117 +174,108 @@
 
     function collar(color) {
         const c = WEAR_COLORS[color] || WEAR_COLORS.do;
-        return `<path d="M74 127 Q100 150 126 127" stroke="${c}" stroke-width="7" fill="none" stroke-linecap="round"/>
-<circle cx="100" cy="142" r="6" fill="#fbbf24" stroke="#d97706" stroke-width="1.3"/>
-<path d="M96.5 143.5 h7" stroke="#b45309" stroke-width="1.4" stroke-linecap="round"/>`;
+        return `<path d="M73 131 Q100 147 127 131" stroke="${c}" stroke-width="7" fill="none" stroke-linecap="round"/>
+<circle cx="100" cy="143" r="6" fill="#fbbf24" stroke="#d97706" stroke-width="1.3"/>
+<path d="M96.5 144.5 h7" stroke="#b45309" stroke-width="1.4" stroke-linecap="round"/>`;
     }
 
     function cat(c, mood, extra) {
+        const line = lineOf(c.fur), black = isDark(c.fur);
+        const stripe = black ? c.light : c.dark;
+        const ear = `<path d="M51 82 C48 62 50 42 55 33 C58 29 62 30 66 33 C75 39 84 46 90 53 Z" fill="${c.fur}" stroke="${line}" stroke-width="2.8" stroke-linejoin="round"/><path d="M58 66 C56 55 57 46 60 42 C66 45 72 50 77 55 Z" fill="#ffb3c7"/>`;
+        const tail = "M130 168 C158 168 168 146 156 128 C150 118 160 108 166 114";
         return `
-<path class="p-tail" d="M130 168 C160 166 170 140 156 112" stroke="${c.fur}" stroke-width="10" fill="none" stroke-linecap="round"/>
-<ellipse cx="100" cy="152" rx="38" ry="32" fill="${c.fur}"/>
-<ellipse cx="100" cy="160" rx="21" ry="20" fill="${c.light}"/>
-<ellipse cx="85" cy="181" rx="10.5" ry="7" fill="${c.fur}"/><ellipse cx="115" cy="181" rx="10.5" ry="7" fill="${c.fur}"/>
+<g class="p-tail"><path d="${tail}" stroke="${line}" stroke-width="15" fill="none" stroke-linecap="round"/><path d="${tail}" stroke="${c.fur}" stroke-width="10" fill="none" stroke-linecap="round"/><path d="M155 122 C154 113 161 109 166 114" stroke="${c.light}" stroke-width="9" fill="none" stroke-linecap="round"/></g>
+${sit(c, line, { feet: c.light, paws: c.light })}
 <g class="p-head">
-  <path d="M62 76 L68 38 L96 60 Z" fill="${c.fur}"/><path d="M138 76 L132 38 L104 60 Z" fill="${c.fur}"/>
-  <path d="M69 68 L72 48 L88 61 Z" fill="#f9a8c0"/><path d="M131 68 L128 48 L112 61 Z" fill="#f9a8c0"/>
-  <ellipse cx="100" cy="94" rx="43" ry="37" fill="${c.fur}"/>
-  <path d="M92 60 l3 9 M100 58 v10 M108 60 l-3 9" stroke="${c.dark}" stroke-width="2.6" stroke-linecap="round"/>
-  <ellipse cx="100" cy="108" rx="15" ry="10" fill="${c.light}"/>
-  <path d="M96 103 h8 l-4 4.5 Z" fill="#f48aa8"/>
-  <path d="M58 102 l22 2 M58 110 l22 -1 M142 102 l-22 2 M142 110 l-22 -1" stroke="${c.dark === "#24242c" ? "#9a9aa8" : c.dark}" stroke-width="1.5" stroke-linecap="round"/>
-  ${eyes(mood, true, c)}
-  ${mouth(mood, true)}
-  <ellipse cx="72" cy="104" rx="6.5" ry="3.8" fill="#ff9db5" opacity=".5"/><ellipse cx="128" cy="104" rx="6.5" ry="3.8" fill="#ff9db5" opacity=".5"/>
+  ${ear}<g transform="translate(200 0) scale(-1 1)">${ear}</g>
+  ${head(c, line)}
+  ${shine}
+  <path d="M89 50 q0 8 3 13 M100 48 v17 M111 50 q0 8 -3 13" stroke="${stripe}" stroke-width="4.5" stroke-linecap="round" fill="none" opacity=".75"/>
+  <path d="M48 98 q6 0 9 2 M152 98 q-6 0 -9 2" stroke="${stripe}" stroke-width="3.6" stroke-linecap="round" fill="none" opacity=".6"/>
+  <ellipse cx="91" cy="115" rx="12" ry="9.5" fill="${c.light}"/><ellipse cx="109" cy="115" rx="12" ry="9.5" fill="${c.light}"/>
+  ${blush}
+  <path d="M54 110 l-15 -3 M54 118 l-14 3 M146 110 l15 -3 M146 118 l14 3" stroke="${black ? "#b9b9c6" : line}" stroke-width="1.8" stroke-linecap="round"/>
+  ${eyes(mood, { gold: black, lid: black ? "#f6e27a" : INK })}
+  ${mouth(mood, 113)}
+  <path d="M95 106 q5 -3 10 0 q-1 5.5 -5 5.5 q-4 0 -5 -5.5 Z" fill="#f47c9d"/>
   ${extra}
 </g>`;
     }
 
-    const blush = `<ellipse cx="72" cy="106" rx="7" ry="4" fill="#ff9db5" opacity=".55"/><ellipse cx="128" cy="106" rx="7" ry="4" fill="#ff9db5" opacity=".55"/>`;
-
     function hamster(c, mood, extra) {
+        const line = lineOf(c.fur);
+        const ear = `<circle cx="62" cy="56" r="14" fill="${c.fur}" stroke="${line}" stroke-width="2.8"/><circle cx="63" cy="57" r="7.5" fill="#ffb3c7"/>`;
         return `
-<ellipse cx="100" cy="150" rx="46" ry="36" fill="${c.fur}"/>
-<ellipse cx="100" cy="160" rx="28" ry="22" fill="${c.light}"/>
-<ellipse cx="80" cy="182" rx="10" ry="6" fill="#f6a9b8"/><ellipse cx="120" cy="182" rx="10" ry="6" fill="#f6a9b8"/>
-<ellipse cx="88" cy="146" rx="7" ry="5" fill="#f6a9b8"/><ellipse cx="112" cy="146" rx="7" ry="5" fill="#f6a9b8"/>
+${sit(c, line, { wide: 10, feet: "#ffb3c7", paws: c.fur, toes: false })}
+<path d="M100 137 C109 144 110 156 100 162 C90 156 91 144 100 137 Z" fill="#5b4636"/><path d="M100 141 v16 M95.5 146 v9 M104.5 146 v9" stroke="#fff3df" stroke-width="1.7" stroke-linecap="round"/>
 <g class="p-head">
-  <circle cx="68" cy="62" r="14" fill="${c.fur}"/><circle cx="132" cy="62" r="14" fill="${c.fur}"/>
-  <circle cx="68" cy="62" r="8" fill="#f6a9b8"/><circle cx="132" cy="62" r="8" fill="#f6a9b8"/>
-  <ellipse cx="100" cy="96" rx="44" ry="38" fill="${c.fur}"/>
-  <ellipse cx="70" cy="110" rx="17" ry="14" fill="${c.light}"/><ellipse cx="130" cy="110" rx="17" ry="14" fill="${c.light}"/>
-  <path d="M100 62 v12" stroke="${c.dark}" stroke-width="5" stroke-linecap="round" opacity=".6"/>
-  <ellipse cx="100" cy="104" rx="4" ry="3" fill="#f48aa8"/>
-  ${eyes(mood, false, c)}
-  ${mouth(mood, true)}
-  ${blush}
+  ${ear}<g transform="translate(200 0) scale(-1 1)">${ear}</g>
+  <path d="M100 46 C132 46 150 66 154 90 C161 108 154 130 132 131 C118 135 82 135 68 131 C46 130 39 108 46 90 C50 66 68 46 100 46 Z" fill="${c.fur}" stroke="${line}" stroke-width="2.8"/>
+  <path d="M100 84 C108 98 122 104 148 104 C154 118 146 128 131 128 C118 132 82 132 69 128 C54 128 46 118 52 104 C78 104 92 98 100 84 Z" fill="${c.light}"/>
+  <path d="M100 48 C106 56 105 68 100 76 C95 68 94 56 100 48 Z" fill="${c.dark}" opacity=".6"/>
+  ${shine}${blush}
+  ${eyes(mood)}
+  ${mouth(mood, 113)}
+  <ellipse cx="100" cy="108" rx="4.6" ry="3.4" fill="#f47c9d"/>
   ${extra}
 </g>`;
     }
 
     function fox(c, mood, extra) {
+        const line = lineOf(c.fur);
+        const ear = `<path d="M50 84 C44 60 46 36 52 24 C54 20 59 20 62 23 C74 33 84 42 91 53 Z" fill="${c.fur}" stroke="${line}" stroke-width="2.8" stroke-linejoin="round"/><path d="M47.5 45 C48.5 36 50 29 52.5 25 C54.5 21.5 58.5 21.5 61.5 24 C66 28 70 32 74 36 Z" fill="${c.dark}"/><path d="M57 66 C55 56 56 50 58 47 C65 48 71 51 77 56 Z" fill="${c.light}"/>`;
         return `
-<path class="p-tail" d="M128 170 C168 172 176 132 150 110 C150 136 140 150 124 156 Z" fill="${c.fur}"/>
-<path d="M162 126 C170 138 166 156 154 164 C160 150 160 138 150 124 Z" fill="${c.light}"/>
-<ellipse cx="100" cy="152" rx="36" ry="32" fill="${c.fur}"/>
-<ellipse cx="100" cy="160" rx="20" ry="21" fill="${c.light}"/>
-<ellipse cx="85" cy="181" rx="10" ry="7" fill="${c.dark}"/><ellipse cx="115" cy="181" rx="10" ry="7" fill="${c.dark}"/>
+<g class="p-tail"><path d="M128 174 C160 184 186 160 178 128 C175 114 164 104 154 104 C158 122 146 134 134 146 Z" fill="${c.fur}" stroke="${line}" stroke-width="2.8" stroke-linejoin="round"/><path d="M178 130 C175 114 164 104 154 104 C156 112 155 119 151 125 C158 122 160 130 166 127 C169 134 174 130 178 130 Z" fill="${c.light}"/></g>
+${sit(c, line, { feet: c.dark, paws: c.dark })}
 <g class="p-head">
-  <path d="M60 80 L64 34 L94 62 Z" fill="${c.fur}"/><path d="M140 80 L136 34 L106 62 Z" fill="${c.fur}"/>
-  <path d="M64 34 L70 50 L60 52 Z M136 34 L130 50 L140 52 Z" fill="${c.dark}"/>
-  <path d="M68 70 L70 50 L86 63 Z M132 70 L130 50 L114 63 Z" fill="${c.light}"/>
-  <path d="M56 92 Q58 58 100 56 Q142 58 144 92 Q140 124 100 132 Q60 124 56 92 Z" fill="${c.fur}"/>
-  <path d="M60 98 Q80 100 100 124 Q120 100 140 98 Q136 126 100 134 Q64 126 60 98 Z" fill="${c.light}"/>
-  <ellipse cx="100" cy="112" rx="6" ry="4.5" fill="${INK}"/>
-  ${eyes(mood, false, c)}
-  ${mood === "happy" || mood === "ok" ? `<path d="M94 120 q6 5 12 0" stroke="${INK}" stroke-width="2.4" fill="none" stroke-linecap="round"/>` : mouth(mood, false)}
-  ${blush}
+  ${ear}<g transform="translate(200 0) scale(-1 1)">${ear}</g>
+  ${head(c, line)}
+  <path d="M49 100 C66 86 84 90 100 108 C116 90 134 86 151 100 C150 120 130 130 100 130 C70 130 50 120 49 100 Z" fill="${c.light}"/>
+  ${shine}${blush}
+  ${eyes(mood)}
+  ${mouth(mood, 114)}
+  <path d="M93 106 Q100 102 107 106 Q106 113 100 113 Q94 113 93 106 Z" fill="${INK}"/><ellipse cx="98" cy="107" rx="2.3" ry="1.3" fill="#fff" opacity=".7"/>
   ${extra}
 </g>`;
     }
 
     function penguin(c, mood, extra) {
+        const line = lineOf(c.fur);
+        const flipper = `<path d="M70 132 C52 136 42 152 45 164 C54 166 66 160 72 152 Z" fill="${c.fur}" stroke="${line}" stroke-width="2.6" stroke-linejoin="round"/>`;
         return `
-<ellipse cx="62" cy="146" rx="11" ry="26" transform="rotate(22 62 146)" fill="${c.dark}"/>
-<ellipse cx="138" cy="146" rx="11" ry="26" transform="rotate(-22 138 146)" fill="${c.dark}"/>
-<ellipse cx="100" cy="150" rx="40" ry="36" fill="${c.fur}"/>
-<ellipse cx="100" cy="156" rx="28" ry="28" fill="${c.light}"/>
-<ellipse cx="86" cy="184" rx="12" ry="5" fill="#f59e0b"/><ellipse cx="114" cy="184" rx="12" ry="5" fill="#f59e0b"/>
+${[82, 118].map(x => `<ellipse cx="${x}" cy="184" rx="14" ry="6" fill="#fbab3c" stroke="#d97f1c" stroke-width="2.2"/>`).join("")}
+${flipper}<g transform="translate(200 0) scale(-1 1)">${flipper}</g>
+<path d="M100 116 C128 116 142 142 139 162 C137 179 121 184 100 184 C79 184 63 179 61 162 C58 142 72 116 100 116 Z" fill="${c.fur}" stroke="${line}" stroke-width="2.6"/>
+<path d="M100 124 C121 124 130 144 128 160 C126 175 114 180 100 180 C86 180 74 175 72 160 C70 144 79 124 100 124 Z" fill="${c.light}"/>
 <g class="p-head">
-  <circle cx="100" cy="92" r="40" fill="${c.fur}"/>
-  <path d="M66 100 Q64 70 88 72 Q100 78 112 72 Q136 70 134 100 Q130 126 100 128 Q70 126 66 100 Z" fill="${c.light}"/>
-  <path d="M92 104 L108 104 L100 114 Z" fill="#f59e0b"/>
-  ${eyes(mood, false, c)}
+  <path d="M100 50 C94 42 96 34 102 32 C101 38 106 38 110 35 C111 42 108 48 104 50 Z" fill="${c.fur}" stroke="${line}" stroke-width="2.2" stroke-linejoin="round"/>
+  ${head(c, line)}
+  <path d="M100 82 C108 66 138 68 145 92 C149 116 128 129 100 129 C72 129 51 116 55 92 C62 68 92 66 100 82 Z" fill="${c.light}"/>
+  ${shine}${blush}
+  ${eyes(mood)}
+  ${mood === "happy" || mood === "hungry" ? `<path d="M93 113 q7 13 14 0 Z" fill="#c2415d"/>` : ""}
+  <path d="M89 109 Q100 98 111 109 Q100 118 89 109 Z" fill="#fbab3c" stroke="#d97f1c" stroke-width="1.8" stroke-linejoin="round"/>
   ${mood === "sad" ? `<path d="M94 122 q6 -5 12 0" stroke="${INK}" stroke-width="2.4" fill="none" stroke-linecap="round"/>` : ""}
-  ${blush}
   ${extra}
 </g>`;
     }
 
     function panda(c, mood, extra) {
-        // Mắt nằm trong mảng lông tối: mở mắt thì có lòng trắng, vui thì vẽ cung trắng cho nổi
-        const pandaEyes = mood === "happy"
-            ? `<path d="M77 93 q7 -9 14 0 M109 93 q7 -9 14 0" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round"/>`
-            : mood === "sleepy"
-            ? `<path d="M77 90 q7 6 14 0 M109 90 q7 6 14 0" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round"/>`
-            : `<circle cx="84" cy="90" r="8.5" fill="#fff"/><circle cx="116" cy="90" r="8.5" fill="#fff"/>${eyes(mood, false, c)}`;
+        const line = lineOf(c.fur), dark = lineOf(c.dark);
+        const ear = `<circle cx="61" cy="54" r="16" fill="${c.dark}" stroke="${dark}" stroke-width="2.6"/><circle cx="62" cy="56" r="7.5" fill="#fff" opacity=".16"/>`;
+        const patch = `<path d="M84 84 C92 92 88 110 76 116 C64 120 55 112 59 100 C62 88 74 78 84 84 Z" fill="${c.dark}"/>`;
         return `
-<ellipse cx="100" cy="152" rx="40" ry="33" fill="${c.fur}"/>
-<ellipse cx="100" cy="158" rx="22" ry="20" fill="${c.light}"/>
-<ellipse cx="66" cy="150" rx="13" ry="24" transform="rotate(14 66 150)" fill="${c.dark}"/>
-<ellipse cx="134" cy="150" rx="13" ry="24" transform="rotate(-14 134 150)" fill="${c.dark}"/>
-<ellipse cx="80" cy="179" rx="16" ry="10" fill="${c.dark}"/><ellipse cx="120" cy="179" rx="16" ry="10" fill="${c.dark}"/>
-<ellipse cx="80" cy="180" rx="7" ry="4.5" fill="#f4b6c8" opacity=".55"/><ellipse cx="120" cy="180" rx="7" ry="4.5" fill="#f4b6c8" opacity=".55"/>
+${sit(c, line, { feet: c.dark, paws: c.dark })}
 <g class="p-head">
-  <circle cx="66" cy="60" r="15" fill="${c.dark}"/><circle cx="134" cy="60" r="15" fill="${c.dark}"/>
-  <ellipse cx="100" cy="94" rx="44" ry="39" fill="${c.fur}"/>
-  <ellipse cx="83" cy="91" rx="12" ry="15" transform="rotate(25 83 91)" fill="${c.dark}"/>
-  <ellipse cx="117" cy="91" rx="12" ry="15" transform="rotate(-25 117 91)" fill="${c.dark}"/>
-  <ellipse cx="100" cy="110" rx="16" ry="11" fill="${c.light}"/>
-  <ellipse cx="100" cy="104" rx="6" ry="4" fill="${INK}"/>
-  ${pandaEyes}
-  ${mouth(mood, true)}
-  ${blush}
+  ${ear}<g transform="translate(200 0) scale(-1 1)">${ear}</g>
+  ${head(c, line)}
+  ${shine}
+  ${patch}<g transform="translate(200 0) scale(-1 1)">${patch}</g>
+  <ellipse cx="58" cy="121" rx="8" ry="4.5" fill="#ff8fab" opacity=".6"/><ellipse cx="142" cy="121" rx="8" ry="4.5" fill="#ff8fab" opacity=".6"/>
+  ${eyes(mood, { ring: "#ffffff", lid: "#ffffff" })}
+  ${mouth(mood, 114)}
+  <path d="M93 107 Q100 103 107 107 Q106 113 100 113 Q94 113 93 107 Z" fill="${INK}"/><ellipse cx="98" cy="108" rx="2.3" ry="1.2" fill="#fff" opacity=".7"/>
   ${extra}
 </g>`;
     }
@@ -289,16 +286,16 @@
     // Chân chia 2 nhóm so le (p-leg-a / p-leg-b) để CSS cho bước đi khi bé di chuyển.
     const CAPY_SHAPE = "M44 170 C22 160 20 120 44 100 C62 84 96 80 122 88 C134 82 160 80 172 90 C184 98 186 124 178 134 C172 142 156 142 146 138 C142 150 138 160 130 168 C110 176 66 178 44 170 Z";
     function capybara(c, mood, wear, level) {
+        const line = lineOf(c.fur);
         // Chân kiểu dễ thương: cục tròn mập ngắn ló ra dưới bụng, đáy bè, có 2 vạch ngón
         const leg = (x, cls, far) => `<g class="p-leg ${cls}">`
-            + `<path d="M${x} 156 h20 v16 c0 7 -4 10 -10 10 c-6 0 -10 -3 -10 -10 Z" fill="${far ? c.dark : c.fur}"/>`
+            + `<path d="M${x} 156 h20 v16 c0 7 -4 10 -10 10 c-6 0 -10 -3 -10 -10 Z" fill="${far ? c.dark : c.fur}" stroke="${line}" stroke-width="2.4"/>`
             + (far ? "" : `<path d="M${x + 7} 177 v4 M${x + 13} 177 v4" stroke="${c.dark}" stroke-width="1.6" stroke-linecap="round" opacity=".6"/>`)
             + `</g>`;
         let eye;
-        if (mood === "happy") eye = `<path d="M149 101 q5 -6 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
-        else if (mood === "ok" || mood === "sleepy") eye = `<path d="M149 100 q5 3 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
-        else eye = `<circle cx="154" cy="100" r="4" fill="${INK}"/><circle cx="155.4" cy="98.6" r="1.4" fill="#fff"/>`
-            + (mood === "sad" ? `<path d="M147 92 l11 3" stroke="${INK}" stroke-width="2.4" stroke-linecap="round"/><path d="M152 108 q-3 6 0 9 q3 -3 0 -9 Z" fill="#7cc6f5"/>` : "");
+        if (mood === "ok" || mood === "sleepy") eye = `<path d="M149 100 q5 3 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+        else eye = `<g class="p-eyes"><ellipse cx="153" cy="102" rx="6.5" ry="7.5" fill="${INK}"/><ellipse cx="153" cy="106" rx="4" ry="2.6" fill="#a0654f" opacity=".6"/><circle cx="151" cy="99" r="2.7" fill="#fff"/><circle cx="155.5" cy="104.5" r="1.3" fill="#fff"/></g>`
+            + (mood === "sad" ? `<path d="M146 93 l11 -4" stroke="${INK}" stroke-width="2.4" stroke-linecap="round"/><path d="M152 108 q-3 6 0 9 q3 -3 0 -9 Z" fill="#7cc6f5"/>` : "");
         const mouthPath = mood === "happy" ? `<path d="M168 130 q5 5 10 0" stroke="${INK}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`
             : mood === "hungry" ? `<ellipse cx="173" cy="132" rx="3.6" ry="4" fill="${INK}"/>`
             : mood === "sad" ? `<path d="M168 134 q5 -4 10 0" stroke="${INK}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`
@@ -315,7 +312,7 @@
 
         return `<defs><clipPath id="capyClip"><path d="${CAPY_SHAPE}"/></clipPath></defs>
 ${leg(66, "p-leg-b", true)}${leg(98, "p-leg-a", true)}${leg(48, "p-leg-a", false)}${leg(112, "p-leg-b", false)}
-<path d="${CAPY_SHAPE}" fill="${c.fur}"/>
+<path d="${CAPY_SHAPE}" fill="${c.fur}" stroke="${line}" stroke-width="2.8"/>
 <g clip-path="url(#capyClip)">
   <ellipse cx="90" cy="182" rx="80" ry="22" fill="${c.dark}" opacity=".3"/>
   <ellipse cx="96" cy="160" rx="40" ry="9" fill="${c.light}" opacity=".35"/>
@@ -328,7 +325,7 @@ ${collarArt}
   <ellipse cx="178" cy="106" rx="2" ry="3.2" fill="${INK}" opacity=".85"/>
   ${eye}
   ${mouthPath}
-  <ellipse cx="158" cy="118" rx="7" ry="4" fill="#ff9db5" opacity=".55"/>
+  <ellipse cx="150" cy="119" rx="8" ry="5" fill="#ff8fab" opacity=".6"/>
   ${onHead}
 </g>`;
     }
@@ -448,7 +445,7 @@ ${collarArt}
         } else {
             // Đồ trên đầu nằm trong nhóm đầu để nghiêng theo đầu; vòng cổ nằm ngoài
             const onHead = (wear.glasses ? glasses() : "") + (wear.hat ? hat(kind) : level >= 7 ? crown(kind) : "")
-                + (level === 0 && mood !== "hungry" ? pacifier(100, 117) : "") + (wear.bow ? bow(kind, wear.bow) : "");
+                + (level === 0 && mood !== "hungry" ? pacifier(100, 116) : "") + (wear.bow ? bow(kind, wear.bow) : "");
             const draw = { dog, cat, rabbit, hamster, fox, penguin, panda }[kind];
             art = draw(c, mood, onHead);
             // Bé nhỏ thì đầu to hơn thân (nhóm đầu luôn vẽ sau cùng nên đóng thêm một thẻ là đủ)

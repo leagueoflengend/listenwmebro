@@ -870,6 +870,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 time: Date.now(),
                 likes: [],
                 ...(avatar ? { avatar } : {}),
+                ...(user.isAdmin ? { admin: true } : {}),       // vương miện cạnh tên
                 ...(replyTo ? { replyTo } : {}),
                 ...(shot ? { shot } : {}),
                 ...(gif ? { gif } : { message: text })

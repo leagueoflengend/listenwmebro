@@ -945,9 +945,12 @@ function renderMessageText(text) {
 }
 
 function renderMessage(data) {
-    const { id, name, message, gif, shot, time, mine, avatar: emoji, replyTo: rep, likeCount = 0, likedByMe = false, likedBy = [] } = data;
-    const bubble = el("div", { className: `msg ${mine ? "me" : ""}` },
-        el("b", {}, name),
+    const { id, name, message, gif, shot, time, mine, avatar: emoji, replyTo: rep, likeCount = 0, likedByMe = false, likedBy = [], admin = false } = data;
+    const crown = admin ? el("span", { className: "msg-crown", title: "Admin" }, "👑") : null;
+    crown?.setAttribute("role", "img");
+    crown?.setAttribute("aria-label", "Admin");
+    const bubble = el("div", { className: `msg ${mine ? "me" : ""} ${admin ? "by-admin" : ""}` },
+        el("b", {}, crown, name),
         rep ? el("div", { className: "reply-quote" }, el("strong", {}, `${rep.name}: `), rep.text) : null,
         ...(shot ? shotView(shot) : []),
         ...(gif ? [gifImage(gif)] : renderMessageText(message || "")),

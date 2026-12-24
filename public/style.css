@@ -1945,3 +1945,12 @@ body.draw-open .pet-yard *, body.draw-open .eq span { animation-play-state: paus
 .admin-pet-art { flex: none; width: 120px; }
 .admin-pet-art svg { display: block; width: 100%; height: auto; }
 .admin-pet-form { flex: 1; min-width: 0; }
+
+/* Tin nhắn của Admin có vương miện */
+.msg.me.by-admin b { display: block; color: #fff; }
+.msg-crown { display: inline-block; margin-right: 4px; transform: rotate(-12deg); }
+
+/* Bé chớp mắt */
+.ck-pet-art .p-eyes { transform-box: fill-box; transform-origin: 50% 55%; animation: petBlink 4.6s linear infinite; }
+@keyframes petBlink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.08); } }
+@media (prefers-reduced-motion: reduce) { .ck-pet-art .p-eyes { animation: none; } }

@@ -1753,3 +1753,16 @@ test('admin thả bé thử cấp tối đa: không lưu, không ra xu, người
     assert.strictEqual(saves.length, before);
     assert.ok(!saves.some(s => s.includes('thu-')));
 });
+
+test('tin nhắn của Admin có vương miện, người thường không tự gắn được', () => {
+    const { io, log, connect } = fakeServer();
+    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false, adminPassword: 'boss-pass' });
+    const a = connect('a');
+    a('join', { name: 'An', clientId: 'a' });
+    const boss = connect('boss');
+    boss('join', { name: 'Sếp', clientId: 'x', adminPassword: 'boss-pass' });
+    a('chat', { text: 'chào', admin: true });
+    boss('chat', { text: 'hi' });
+    const seen = log.filter(e => e.event === 'chat' && e.target === 'a').map(e => [e.data.name, Boolean(e.data.admin)]);
+    assert.deepStrictEqual(seen, [['An', false], ['Sếp', true]]);
+});
