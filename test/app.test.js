@@ -1766,3 +1766,30 @@ test('tin nhắn của Admin có vương miện, người thường không tự 
     const seen = log.filter(e => e.event === 'chat' && e.target === 'a').map(e => [e.data.name, Boolean(e.data.admin)]);
     assert.deepStrictEqual(seen, [['An', false], ['Sếp', true]]);
 });
+
+test('phụ kiện: cùng một chỗ chỉ mặc một món, món nào trong shop cũng vẽ được', () => {
+    const petsLib = require('../pets');
+    const g = gardenLib.createGarden({ wallets: { an: { coins: 5000, food: 0, treats: 0 } } });
+    const { pet } = petsLib.buy(g, 'an', 'cat', {}, noon);
+    const worn = () => petsLib.viewPets(g, 'an', u => u, noon).pets[0].wear;
+    petsLib.buy(g, 'an', 'hat', { petId: pet.id });
+    petsLib.buy(g, 'an', 'scarf', { petId: pet.id, color: 'tim' });
+    petsLib.buy(g, 'an', 'beret', { petId: pet.id, color: 'la' });
+    assert.deepStrictEqual(worn(), { scarf: 'tim', beret: 'la' });
+    petsLib.wear(g, pet.id, 'hat', true);
+    assert.deepStrictEqual(worn(), { hat: true, scarf: 'tim' });
+    petsLib.wear(g, pet.id, 'hat', false);
+    assert.deepStrictEqual(worn(), { scarf: 'tim' });
+
+    const page = {};
+    new Function('window', require('fs').readFileSync(require('path').join(__dirname, '../public/pet-art.js'), 'utf8'))(page);
+    for (const kind of Object.keys(petsLib.PET_KINDS)) {
+        const plain = page.petSvg(kind, '', 4, 'happy', {});
+        for (const [slot, w] of Object.entries(petsLib.WEAR)) {
+            for (const color of w.colors) assert.ok(page.WEAR_COLORS[color], color);
+            const svg = page.petSvg(kind, '', 4, 'happy', { [slot]: w.colors[0] || true });
+            assert.notStrictEqual(svg, plain, `${kind} ${slot}`);
+            assert.doesNotMatch(svg, /undefined|NaN|false/);
+        }
+    }
+});

@@ -2096,9 +2096,9 @@ function petLadder(p, levels) {
     return box;
 }
 
-const WEAR_ICON = { bow: "🎀", hat: "🥳", glasses: "👓", collar: "🔔" };
-const WEAR_NAME = { bow: "Nơ", hat: "Mũ", glasses: "Kính", collar: "Vòng cổ" };
-const COLOR_NAME = { hong: "Hồng", do: "Đỏ", xanh: "Xanh" };
+const WEAR_ICON = { bow: "🎀", hat: "🥳", glasses: "👓", collar: "🔔", beret: "🎨", berry: "🍓", wreath: "🌸", sprout: "🌱", santa: "🎅", phones: "🎧", hearts: "💗", scarf: "🧣", bowtie: "🤵", cape: "🦸", balloon: "🎈" };
+const WEAR_NAME = { bow: "Nơ", hat: "Mũ tiệc", glasses: "Kính tròn", collar: "Vòng cổ", beret: "Mũ nồi", berry: "Mũ dâu", wreath: "Vòng hoa", sprout: "Mầm cây", santa: "Mũ Noel", phones: "Tai nghe", hearts: "Kính tim", scarf: "Khăn len", bowtie: "Nơ cổ", cape: "Áo choàng", balloon: "Bóng bay" };
+const COLOR_NAME = { hong: "Hồng", do: "Đỏ", xanh: "Xanh dương", vang: "Vàng", tim: "Tím", la: "Xanh lá" };
 const NAME_HINT = { dog: "Cún", cat: "Mướp", rabbit: "Bông", hamster: "Bánh Bao", fox: "Cam Cam", penguin: "Pin Pin", panda: "Tròn Tròn", capybara: "Chill" };
 
 // Hàng nút mặc / cởi đồ bé đã có
@@ -2121,7 +2121,8 @@ function wearForm(g, item, art) {
     const mine = g.pets.filter(p => !p.test);
     const pet = mine.find(p => p.id === buying.petId) || mine[0];
     buying.petId = pet.id;
-    const preview = { ...pet.wear, [item.wear]: buying.color || true };
+    const sameSpot = new Set(g.shop.filter(i => i.wear && i.group === item.group).map(i => i.wear));
+    const preview = { ...Object.fromEntries(Object.entries(pet.wear).filter(([slot]) => !sameSpot.has(slot))), [item.wear]: buying.color || true };
     art.innerHTML = petSvg(pet.kind, pet.color, pet.level, "happy", preview);
     const owned = pet.owned.includes(item.wear) && (pet.wear[item.wear] ?? true) === (buying.color || true);
     const pets = el("div", { className: "ck-pick-pets" }, ...mine.map(p =>
@@ -2195,7 +2196,10 @@ function renderShop(g) {
         const art = el("div", { className: "ck-shop-art" });
         if (item.pet) art.innerHTML = petSvg(item.pet, (buying?.id === item.id && buying.color) || item.colors[0], 0, "happy");
         else if (item.flower) art.innerHTML = seedPacketSvg(item.flower);     // SVG từ số liệu cố định trong pet-art.js
-        else art.textContent = item.wear ? WEAR_ICON[item.wear] : item.id === "food" ? "🍖" : "🍪";
+        else if (item.wear) {        // bé nhà mình mặc thử luôn trong Shop
+            const model = g.pets.find(p => !p.test) || { kind: "rabbit", color: "trang" };
+            art.innerHTML = petSvg(model.kind, model.color, 4, "happy", { [item.wear]: item.colors[0] || true });     // SVG từ số liệu cố định trong pet-art.js
+        } else art.textContent = item.id === "food" ? "🍖" : "🍪";
         const short = g.wallet.coins < item.price;
         const housed = g.pets.filter(p => !p.test).length;
         const full = (item.pet && housed >= g.maxPets) || (item.flower && g.flowers.length >= g.maxFlowers);

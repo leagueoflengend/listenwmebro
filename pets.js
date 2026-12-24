@@ -22,12 +22,25 @@ const PET_KINDS = {
     panda: { name: 'Gấu trúc', defaultName: 'Trúc', colors: ['den', 'nau', 'hong'] },
     capybara: { name: 'Capybara', defaultName: 'Capy', colors: ['nau', 'cafe', 'vang'] }
 };
-// Đồ cho bé: mua cho một bé cụ thể, bé mặc luôn; cởi/mặc lại miễn phí
+// Đồ cho bé: mua cho một bé cụ thể, bé mặc luôn; cởi/mặc lại miễn phí.
+// group: chỗ mặc, mỗi chỗ chỉ một món nên mặc món này thì món kia tự cất. Hình vẽ trong public/pet-art.js
+const COLORS = ['hong', 'do', 'xanh', 'vang', 'tim', 'la'];
 const WEAR = {
-    bow: { name: 'Nơ xinh', colors: ['hong', 'do', 'xanh'] },
-    hat: { name: 'Mũ tiệc', colors: [] },
-    glasses: { name: 'Kính tròn', colors: [] },
-    collar: { name: 'Vòng cổ chuông', colors: ['do', 'xanh', 'hong'] }
+    bow: { name: 'Nơ xinh', group: 'bow', colors: COLORS },
+    hat: { name: 'Mũ tiệc', group: 'head', colors: [] },
+    beret: { name: 'Mũ nồi', group: 'head', colors: COLORS },
+    berry: { name: 'Mũ dâu tây', group: 'head', colors: [] },
+    wreath: { name: 'Vòng hoa', group: 'head', colors: [] },
+    sprout: { name: 'Mầm cây', group: 'head', colors: [] },
+    santa: { name: 'Mũ Noel', group: 'head', colors: [] },
+    phones: { name: 'Tai nghe', group: 'head', colors: COLORS },
+    glasses: { name: 'Kính tròn', group: 'face', colors: [] },
+    hearts: { name: 'Kính trái tim', group: 'face', colors: COLORS },
+    collar: { name: 'Vòng cổ chuông', group: 'neck', colors: ['do', 'xanh', 'hong', 'vang', 'tim', 'la'] },
+    scarf: { name: 'Khăn len', group: 'neck', colors: COLORS },
+    bowtie: { name: 'Nơ cổ', group: 'neck', colors: COLORS },
+    cape: { name: 'Áo choàng', group: 'back', colors: COLORS },
+    balloon: { name: 'Bóng bay', group: 'hand', colors: COLORS }
 };
 const SHOP = [
     { id: 'dog', name: 'Cún con', price: 100, pet: 'dog', note: 'Một bé cún để nuôi chung' },
@@ -44,6 +57,17 @@ const SHOP = [
     { id: 'hat', name: 'Mũ tiệc', price: 40, wear: 'hat', note: 'Mũ chóp sọc cho bé đi tiệc' },
     { id: 'glasses', name: 'Kính tròn', price: 35, wear: 'glasses', note: 'Bé đeo kính trông rất trí thức' },
     { id: 'collar', name: 'Vòng cổ chuông', price: 25, wear: 'collar', note: 'Vòng cổ có chuông leng keng' },
+    { id: 'sprout', name: 'Mầm cây', price: 25, wear: 'sprout', note: 'Mầm non mọc trên đầu, lắc lư theo bé' },
+    { id: 'bowtie', name: 'Nơ cổ chấm bi', price: 30, wear: 'bowtie', note: 'Lịch sự như sắp đi hẹn hò' },
+    { id: 'beret', name: 'Mũ nồi', price: 45, wear: 'beret', note: 'Bé hoá hoạ sĩ, hợp với bảng Vẽ chung' },
+    { id: 'hearts', name: 'Kính trái tim', price: 45, wear: 'hearts', note: 'Nhìn đâu cũng thấy yêu' },
+    { id: 'scarf', name: 'Khăn len', price: 50, wear: 'scarf', note: 'Ấm cổ những ngày lạnh' },
+    { id: 'santa', name: 'Mũ Noel', price: 50, wear: 'santa', note: 'Đội đi chơi Giáng sinh 🎄' },
+    { id: 'wreath', name: 'Vòng hoa', price: 60, wear: 'wreath', note: 'Vòng hoa kết đủ màu' },
+    { id: 'berry', name: 'Mũ dâu tây', price: 60, wear: 'berry', note: 'Bé biến thành trái dâu chín mọng' },
+    { id: 'balloon', name: 'Bóng bay trái tim', price: 60, wear: 'balloon', note: 'Bé cầm bóng đi khắp sân' },
+    { id: 'phones', name: 'Tai nghe', price: 80, wear: 'phones', note: 'Cho bé mê nhạc như hai bạn' },
+    { id: 'cape', name: 'Áo choàng', price: 90, wear: 'cape', note: 'Siêu nhân nhí ra sân' },
     // Hạt hoa: mua là gieo luôn vào vườn hoa
     ...Object.entries(flowersLib.FLOWER_KINDS).map(([kind, f]) => ({
         id: `seed-${kind}`, name: `Hạt ${f.name.toLowerCase()}`, price: f.price, flower: kind,
@@ -122,7 +146,7 @@ function buy(garden, username, itemId, options = {}, time = Date.now()) {
         pet.owned ||= {};
         if (pet.owned[item.wear] === color) return { error: `${pet.name} có món này rồi` };
         pet.owned[item.wear] = color;
-        pet.hidden = (pet.hidden || []).filter(k => k !== item.wear);    // mua xong mặc luôn
+        putOn(pet, item.wear);          // mua xong mặc luôn
     } else if (item.pet) {
         if (garden.pets.length >= MAX_PETS) return { error: `Nhà chỉ nuôi được ${MAX_PETS} bé thôi` };
         const kind = PET_KINDS[item.pet];
@@ -196,14 +220,21 @@ function cheer(garden, petId, amount, time = Date.now()) {
     return pet;
 }
 
+// Mặc một món thì cất món khác cùng chỗ
+function putOn(pet, slot) {
+    const hidden = new Set(pet.hidden || []);
+    for (const k of Object.keys(pet.owned || {})) if (WEAR[k]?.group === WEAR[slot].group) hidden.add(k);
+    hidden.delete(slot);
+    pet.hidden = [...hidden];
+}
+
 // Mặc / cởi một món bé đã có (ai cũng thay đồ cho bé được)
 function wear(garden, petId, slot, on) {
     const pet = findPet(garden, petId);
     if (!pet) return { error: 'Không tìm thấy bé này' };
     if (!Object.hasOwn(WEAR, slot) || !Object.hasOwn(pet.owned || {}, slot)) return { error: 'Bé chưa có món này' };
-    const hidden = new Set(pet.hidden || []);
-    if (on) hidden.delete(slot); else hidden.add(slot);
-    pet.hidden = [...hidden];
+    if (on) putOn(pet, slot);
+    else pet.hidden = [...new Set([...(pet.hidden || []), slot])];
     return { pet };
 }
 
@@ -372,6 +403,7 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
             id, name, price, note,
             pet: pet || null,
             wear: slot || null,
+            group: slot ? WEAR[slot].group : null,
             flower: flower || null,
             colors: pet ? PET_KINDS[pet].colors : slot ? WEAR[slot].colors : []
         })),

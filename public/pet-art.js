@@ -131,7 +131,7 @@ ${sit(c, line)}
     }
 
     // ---------- Đồ cho bé ----------
-    const WEAR_COLORS = { hong: "#f472b6", do: "#ef4444", xanh: "#3b82f6" };
+    const WEAR_COLORS = { hong: "#f472b6", do: "#ef4444", xanh: "#3b82f6", vang: "#fbbf24", tim: "#a78bfa", la: "#34d399" };
     // Chỗ đặt đồ trên đầu theo từng loài
     const SPOTS = {
         dog: { hatY: 53, bow: [66, 58] },
@@ -304,11 +304,13 @@ ${sit(c, line, { feet: c.dark, paws: c.dark })}
         // Đồ cho bé theo dáng nghiêng; không đội mũ thì đội trái cam
         const orange = `<g class="capy-orange"><circle cx="150" cy="74" r="11" fill="#fb923c"/><path d="M143 70 q2 -4 6 -4" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".6"/>`
             + `<path d="M150 63 q5 -7 11 -4 q-5 4 -11 4 Z" fill="#4ade80"/></g>`;
-        const onHead = (wear.hat ? `<g transform="translate(50 6)">${hat("capybara")}</g>` : level >= 7 ? `<g transform="translate(50 6)">${crown("capybara")}</g>` : orange)
+        const sideHead = wear.phones ? sidePhones(wear.phones) : headwear(wear) && `<g transform="translate(90 53) scale(0.62)">${headwear(wear)}</g>`;
+        const onHead = (wear.hat ? `<g transform="translate(50 6)">${hat("capybara")}</g>` : sideHead ? sideHead : level >= 7 ? `<g transform="translate(50 6)">${crown("capybara")}</g>` : orange)
             + (wear.glasses ? `<g fill="rgba(255,255,255,0.25)" stroke="#3b2f2f" stroke-width="2.6"><circle cx="154" cy="100" r="9"/><path d="M145 98 L134 93" fill="none" stroke-linecap="round"/></g>` : "")
+            + (wear.hearts ? `<g fill="${tint(wear.hearts)}" fill-opacity=".3" stroke="${tint(wear.hearts)}" stroke-width="3.2" stroke-linejoin="round"><path d="${heart(154, 101, 11)}"/><path d="M143 98 L133 93" fill="none" stroke-linecap="round"/></g>` : "")
             + (wear.bow ? bow("capybara", wear.bow) : "");
-        const collarArt = wear.collar ? `<path d="M138 88 C128 106 128 130 136 148" stroke="${WEAR_COLORS[wear.collar] || WEAR_COLORS.do}" stroke-width="6" fill="none" stroke-linecap="round"/>`
-            + `<circle cx="132" cy="142" r="5.5" fill="#fbbf24" stroke="#d97706" stroke-width="1.2"/><path d="M129 143.5 h6" stroke="#b45309" stroke-width="1.3" stroke-linecap="round"/>` : "";
+        const collarArt = (wear.cape ? sideCape(wear.cape) : "") + (wear.scarf ? sideScarf(wear.scarf) : wear.bowtie ? `<g transform="translate(58 24) scale(0.78)">${bowtie(wear.bowtie)}</g>` : wear.collar ? `<path d="M138 88 C128 106 128 130 136 148" stroke="${WEAR_COLORS[wear.collar] || WEAR_COLORS.do}" stroke-width="6" fill="none" stroke-linecap="round"/>`
+            + `<circle cx="132" cy="142" r="5.5" fill="#fbbf24" stroke="#d97706" stroke-width="1.2"/><path d="M129 143.5 h6" stroke="#b45309" stroke-width="1.3" stroke-linecap="round"/>` : "");
 
         return `<defs><clipPath id="capyClip"><path d="${CAPY_SHAPE}"/></clipPath></defs>
 ${leg(66, "p-leg-b", true)}${leg(98, "p-leg-a", true)}${leg(48, "p-leg-a", false)}${leg(112, "p-leg-b", false)}
@@ -329,6 +331,79 @@ ${collarArt}
   ${onHead}
 </g>`;
     }
+
+    // ---------- Phụ kiện thêm: vẽ quanh đầu nhìn thẳng (tâm x = 100, đỉnh đầu y = 46) ----------
+    const tint = color => WEAR_COLORS[color] || WEAR_COLORS.hong;
+    const edge = hex => mix(hex, "#3a1f3a", 0.38);
+    const heart = (x, y, r) => `M${x} ${y + r} C${x - r * 1.7} ${y - r * 0.1} ${x - r * 0.9} ${y - r * 1.3} ${x} ${y - r * 0.45} C${x + r * 0.9} ${y - r * 1.3} ${x + r * 1.7} ${y - r * 0.1} ${x} ${y + r} Z`;
+    const petals = (x, y, r, fill) => Array.from({ length: 5 }, (_, i) => {
+        const a = Math.PI * (i / 2.5 - 0.5);
+        return `<circle cx="${(x + Math.cos(a) * r).toFixed(1)}" cy="${(y + Math.sin(a) * r).toFixed(1)}" r="${(r * 0.72).toFixed(1)}" fill="${fill}"/>`;
+    }).join("") + `<circle cx="${x}" cy="${y}" r="${(r * 0.6).toFixed(1)}" fill="#fde047"/>`;
+
+    const HEADWEAR = {
+        beret(color) {
+            const c = tint(color);
+            return `<path d="M105 30 q1 -8 7 -9" stroke="${edge(c)}" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+<path d="M65 60 C50 44 78 26 108 27 C138 28 150 48 135 60 C116 50 84 50 65 60 Z" fill="${c}" stroke="${edge(c)}" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M76 42 q10 -8 24 -8" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" opacity=".4"/>`;
+        },
+        santa: () => `<path d="M66 56 C68 28 98 8 126 19 C143 26 151 40 153 56 C145 47 138 45 130 47 L135 57 Z" fill="#ef4444" stroke="#a82336" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M82 36 q12 -13 30 -11" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" opacity=".35"/>
+<path d="M65 59 Q100 44 135 59" stroke="#c9d3e2" stroke-width="17" fill="none" stroke-linecap="round"/><path d="M65 59 Q100 44 135 59" stroke="#fff" stroke-width="13" fill="none" stroke-linecap="round"/>
+<circle cx="154" cy="60" r="9" fill="#fff" stroke="#c9d3e2" stroke-width="2"/>`,
+        berry: () => `<path d="M58 66 C54 38 78 22 100 22 C122 22 146 38 142 66 C122 50 78 50 58 66 Z" fill="#fb5571" stroke="#b92d4a" stroke-width="2.6" stroke-linejoin="round"/>
+${[[76, 43], [92, 36], [110, 37], [126, 45], [70, 54], [132, 56], [101, 46]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="1.7" ry="2.7" fill="#fde68a"/>`).join("")}
+<path d="M100 29 C92 33 82 31 77 25 C84 23 88 20 92 18 C95 17 98 17 100 14 C102 17 105 17 108 18 C112 20 116 23 123 25 C118 31 108 33 100 29 Z" fill="#4ade80" stroke="#23935a" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M100 17 q0 -7 5 -9" stroke="#23935a" stroke-width="3.6" fill="none" stroke-linecap="round"/>`,
+        wreath: () => `<path d="M58 70 Q100 32 142 70" stroke="#3fae6a" stroke-width="5" fill="none" stroke-linecap="round"/>
+${[[68, 56, -40], [89, 45, -15], [111, 45, 15], [132, 56, 40]].map(([x, y, a]) => `<ellipse cx="${x}" cy="${y}" rx="7" ry="3.6" transform="rotate(${a} ${x} ${y})" fill="#6ee79a"/>`).join("")}
+${petals(60, 68, 6, "#fda4c4")}${petals(78, 54, 6.5, "#ffffff")}${petals(100, 49, 8, "#f9a8d4")}${petals(122, 54, 6.5, "#c4b5fd")}${petals(140, 68, 6, "#ffffff")}`,
+        sprout: () => `<path d="M100 48 C101 40 99 34 100 28" stroke="#2f9e5b" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+<path d="M100 29 C90 31 77 25 75 12 C90 9 100 17 100 29 Z" fill="#6ee787" stroke="#2f9e5b" stroke-width="2.2" stroke-linejoin="round"/><path d="M100 29 C110 31 123 25 125 12 C110 9 100 17 100 29 Z" fill="#86efac" stroke="#2f9e5b" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M82 17 q9 3 14 9 M118 17 q-9 3 -14 9" stroke="#2f9e5b" stroke-width="1.6" fill="none" stroke-linecap="round" opacity=".6"/>`,
+        phones(color) {
+            const c = tint(color);
+            const cup = x => `<rect x="${x - 10}" y="78" width="20" height="33" rx="10" fill="${c}" stroke="${edge(c)}" stroke-width="2.6"/><path d="${heart(x, 94, 5)}" fill="#fff" opacity=".85"/>`;
+            return `<path d="M46 84 C44 26 156 26 154 84" stroke="${edge(c)}" stroke-width="11" fill="none" stroke-linecap="round"/><path d="M46 84 C44 26 156 26 154 84" stroke="${c}" stroke-width="6.5" fill="none" stroke-linecap="round"/>${cup(45)}${cup(155)}`;
+        }
+    };
+    const headwear = wear => {
+        const slot = Object.keys(HEADWEAR).find(k => wear[k]);
+        return slot ? HEADWEAR[slot](wear[slot]) : "";
+    };
+    function heartGlasses(color) {
+        const c = tint(color);
+        return `<g fill="${c}" fill-opacity=".3" stroke="${c}" stroke-width="4" stroke-linejoin="round"><path d="${heart(75, 98, 17)}"/><path d="${heart(125, 98, 17)}"/><path d="M93 93 q7 -4 14 0" fill="none" stroke-linecap="round"/></g>`;
+    }
+    function scarf(color) {
+        const c = tint(color), e = edge(c);
+        return `<path d="M112 138 L121 164 Q114 168 105 165 L102 140 Z" fill="${c}" stroke="${e}" stroke-width="2.4" stroke-linejoin="round"/><path d="M105 157 l14 -2" stroke="#fff" stroke-width="3.4" opacity=".7"/>
+<path d="M71 132 Q100 149 129 132" stroke="${e}" stroke-width="15" fill="none" stroke-linecap="round"/><path d="M71 132 Q100 149 129 132" stroke="${c}" stroke-width="10.5" fill="none" stroke-linecap="round"/>
+<path d="M83 134 l-3 8 M100 137 v8 M117 134 l3 8" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".7"/>`;
+    }
+    function bowtie(color) {
+        const c = tint(color), e = edge(c);
+        return `<path d="M100 141 C92 133 84 131 80 133 C78 138 78 145 80 150 C85 151 93 149 100 141 C107 149 115 151 120 150 C122 145 122 138 120 133 C116 131 108 133 100 141 Z" fill="${c}" stroke="${e}" stroke-width="2.4" stroke-linejoin="round"/><circle cx="100" cy="141" r="5" fill="${c}" stroke="${e}" stroke-width="2.2"/><circle cx="86" cy="139" r="1.5" fill="#fff"/><circle cx="114" cy="139" r="1.5" fill="#fff"/><circle cx="87" cy="145" r="1.5" fill="#fff"/><circle cx="113" cy="145" r="1.5" fill="#fff"/>`;
+    }
+    // Đồ của capybara nhìn nghiêng
+    const sidePhones = color => {
+        const c = tint(color), e = edge(c);
+        return `<path d="M132 96 C126 66 162 60 168 84" stroke="${e}" stroke-width="9" fill="none" stroke-linecap="round"/><path d="M132 96 C126 66 162 60 168 84" stroke="${c}" stroke-width="5" fill="none" stroke-linecap="round"/><rect x="122" y="84" width="19" height="25" rx="9.5" fill="${c}" stroke="${e}" stroke-width="2.4"/><path d="${heart(131.5, 96, 4.5)}" fill="#fff" opacity=".85"/>`;
+    };
+    const sideScarf = color => {
+        const c = tint(color), e = edge(c), d = "M138 88 C128 106 128 130 137 146";
+        return `<path d="M128 134 L118 158 Q126 164 136 160 L139 138 Z" fill="${c}" stroke="${e}" stroke-width="2.4" stroke-linejoin="round"/><path d="M121 152 l15 3" stroke="#fff" stroke-width="3.2" opacity=".7"/><path d="${d}" stroke="${e}" stroke-width="15" fill="none" stroke-linecap="round"/><path d="${d}" stroke="${c}" stroke-width="10.5" fill="none" stroke-linecap="round"/><path d="M129 102 l9 2 M126 118 l9 0 M128 134 l9 -3" stroke="#fff" stroke-width="2.8" stroke-linecap="round" opacity=".7"/>`;
+    };
+    const sideCape = color => `<path d="M134 88 C104 76 60 80 42 100 C26 118 22 142 26 160 Q38 166 50 160 Q64 168 78 161 Q92 167 104 158 C116 146 128 118 134 88 Z" fill="${tint(color)}" stroke="${edge(tint(color))}" stroke-width="2.6" stroke-linejoin="round"/><path d="M58 96 q22 -11 46 -8" stroke="#fff" stroke-width="4.5" fill="none" stroke-linecap="round" opacity=".35"/>`;
+    // Bóng bay: x, y là tâm quả bóng; tx, ty là chỗ buộc dây
+    function balloon(color, x, y, tx, ty) {
+        const c = tint(color), e = edge(c);
+        return `<path d="M${x} ${y + 22} C${x - 6} ${y + 50} ${tx - 24} ${ty - 28} ${tx} ${ty}" stroke="#94a3b8" stroke-width="1.8" fill="none"/>
+<path d="${heart(x, y, 20)}" fill="${c}" stroke="${e}" stroke-width="2.4" stroke-linejoin="round"/><path d="M${x - 4} ${y + 24} L${x} ${y + 19} L${x + 4} ${y + 24} Z" fill="${c}" stroke="${e}" stroke-width="1.6" stroke-linejoin="round"/><ellipse cx="${x - 9}" cy="${y - 8}" rx="4.5" ry="3" transform="rotate(-35 ${x - 9} ${y - 8})" fill="#fff" opacity=".6"/>`;
+    }
+    const cape = color => `<path d="M74 124 C54 140 42 166 38 184 Q52 192 68 187 Q84 194 100 189 Q116 194 132 187 Q148 192 162 184 C158 166 146 140 126 124 Z" fill="${tint(color)}" stroke="${edge(tint(color))}" stroke-width="2.6" stroke-linejoin="round"/>`;
+    const capeTie = color => `<path d="M76 132 Q100 146 124 132" stroke="${edge(tint(color))}" stroke-width="5" fill="none" stroke-linecap="round"/>${star(100, 140, 8)}`;
 
     // ---------- Chậu hoa: stage 0 hạt, 1 mầm, 2 nụ, 3 nở ----------
     const FLOWER_COLORS = {
@@ -442,16 +517,19 @@ ${collarArt}
             art = capybara(c, mood, wear, level);       // dáng nghiêng tự đặt đồ cho bé
             if (level >= 8) art += `<g transform="translate(22 -34)"><g class="p-wing">${wing(level >= 9)}</g></g>`;
             if (level === 0 && mood !== "hungry") art += pacifier(176, 130);
+            if (wear.balloon) art += balloon(wear.balloon, 36, 40, 74, 90);
         } else {
             // Đồ trên đầu nằm trong nhóm đầu để nghiêng theo đầu; vòng cổ nằm ngoài
-            const onHead = (wear.glasses ? glasses() : "") + (wear.hat ? hat(kind) : level >= 7 ? crown(kind) : "")
+            const onHead = (wear.glasses ? glasses() : "") + (wear.hearts ? heartGlasses(wear.hearts) : "") + (wear.hat ? hat(kind) : headwear(wear) || (level >= 7 ? crown(kind) : ""))
                 + (level === 0 && mood !== "hungry" ? pacifier(100, 116) : "") + (wear.bow ? bow(kind, wear.bow) : "");
             const draw = { dog, cat, rabbit, hamster, fox, penguin, panda }[kind];
             art = draw(c, mood, onHead);
             // Bé nhỏ thì đầu to hơn thân (nhóm đầu luôn vẽ sau cùng nên đóng thêm một thẻ là đủ)
             const big = [1.2, 1.13, 1.06][level];
             if (big) art = art.replace('<g class="p-head">', `<g transform="translate(${100 - 100 * big} ${130 - 130 * big}) scale(${big})"><g class="p-head">`) + "</g>";
-            art = (level >= 8 ? wings(level >= 9) : "") + art + (wear.collar ? collar(wear.collar) : "");
+            const neck = wear.collar ? collar(wear.collar) : wear.scarf ? scarf(wear.scarf) : wear.bowtie ? bowtie(wear.bowtie) : "";
+            art = (level >= 8 ? wings(level >= 9) : "") + (wear.cape ? cape(wear.cape) : "") + art + (wear.cape && !neck ? capeTie(wear.cape) : "") + neck
+                + (wear.balloon ? balloon(wear.balloon, 24, 44, 86, 148) : "");
         }
         // Bé nhìn nghiêng có class "pet-side" để phòng nhạc lật hình theo hướng đi
         return `<svg ${kind === "capybara" ? `class="pet-side" ` : ""}viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
