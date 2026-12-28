@@ -262,7 +262,9 @@ function renderPlanet(g) {
     }
     const home = p.built.includes('house');
     const house = card('pl-card', row(title('Nhà chung'), el('strong', {}, '🪙 ' + p.coins + ' xu')),
-        home ? planetRoom(p.built, sky) : label('Nghe chung 5 phút để mở khóa nhà gỗ.'),
+        home ? planetRoom(p.built, sky) : label(p.energy >= 5
+            ? 'Đã mở khóa nhà gỗ. Hai bạn có thể xây miễn phí ngay bây giờ.'
+            : 'Nghe chung thêm ' + (5 - p.energy) + ' phút để mở khóa nhà gỗ.'),
         ...p.items.filter(([id]) => home ? id !== 'house' && !(id==='sofa' && p.built.includes('lux')) : id === 'house').map(([id, name, price]) =>
             row(name, p.built.includes(id) ? el('span', { className: 'pl-owned' }, '✓ Đã đặt') :
                 action(price ? price + ' xu' : 'Xây miễn phí', 'buy', id, p.energy < 5 || p.coins < price,
