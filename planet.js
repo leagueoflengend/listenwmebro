@@ -118,7 +118,18 @@ function createPlanets(garden, displayName) {
                 requests.set(who, { to, until: time + 5 * MIN });
                 return { temporary: true, text: 'Chờ người kia xác nhận trong 5 phút nhé.' };
             }
-            worlds.push({ pair: [to, who], ms: 0, built: [], trip: null, flowers: [null, null], gifts: [null, null] });
+            const next = { pair: [to, who], ms: 0, built: [], trip: null, flowers: [null, null], gifts: [null, null] };
+            // A fresh world must not reopen rewards already paid to this pair today.
+            const today = vnDate(time);
+            const previous = (garden.planetArchive || []).slice().reverse().find(old =>
+                old.day?.date === today && next.pair.every(u => old.pair.includes(u)));
+            if (previous) {
+                const day = daily(next, time);
+                day.done = [...(previous.day.done || [])];
+                day.chest = previous.day.chest || null;
+                day.trips = previous.day.trips || 0;
+            }
+            worlds.push(next);
             for (const [from, r] of requests) if ([to, who].includes(from) || [to, who].includes(r.to)) requests.delete(from);
             return { text: '🪐 Hai bạn đã có hành tinh chung!' };
         }
@@ -189,7 +200,11 @@ function createPlanets(garden, displayName) {
     function unpair(pair, time) {
         const w = Array.isArray(pair) && pair.length === 2 && worlds.find(w => w.pair.every((u, i) => u === pair[i]));
         if (!w) return { error: 'Cặp này không còn ghép đôi.' };
-        const refunds = [0, 0];
+        // Pay earned rewards before archiving so nobody loses an unclaimed balance.
+        const pending = (w.credit || 0) + (w.day?.pending || 0);
+        if (w.day) w.day.pending = 0;
+        w.credit = 0;
+        const refunds = [pending, pending];
         for (const [id, paid] of Object.entries(w.funds || {})) {
             if (w.built.includes(id)) continue;
             paid.forEach((coins, i) => { refunds[i] += coins; });
