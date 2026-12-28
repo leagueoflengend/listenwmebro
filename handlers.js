@@ -63,6 +63,23 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
     const accounts = createAccounts(savedAccounts, { onChange: saveAccounts, now });
     const garden = gardenLib.createGarden(savedGarden);
+    const planets = require('./planet').createPlanets(garden, accounts.displayName);
+    const sendPlanets = () => {
+        for (const [id, u] of users) if (u.account) io.to(id).emit('planetState', planets.view(u.account, now(), users));
+    };
+    let planetDirty = false, planetSaved = now();
+    function syncPlanets(refresh = false) {
+        const time = now();
+        const online = new Set([...users.values()].map(u => u.account).filter(Boolean));
+        const r = planets.sync(time, online, room.current && room.playing);
+        planetDirty ||= r.dirty;
+        if (planetDirty && (r.flush || time - planetSaved >= SAVE_LISTENING_MS)) {
+            saveGarden(garden);
+            planetDirty = false;
+            planetSaved = time;
+        }
+        if (refresh || r.changed) sendPlanets();
+    }
     // Tài khoản đã thêm bài. Bài thêm từ bản cũ chỉ ghi tên hiển thị nên dò lại theo tên
     const pickerOf = item => item.by || accounts.list().find(u => u.displayName === item.addedBy)?.username || null;
     const oldPicks = new Map([...room.recent, ...room.queue, room.current].filter(Boolean).map(v => [v.id, pickerOf(v)]));
@@ -117,13 +134,14 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         for (const [id, u] of users) if (u.isAdmin) io.to(id).emit('adminState', view);
     };
     const sendUsers = () => {
+        syncPlanets(true);
         joined().emit('users', [...users.values()].map(u => ({
             name: u.name, avatar: u.avatar, ...(u.status ? { status: u.status } : {}), ...(u.isAdmin ? { isAdmin: true } : {}),
             ...(muted.has(userKey(u)) ? { muted: true } : {})
         })));
         sendAdmin();
     };
-    const persist = () => saveRoom(room.snapshot());
+    const persist = () => { syncPlanets(); saveRoom(room.snapshot()); };
     const sendQueue = () => { joined().emit('queue', room.queueState()); persist(); };
     const sendPlayback = () => { joined().emit('playback', room.playback()); persist(); };
     const sendAll = () => { sendPlayback(); sendQueue(); };
@@ -142,6 +160,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const gardenView = user => {
         const time = now();
         const view = {
+            planet: planets.view(user?.account, time, users),
             ...gardenLib.viewGarden(garden, user?.account, accounts.displayName, time, accounts.avatarOf),
             ...petsLib.viewPets(petsLib.withTestPets(garden, lab), user?.account, accounts.displayName, time)
         };
@@ -329,6 +348,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     }
 
     function tick() {
+        syncPlanets();
         const time = now();
         const seconds = Math.min(Math.max(0, time - lastTick), 2 * TICK_MS) / 1000;    // máy chủ ngủ rồi dậy thì không tính bù
         lastTick = time;
@@ -495,6 +515,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const user = { name, clientId, avatar, status: clean(raw?.status, 24), isAdmin, account: account?.username || null };
             if (!isAdmin && bans.has(userKey(user))) {
                 users.delete(socket.id);
+                syncPlanets(true);
                 return socket.emit('joinError', 'Bạn đã bị Admin chặn khỏi phòng ⛔');
             }
             if (user.account && !accountOnline(user.account) && now() - (lastSeen.get(user.account) ?? -Infinity) > 5 * 60 * 1000) arrivals.set(user.account, now());
@@ -1029,6 +1050,18 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('problem', 'Từ từ thôi nhé 😄');
             return true;
         };
+
+        on('planetAction', (raw, _, user) => {
+            if (!needAccount(user) || petBusy()) return;
+            syncPlanets();
+            const result = planets.act(user.account, raw, now(), users);
+            if (result.error) return socket.emit('problem', result.error);
+            if (result.text) socket.emit('planetNote', result.text);
+            if (result.temporary) return sendPlanets();
+            syncPlanets();
+            saveGarden(garden);
+            sendGarden();
+        });
 
         on('harvest', (_, name, user) => {
             if (!needAccount(user) || petBusy()) return;
