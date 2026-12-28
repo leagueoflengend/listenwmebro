@@ -10,6 +10,7 @@ const hashPassword = (password, salt) => crypto.scryptSync(password, salt, 64).t
 
 function createAccounts(saved, { onChange = () => {}, now = Date.now } = {}) {
     const data = {
+        retired: Array.isArray(saved?.retired) ? saved.retired : [],
         users: saved?.users && typeof saved.users === 'object' ? saved.users : {},
         sessions: saved?.sessions && typeof saved.sessions === 'object' ? saved.sessions : {}
     };
@@ -32,7 +33,7 @@ function createAccounts(saved, { onChange = () => {}, now = Date.now } = {}) {
             if (!USERNAME_RE.test(name)) return { error: 'Tên đăng nhập 2–20 ký tự: chữ thường không dấu, số, dấu _ hoặc .' };
             if (typeof password !== 'string' || password.length < 6 || password.length > 100)
                 return { error: 'Mật khẩu cần từ 6 đến 100 ký tự' };
-            if (data.users[name]) return { error: 'Tên đăng nhập này đã có người dùng' };
+            if (data.users[name] || data.retired.includes(name)) return { error: 'Tên đăng nhập này đã có người dùng' };
             const shown = typeof displayName === 'string' && displayName.trim() ? displayName.trim().slice(0, 24) : name;
             const salt = crypto.randomBytes(16).toString('hex');
             data.users[name] = { username: name, displayName: shown, avatar, salt, hash: hashPassword(password, salt), createdAt: now() };
