@@ -1949,6 +1949,17 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
     const [y, m, d] = g.date.split("-");
     $("checkinDate").textContent = `${d}/${m}/${y}`;
 
+    // Chỉ dựng cây và nhật ký khi tab Vườn đang mở.
+    $("checkinCoins").textContent = `🪙 ${g.wallet.coins}`;
+    $("checkinCoins").hidden = !myAccount;
+    const tabs = renderCheckinTabs(g);
+    $("checkin").dataset.tab = ckTab;
+    if (ckTab === "planet") return $("checkin").replaceChildren(tabs, ...renderPlanet(g));
+    if (ckTab === "pets") return $("checkin").replaceChildren(tabs, ...renderPets(g));
+    if (ckTab === "shop") return $("checkin").replaceChildren(tabs, ...renderShop(g));
+    if (ckTab === "flowers") return $("checkin").replaceChildren(tabs, ...renderFlowers(g));
+    if (ckTab === "recap") return $("checkin").replaceChildren(tabs, ...renderRecap());
+
     // Cảnh vườn: trời, mây, cây vẽ SVG
     // Cây chưa đổi thì dùng lại cảnh cũ: khỏi dựng lại SVG, mây và gió không bị giật về đầu
     const sky = planetSky(g.planet?.time || Date.now());
@@ -2026,15 +2037,6 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
             roomHasAdmin && !isAdmin ? " · " : null,
             roomHasAdmin && !isAdmin ? el("button", { type: "button", className: "link-btn", onclick: becomeAdmin }, "Quyền Admin") : null) : null);
 
-    $("checkinCoins").textContent = `🪙 ${g.wallet.coins}`;
-    $("checkinCoins").hidden = !myAccount;
-    const tabs = renderCheckinTabs(g);
-    $("checkin").dataset.tab = ckTab;
-    if (ckTab === "planet") return $("checkin").replaceChildren(tabs, ...renderPlanet(g));
-    if (ckTab === "pets") return $("checkin").replaceChildren(tabs, ...renderPets(g));
-    if (ckTab === "shop") return $("checkin").replaceChildren(tabs, ...renderShop(g));
-    if (ckTab === "flowers") return $("checkin").replaceChildren(tabs, ...renderFlowers(g));
-    if (ckTab === "recap") return $("checkin").replaceChildren(tabs, ...renderRecap());
     syncDiaryEditor();
     // Máy tính: hai cột. Điện thoại: một cột, thứ tự do CSS xếp (order)
     $("checkin").replaceChildren(tabs,
@@ -2179,6 +2181,7 @@ function renderPets(g) {
     }
     const cards = g.pets.map(p => {
         const art = el("div", { className: `ck-pet-art mood-${p.mood}` });
+        art.dataset.kind = p.kind;
         art.innerHTML = petSvg(p.kind, p.color, p.level, p.mood, p.wear);     // SVG dựng từ số liệu cố định trong pet-art.js
         if (lastCare?.id === p.id && Date.now() - lastCare.at < 1500) art.classList.add(lastCare.grew ? "leveled" : `cared-${lastCare.action}`);
         const fill = el("div", { className: "ck-progress-fill pet" });
