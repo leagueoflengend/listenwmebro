@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" preserveAspectRatio="none">
+<defs>
+ <linearGradient id="hill" x2=".2" y2="1"><stop stop-color="#74b99b"/><stop offset="1" stop-color="#287373"/></linearGradient>
+ <linearGradient id="grass" x2="0" y2="1"><stop stop-color="#c8e695"/><stop offset=".38" stop-color="#87cf95"/><stop offset="1" stop-color="#459a89"/></linearGradient>
+ <linearGradient id="pine" x2=".7" y2="1"><stop stop-color="#71c895"/><stop offset="1" stop-color="#236868"/></linearGradient>
+ <g id="fir"><path d="M-4 0V-55H4V0" fill="#67506a"/><path d="M0-126Q-17-89-27-81Q-25-77-16-79L-36-53Q-34-49-21-50L-44-20Q-32-10 0-14Q27-9 44-20L21-50Q34-49 36-53L16-79Q25-77 27-81Z" fill="url(#pine)"/><path d="M0-126Q-14-92-27-81L-14-86L-17-80L-4-88ZM-16-77L-36-53L-19-58L-18-53L-5-60Z" fill="#d8ffba" opacity=".4"/></g>
+ <g id="bush"><path d="M0 0Q-33-8-36-38Q-4-33 0 0M0 0Q-18-36 5-58Q19-17 0 0M0 0Q9-44 42-41Q37-10 0 0" fill="#20675e"/><path d="M0 0Q-21-30-52-15Q-30 9 0 0M0 0Q26-27 50-11Q34 9 0 0" fill="#3f9874"/><path d="M0 0L3-43M0 0L29-33M0 0L-26-29" stroke="#8de2a7" opacity=".5" stroke-width="1.8"/></g>
+ <g id="daisy"><path d="M0 0Q6 12 0 23M2 18Q-12 16-10 10Q-2 10 2 18" stroke="#267661" stroke-width="2" fill="#469873"/><path fill="currentColor" d="M0-3C-7-14 7-14 3-3C12-10 14 3 4 2C12 10-2 13 0 4C-5 14-13 3-4 1C-15 0-9-11 0-3"/><circle r="3.5" fill="#ffb943"/></g>
+ <g id="flora"><use href="#bush"/><use href="#daisy" x="-27" y="-27" color="#ff9dae"/><use href="#daisy" x="-6" y="-13" color="#fff5d9"/><use href="#daisy" x="25" y="-31" color="#fabbdb"/></g>
+</defs>
+<path fill="#858ac0" opacity=".48" d="M0 84Q57 65 151 137Q196 160 255 123T389 143Q428 178 530 109T720 79V300H0Z"/>
+<path fill="#60859e" opacity=".64" d="M0 169Q121 79 237 171T461 174Q623 87 720 134V300H0Z"/>
+<path fill="url(#hill)" d="M0 138Q101 137 215 194T470 188Q633 114 720 158V300H0Z"/>
+<g opacity=".77"><use href="#fir" transform="translate(165 218) scale(.52)"/><use href="#fir" transform="translate(191 223) scale(.37)"/><use href="#fir" transform="translate(520 218) scale(.55)"/><use href="#fir" transform="translate(548 216) scale(.37)"/></g>
+<use href="#fir" transform="translate(595 228) scale(1.08)"/><use href="#fir" transform="translate(652 214) scale(1.5)"/><use href="#fir" transform="translate(101 218) scale(1.28)"/><use href="#fir" transform="translate(36 228) scale(1.72)"/>
+<path fill="#459682" d="M0 203Q115 167 248 215Q331 238 474 200T720 197V300H0Z"/>
+<path fill="url(#grass)" d="M0 249Q136 192 286 226T570 223Q652 220 720 244V300H0Z"/>
+<path fill="#eefaa9" opacity=".55" d="M0 248Q136 191 285 226Q127 209 0 260M465 237Q586 211 720 245Q574 224 465 237"/>
+<path fill="#348b78" d="M0 252Q19 232 61 260Q72 218 109 267Q156 241 169 279Q265 285 297 300H0ZM720 255Q696 206 651 253Q620 230 594 267Q532 255 523 284L418 300H720Z"/>
+<use href="#flora" transform="translate(132 296) scale(1.1)"/><use href="#bush" transform="translate(58 293) scale(1.6)"/><use href="#flora" transform="translate(202 295) scale(.68)"/>
+<use href="#flora" transform="translate(574 283) scale(.84)"/><use href="#bush" transform="translate(653 294) scale(1.45)"/><use href="#flora" transform="translate(503 302) scale(.67)"/>
+<use href="#daisy" transform="translate(248 260) scale(.55)" color="#fffbd0"/><use href="#daisy" transform="translate(475 264) scale(.53)" color="#fffbd0"/>
+</svg>
