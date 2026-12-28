@@ -29,6 +29,7 @@ function createGarden(saved) {
             ? saved.cycle
             : Object.fromEntries(Object.entries(saved?.people || {}).map(([u, p]) => [u, p.total || 0])),
         harvests: Number.isFinite(saved?.harvests) ? saved.harvests : 0,
+        planets: Array.isArray(saved?.planets) ? saved.planets : [],
         wallets: saved?.wallets && typeof saved.wallets === 'object' ? saved.wallets : {},
         pets: Array.isArray(saved?.pets) ? saved.pets : [],
         bonds: saved?.bonds && typeof saved.bonds === 'object' ? saved.bonds : {},     // độ thân của từng cặp bé, tính bằng giây
