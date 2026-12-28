@@ -2111,7 +2111,7 @@ function renderFlowers(g) {
         fill.style.width = `${Math.round((f.waters / f.need) * 100)}%`;
         const mins = Math.ceil(f.waterIn / 60000);
         const action = f.stage === 3
-            ? el("button", { type: "button", className: "btn primary ck-care", onclick: () => socket.emit("flowerPick", { id: f.id }) }, `💐 Hái · +${f.reward} xu`)
+            ? el("button", { type: "button", className: "btn primary ck-care", disabled: f.wait, onclick: () => socket.emit("flowerPick", { id: f.id }) }, f.wait ? "Mai hái nhé" : `💐 Hái · +${f.reward} xu`)
             : el("button", { type: "button", className: "btn ck-care", disabled: f.waterIn > 0, onclick: () => socket.emit("flowerWater", { id: f.id }) },
                 f.waterIn > 0 ? `💧 ${mins >= 60 ? `${Math.ceil(mins / 60)} giờ` : `${mins}p`}` : "💧 Tưới");
         return card("ck-flower",
@@ -2122,7 +2122,7 @@ function renderFlowers(g) {
             action);
     });
     return [walletBar(g), el("div", { className: "ck-flower-grid" }, ...pots),
-        el("p", { className: "muted small ck-pet-hint" }, `Ai cũng tưới được, mỗi chậu 2 tiếng tưới một lần. Hoa nở thì ai hái cũng được, xu về người gieo hạt 🌷 · ${g.flowers.length}/${g.maxFlowers} chậu`)];
+        el("p", { className: "muted small ck-pet-hint" }, `Lãi hoa hôm nay của bạn ${g.flowerProfit || 0}/20 xu. Nếu vượt mức, hoa vẫn chờ đến mai. Ai cũng tưới được, mỗi chậu 2 tiếng tưới một lần. Hoa nở thì ai hái cũng được, xu về người gieo hạt 🌷 · ${g.flowers.length}/${g.maxFlowers} chậu`)];
 }
 
 function harvestBox(g) {
@@ -2223,7 +2223,7 @@ function renderPets(g) {
     });
     return [walletBar(g), el("div", { className: "ck-pet-grid" }, ...cards),
         bondCard(g),
-        el("p", { className: "muted small ck-pet-hint" }, "Cho ăn khi bé đói (khoảng 1 ngày 1 bữa), chơi mỗi giờ một lần. Cho ăn +10 điểm, bánh +8, chơi +5. Bé lên cấp thì cả nhà được tặng xu 🐾")];
+        el("p", { className: "muted small ck-pet-hint" }, `Xu nhặt khi chơi hôm nay ${g.playCoins||0}/10. Chơi mỗi giờ +5 điểm, cho ăn +10, bánh +8. Mỗi sao sau cấp Huyền thoại tặng 5 xu. 🐾`)];
 }
 
 // Admin đổi cấp bé thử để ngắm từng hình dạng
@@ -2747,7 +2747,7 @@ socket.on("disconnect", () => { $("petAsk").hidden = true; });
 
 // Đang xem thú cưng thì cập nhật mỗi phút (bé đói dần, hết giờ nghỉ chơi)
 setInterval(() => {
-    if (!$("checkinPage").hidden && ["pets", "planet", "garden"].includes(ckTab) && !document.hidden) socket.emit("gardenGet");
+    if (!$("checkinPage").hidden && ["pets", "planet", "garden", "flowers"].includes(ckTab) && !document.hidden) socket.emit("gardenGet");
 }, 60000);
 
 // ---------- Nhật ký điểm danh: ghi chú + ảnh ----------
