@@ -109,6 +109,19 @@ function createStore({ url, token, size, fetchImpl = fetch }) {
                 .catch(e => console.error('Không lưu được tin nhắn:', e.message));
             return queue;
         },
+        // Only replace the matching message. A stale offset must never overwrite another chat.
+        updateMessage(entry, offset) {
+            const body = JSON.stringify(entry);
+            const script = `
+                local raw = redis.call('LINDEX', KEYS[1], ARGV[1])
+                if not raw or cjson.decode(raw).id ~= ARGV[2] then return 0 end
+                redis.call('LSET', KEYS[1], ARGV[1], ARGV[3])
+                return 1`;
+            queue = queue.then(() => call('', ['EVAL', script, 1, KEY, offset, entry.id, body]))
+                .then(({ result }) => { if (result !== 1) console.warn('Không tìm thấy tin nhắn để lưu tim'); })
+                .catch(e => console.error('Không lưu được tim:', e.message));
+            return queue;
+        },
         replaceMessages(list) {
             const trimmed = list.slice(-size).map(e => JSON.stringify(e));
             const cmds = [['DEL', KEY]];
