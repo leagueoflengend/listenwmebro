@@ -161,8 +161,36 @@ let authMode = "guest";
 // Bị Admin mời ra thì kết nối đã đóng, vào lại phải nối lại trước
 const join = () => (!socket.connected ? socket.connect() : socket.emit("join", { name: myName, password, adminPassword, clientId, avatar: myAvatar, status: myStatus, token: authToken }));
 
+const roomApp = document.querySelector(".app");
+const joinHint = el("div", { className: "small muted", id: "joinHint", role: "status" });
+$("joinError").before(joinHint);
+$("passInput").setAttribute("aria-describedby", "joinHint");
+const waitForRoom = "Chờ kết nối xong rồi bấm lại nhé.";
+let configReady = false;
+let joining = false;
+let joinTimer;
+function refreshJoinHint() {
+    joinHint.textContent = joining ? "Đang vào phòng…"
+        : !configReady ? "Đang kết nối… Bạn có thể điền thông tin trước."
+        : !$("passInput").hidden ? "Mật khẩu phòng do chủ phòng cung cấp."
+        : authMode === "guest" ? "Chỉ cần đặt tên để nghe chung." : "";
+    joinHint.hidden = !joinHint.textContent;
+}
+function setJoining(busy) {
+    joining = busy;
+    clearTimeout(joinTimer);
+    $("joinSubmit").disabled = $("joinBack").disabled = busy;
+    document.querySelectorAll("#authTabs button").forEach(b => b.disabled = busy);
+    refreshJoinHint();
+    if (busy) joinTimer = setTimeout(() => {
+        setJoining(false);
+        $("joinError").textContent = "Phản hồi chậm. Nếu vừa tạo tài khoản, hãy thử đăng nhập.";
+        $("joinError").hidden = false;
+    }, 15000);
+}
 function setAuthMode(mode) {
     authMode = mode;
+    refreshJoinHint();
     document.querySelectorAll("#authTabs button").forEach(b => {
         b.classList.toggle("active", b.dataset.mode === mode);
         b.setAttribute("aria-selected", b.dataset.mode === mode);
@@ -182,17 +210,22 @@ function setAuthMode(mode) {
 }
 document.querySelectorAll("#authTabs button").forEach(b => { b.onclick = () => setAuthMode(b.dataset.mode); });
 // Đã đăng nhập thì không hiện màn vào phòng, tự vào luôn khi kết nối
-if (authToken) $("join").hidden = true;
+setAuthMode(authMode);
+function toggleJoinScreen(visible) {
+    $("join").hidden = !visible;
+    roomApp.inert = visible;
+}
+toggleJoinScreen(!authToken);
 
 function showJoinScreen(mode, error = "") {
     setAuthMode(mode);
     $("joinBack").hidden = !myName;     // đang ở trong phòng (khách) thì cho quay lại
-    $("join").hidden = false;
+    toggleJoinScreen(true);
     $("joinError").textContent = error;
     $("joinError").hidden = !error;
 }
 
-$("joinBack").onclick = () => { $("join").hidden = true; };
+$("joinBack").onclick = () => toggleJoinScreen(false);
 
 // ---------- Thông báo về điện thoại ----------
 let pushKey = "";
@@ -296,7 +329,20 @@ $("adminToggle").onclick = () => {
 };
 $("joinForm").onsubmit = e => {
     e.preventDefault();
-    if (!socket.connected) socket.connect();
+    if (joining) return;
+    if (!socket.connected || !configReady) {
+        if (!socket.connected) socket.connect();
+        $("joinError").textContent = waitForRoom;
+        $("joinError").hidden = false;
+        return;
+    }
+    const field = authMode === "login" ? "userInput" : "nameInput";
+    if (!$(field).value.trim() || (authMode !== "guest" && !$("userInput").value.trim())) {
+        $("joinError").textContent = "Tên không thể chỉ gồm khoảng trắng.";
+        $("joinError").hidden = false;
+        return;
+    }
+    setJoining(true);
     password = $("passInput").value;
     adminPassword = $("adminInput").hidden ? "" : $("adminInput").value;
     $("joinError").hidden = true;
@@ -324,10 +370,12 @@ socket.on("authResult", ({ token, account }) => {
     join();
 });
 socket.on("authError", text => {
+    setJoining(false);
     $("joinError").textContent = text;
     $("joinError").hidden = false;
 });
 socket.on("sessionExpired", text => {
+    setJoining(false);
     authToken = "";
     localStorage.removeItem("authToken");
     myName = "";
@@ -340,6 +388,9 @@ socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch, pushKey: ke
     roomHasAdmin = Boolean(hasAdmin);
     $("passInput").hidden = !needPassword;
     $("passInput").required = needPassword;
+    configReady = true;
+    if ($("joinError").textContent === waitForRoom) $("joinError").hidden = true;
+    refreshJoinHint();
     $("adminToggle").hidden = !hasAdmin;
     $("adminInput").hidden = !(hasAdmin && adminPassword);
     if (loveSince) {
@@ -353,6 +404,7 @@ socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch, pushKey: ke
     setupGifPanel(gifSearch);
 });
 socket.on("joined", data => {
+    setJoining(false);
     isAdmin = Boolean(data?.isAdmin);
     myAccount = data?.account || null;
     if (myAccount) {
@@ -364,18 +416,19 @@ socket.on("joined", data => {
     sessionStorage.setItem("roomPassword", password);
     if (isAdmin) sessionStorage.setItem("adminPassword", adminPassword);
     else sessionStorage.removeItem("adminPassword");
-    $("join").hidden = true;
+    toggleJoinScreen(false);
     renderAvatarChoice();
     renderCheckin();
     syncPush();
 });
 socket.on("joinError", text => {
+    setJoining(false);
     myName = "";
     isAdmin = false;
     applyAdminRole();
     sessionStorage.removeItem("roomPassword");
     sessionStorage.removeItem("adminPassword");
-    $("join").hidden = false;
+    toggleJoinScreen(true);
     $("joinError").textContent = text;
     $("joinError").hidden = false;
     if (playerReady) player.stopVideo();
@@ -384,14 +437,24 @@ socket.on("joinError", text => {
 // Mất mạng rồi có lại thì tự vào lại phòng
 socket.on("connect", () => {
     $("offline").hidden = true;
-    if (myName || authToken) {
+    if (myName || (authToken && $("join").hidden)) {
         remote = null;      // server khởi động lại thì mã lượt đếm lại từ đầu
         loadedTurn = null;
         join();
     }
 });
 // Bị Admin mời ra thì không báo "đang kết nối lại"
-socket.on("disconnect", reason => { $("offline").hidden = reason === "io server disconnect"; });
+socket.on("disconnect", reason => {
+    configReady = false;
+    setJoining(false);
+    $("offline").hidden = reason === "io server disconnect";
+    if (reason === "io server disconnect") joinHint.hidden = true;
+});
+socket.on("connect_error", () => {
+    joinHint.hidden = false;
+    joinHint.textContent = "Chưa kết nối được. Kiểm tra mạng hoặc tải lại trang.";
+    $("offline").hidden = false;
+});
 
 // ---------- Trình phát YouTube ----------
 window.onYouTubeIframeAPIReady = () => {
@@ -722,8 +785,38 @@ function startDrag(event, row, uid) {
 }
 
 // ---------- Tìm kiếm ----------
+// Chỉ chia sẻ địa chỉ phòng, không kèm tham số, tên hoặc mật khẩu.
+async function inviteListener() {
+    const url = location.origin + location.pathname;
+    if (navigator.share) {
+        try {
+            await navigator.share({ title: "Listen With Me", text: "Nghe nhạc cùng mình nhé!", url });
+            return;
+        } catch (err) {
+            if (err.name === "AbortError") return;
+        }
+    }
+    try {
+        await navigator.clipboard.writeText(url);
+        toast("Đã sao chép link phòng.");
+    } catch {
+        prompt("Sao chép link phòng", url);
+    }
+}
+$("queue").before(el("button", {
+    type: "button", className: "btn ghost small", onclick: inviteListener
+}, icon("user-plus"), " Mời nghe cùng"));
+
 let lastQuery = "";
-const closeResults = () => { $("results").hidden = true; };
+let searchTimer;
+$("results").setAttribute("aria-live", "polite");
+function closeResults() {
+    clearTimeout(searchTimer);
+    lastQuery = "";
+    $("results").hidden = true;
+}
+$("searchInput").addEventListener("input", closeResults);
+socket.on("disconnect", closeResults);
 const showMessage = text => {
     $("results").replaceChildren(el("p", { className: "muted" }, text));
     $("results").hidden = false;
@@ -746,6 +839,7 @@ $("searchForm").onsubmit = e => {
     e.preventDefault();
     const q = $("searchInput").value.trim().slice(0, 100);
     if (!q) return;
+    if (!socket.connected) return toast("Đang mất kết nối. Thử lại khi có mạng nhé.", "error");
     const raw = $("searchInput").value.trim();
     if (YouTubeId.parseVideoId(raw) || YouTubeId.parsePlaylistId(raw)) {
         emitAdd(raw);
@@ -754,7 +848,13 @@ $("searchForm").onsubmit = e => {
     } else if (/^https?:\/\//i.test(raw)) {
         toast("Link này không phải video YouTube", "error");
     } else {
+        if (lastQuery === q) return;
+        clearTimeout(searchTimer);
         lastQuery = q;
+        searchTimer = setTimeout(() => {
+            lastQuery = "";
+            showMessage("Tìm hơi lâu. Thử lại hoặc dán link YouTube nhé.");
+        }, 12000);
         showMessage("Đang tìm bài…");
         socket.emit("search", q);
     }
@@ -768,12 +868,15 @@ const SEARCH_ERRORS = {
 
 socket.on("searchResults", ({ q, items, error }) => {
     if (q !== lastQuery || $("results").hidden) return;
+    clearTimeout(searchTimer);
+    lastQuery = "";
     if (error) return showMessage(SEARCH_ERRORS[error] || SEARCH_ERRORS.SearchFailed);
     if (!items.length) return showMessage("Không tìm thấy bài nào");
     $("results").replaceChildren(...items.map(v => el("button", {
         type: "button",
         className: "result",
         onclick: () => {
+            if (!socket.connected) return toast("Chờ kết nối lại rồi chọn bài nhé.", "error");
             emitAdd(v.id);
             $("searchInput").value = "";
             closeResults();
@@ -3076,6 +3179,7 @@ socket.on("adminState", state => {
 socket.on("adminAccounts", () => { if (!$("tab-admin").hidden) renderAdmin(); });
 
 socket.on("kicked", reason => {
+    setJoining(false);
     myName = "";
     isAdmin = false;
     applyAdminRole();
