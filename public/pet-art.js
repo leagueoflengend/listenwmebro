@@ -56,7 +56,7 @@
     const EYE = { l: 75, r: 125, y: 99 };
     const HEAD = "M100 46 C135 46 154 69 154 95 C154 121 132 133 100 133 C68 133 46 121 46 95 C46 69 65 46 100 46 Z";
     const shine = `<ellipse cx="78" cy="61" rx="15" ry="6.5" transform="rotate(-24 78 61)" fill="#fff" opacity=".32"/>`;
-    const blush = `<ellipse cx="62" cy="115" rx="9" ry="5.5" fill="#ff8fab" opacity=".5"/><ellipse cx="138" cy="115" rx="9" ry="5.5" fill="#ff8fab" opacity=".5"/>`;
+    const blush = `<path d="M55 114l-2 3m7-3-2 3m87-3-2 3m-3-3-2 3" stroke="#f27680" stroke-width="1.4" stroke-linecap="round" opacity=".52"/><ellipse cx="62" cy="115" rx="14" ry="8" fill="#ff8fab" opacity=".5"/><ellipse cx="138" cy="115" rx="14" ry="8" fill="#ff8fab" opacity=".5"/>`;
 
     function eyes(mood, { gold = false, ring = "", lid = INK } = {}) {
         const both = fn => fn(EYE.l) + fn(EYE.r);
@@ -65,7 +65,7 @@
         const open = both(x => (ring ? `<ellipse cx="${x}" cy="${y}" rx="11.5" ry="13" fill="${ring}"/>` : "")
             + `<ellipse cx="${x}" cy="${y}" rx="9.5" ry="11" fill="${gold ? "#fbd34d" : INK}"/>`
             + (gold ? `<ellipse cx="${x}" cy="${y}" rx="5.5" ry="8.5" fill="${INK}"/>` : `<ellipse cx="${x}" cy="${y + 5}" rx="6" ry="4.2" fill="#a0654f" opacity=".6"/>`)
-            + `<circle cx="${x - 3}" cy="${y - 4}" r="3.8" fill="#fff"/><circle cx="${x + 3.5}" cy="${y + 4}" r="1.9" fill="#fff" opacity=".95"/>`
+            + `<circle cx="${x - 3}" cy="${y - 4}" r="4" fill="#fff"/><circle cx="${x + 3.5}" cy="${y + 4}" r="1.9" fill="#fff" opacity=".95"/>`
             + (mood === "happy" ? `<circle cx="${x + 4}" cy="${y - 5}" r="1.4" fill="#fff"/>` : ""));
         const sad = mood === "sad"
             ? `<path d="M64 84 l14 -5 M136 84 l-14 -5" stroke="${lid}" stroke-width="3" stroke-linecap="round"/><path d="M66 110 q-5 8 0 11 q5 -3 0 -11 Z" fill="#7cc6f5"/>` : "";
@@ -506,6 +506,24 @@ ${petals(60, 68, 6, "#fda4c4")}${petals(78, 54, 6.5, "#ffffff")}${petals(100, 49
     window.PET_COLORS = PALETTES;
     window.WEAR_COLORS = WEAR_COLORS;
     // wear: { bow: 'hong', hat: true, glasses: true, collar: 'do' }
+    // Tách mã màu từng SVG vì một bé có thể xuất hiện ở nhiều vị trí.
+    let portraitId = 0;
+    function paintFur(art, palette) {
+        const prefix = 'fur' + (++portraitId);
+        let defs = '';
+        for (const [key, base] of Object.entries({ coat: palette.fur, shade: palette.dark, cream: palette.light })) {
+            const id = prefix + key;
+            const light = mix(base, '#fff5da', isDark(base) ? .17 : .39);
+            const shadow = mix(base, '#864068', isDark(base) ? .09 : .22);
+            defs += `<radialGradient id="${id}" cx=".34" cy=".2" r=".84"><stop stop-color="${light}"/><stop offset=".62" stop-color="${base}"/><stop offset="1" stop-color="${shadow}"/></radialGradient>`;
+            art = art.replaceAll('fill="' + base + '"', 'fill="url(#' + id + ')"');
+        }
+        defs += `<radialGradient id="${prefix}pink"><stop stop-color="#ff7790" stop-opacity=".82"/><stop offset="1" stop-color="#ff9aab" stop-opacity="0"/></radialGradient>
+        <linearGradient id="${prefix}iris" x2="0" y2="1"><stop stop-color="#261d37"/><stop offset=".55" stop-color="#462e3e"/><stop offset="1" stop-color="#995c4e"/></linearGradient>`;
+        art = art.replaceAll('fill="#ff8fab" opacity=".5"', 'fill="url(#' + prefix + 'pink)"')
+            .replaceAll('ry="11" fill="' + INK + '"', 'ry="11" fill="url(#' + prefix + 'iris)"');
+        return '<defs>' + defs + '</defs>' + art;
+    }
     window.petSvg = (kind, color, level = 4, mood = "ok", wear = {}) => {
         if (!PALETTES[kind]) kind = "dog";
         const palette = PALETTES[kind];
@@ -534,6 +552,6 @@ ${petals(60, 68, 6, "#fda4c4")}${petals(78, 54, 6.5, "#ffffff")}${petals(100, 49
         // Bé nhìn nghiêng có class "pet-side" để phòng nhạc lật hình theo hướng đi
         return `<svg ${kind === "capybara" ? `class="pet-side" ` : ""}viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
 <ellipse cx="100" cy="188" rx="${54 * s}" ry="${8 * s}" fill="#000" opacity=".18"/>${level >= 9 ? aura : ""}${around(level)}
-<g class="p-body" transform="translate(${100 - 100 * s} ${190 - 190 * s}) scale(${s})">${art}</g></svg>`;
+<g class="p-body" transform="translate(${100 - 100 * s} ${190 - 190 * s}) scale(${s})">${paintFur(art, c)}</g></svg>`;
     };
 })();
