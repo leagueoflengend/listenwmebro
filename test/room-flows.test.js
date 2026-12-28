@@ -19,21 +19,37 @@ function fixture(options={}) {
             saved[saved.length + offset] = structuredClone(m);
         },
         saveMessage:m => saved.push(structuredClone(m)), replaceMessages:ms => { saved = structuredClone(ms); } });
-    function user(id, admin = false) {
+    function user(id, admin = false, existing) {
         const events = {}, inbox = {};
         const s = { id, on(k,f) { events[k]=f; }, join(){ this.inRoom=true; }, to: k=>broadcast(k,id),
             emit(k,v){ inbox[k]=structuredClone(v); } };
         clients.set(id,s);
         connect(s);
-        events.register({ username:id, password:'local-pass' });
-        const token = inbox.authResult.token;
+        if (!existing) events.register({ username:id, password:'local-pass' });
+        const token = existing?.token || inbox.authResult.token;
         events.join({ token, clientId:id, adminPassword:admin?'local-admin':'' });
-        assert.equal(inbox.joined.account.username,id);
+        assert.equal(inbox.joined.account.username,existing?.inbox.joined.account.username || id);
         return { events, inbox, token };
     }
     const a=user('alice',true), b=user('bob');
-    return {room,a,b,saved:()=>saved};
+    return {room,a,b,user,saved:()=>saved};
 }
+
+test('duplicate account tabs keep one presence, one arrival and one departure', async()=>{
+    const {a,b,user}=fixture();
+    const previous = b.inbox.notice;
+    const second = user('another-tab',false,a);
+    assert.equal(b.inbox.users.length,2);
+    assert.equal(b.inbox.users[0].isAdmin,true);
+    assert.equal(a.inbox.adminState.users.length,3);
+    assert.equal(b.inbox.notice,previous);
+    second.events.disconnect();
+    assert.equal(b.inbox.users.length,2);
+    assert.equal(b.inbox.notice,previous);
+    a.events.disconnect();
+    assert.equal(b.inbox.users.length,1);
+    assert.match(b.inbox.notice,/alice/);
+});
 
 test('admin roster follows registrations and renames; failed promotion keeps room session', async()=>{
     const {a,b}=fixture();
