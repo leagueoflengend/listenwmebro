@@ -883,20 +883,62 @@ document.addEventListener("visibilitychange", () => {
     if (!document.hidden && chatOpen()) setUnread(0);
 });
 
+function messageWrap(id) {
+    return id && $("messages").querySelector('[data-msg-id="' + CSS.escape(id) + '"]');
+}
+function disableQuote(button) {
+    button.disabled = true;
+    button.textContent = "Tin gốc không còn trong lịch sử";
+    button.removeAttribute("title");
+}
+function makeQuote(rep) {
+    const button = el("button", {
+        type: "button", className: "reply-quote", title: "Xem tin gốc",
+        ondblclick: e => e.stopPropagation(),
+        onclick: () => {
+            const target = messageWrap(rep.id);
+            if (!target) return disableQuote(button);
+            const box = $("messages");
+            const top = box.scrollTop + target.getBoundingClientRect().top - box.getBoundingClientRect().top
+                - (box.clientHeight - target.offsetHeight) / 2;
+            box.scrollTo({ top, behavior: reducedMotion.matches ? "instant" : "smooth" });
+            target.classList.add("quote-target");
+            clearTimeout(target.quoteTimer);
+            target.quoteTimer = setTimeout(() => target.classList.remove("quote-target"), 2200);
+        }
+    }, el("strong", {}, rep.name + " · "), rep.text);
+    button.dataset.quoteId = rep.id || "";
+    if (rep.unavailable || !messageWrap(rep.id)) disableQuote(button);
+    return button;
+}
+function forgetQuote(id) {
+    if (!id) return;
+    $("messages").querySelectorAll('[data-quote-id="' + CSS.escape(id) + '"]').forEach(disableQuote);
+    if (replyTo?.id === id) setReply(null);
+}
+
 function addToChat(node) {
     const box = $("messages");
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
     box.append(node);
-    while (box.children.length > 200) box.firstChild.remove();
+    while (box.children.length > 200) {
+        const first = box.firstElementChild;
+        forgetQuote((first.dataset.msgId || first.querySelector("[data-msg-id]")?.dataset.msgId));
+        first.remove();
+    }
     if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
 function setReply(msg) {
-    replyTo = msg ? { id: msg.id, name: msg.name, text: msg.gif ? "[GIF]" : msg.shot ? `[Ảnh] ${msg.message || ""}`.slice(0, 80) : (msg.message || "").slice(0, 80) } : null;
+    replyTo = msg ? { id: msg.id, name: msg.name, text: msg.gif ? "[GIF]" : msg.shot ? "[Ảnh tạm]" : (msg.message || "").slice(0, 80) } : null;
     $("replyBar").hidden = !replyTo;
     $("replyText").textContent = replyTo ? `Trả lời ${replyTo.name}: ${replyTo.text}` : "";
     if (replyTo) $("chatInput").focus();
 }
+$("replyText").setAttribute("aria-live", "polite");
+$("chatInput").addEventListener("keydown", e => {
+    if (e.key === "Escape" && !e.isComposing && replyTo) setReply(null);
+});
 $("cancelReply").onclick = () => setReply(null);
 
 let typingTimer = null;
@@ -1032,7 +1074,7 @@ function renderMessage(data) {
     crown?.setAttribute("aria-label", "Admin");
     const bubble = el("div", { className: `msg ${mine ? "me" : ""} ${admin ? "by-admin" : ""}` },
         el("b", {}, crown, name),
-        rep ? el("div", { className: "reply-quote" }, el("strong", {}, `${rep.name}: `), rep.text) : null,
+        rep ? makeQuote(rep) : null,
         ...(shot ? shotView(shot) : []),
         ...(gif ? [gifImage(gif)] : renderMessageText(message || "")),
         el("time", {}, new Date(time).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })));
@@ -1046,10 +1088,10 @@ function renderMessage(data) {
 
     const replyBtn = el("button", {
         type: "button",
-        className: "msg-act",
+        className: "msg-act reply-action",
         title: "Trả lời",
         onclick: () => setReply(data)
-    }, "↩️");
+    }, icon("reply"), " Trả lời");
 
     const pinBtn = isAdmin && id ? el("button", {
         type: "button",
@@ -1086,7 +1128,7 @@ $("clearChatBtn").onclick = () => {
 socket.on("messageDeleted", id => {
     const wrap = document.querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
     if (wrap) (wrap.closest(".msg-row") || wrap).remove();
-    if (replyTo?.id === id) setReply(null);
+    forgetQuote(id);
 });
 
 socket.on("messageLiked", ({ id, likeCount, likedByMe, likedBy }) => {
@@ -1111,6 +1153,7 @@ socket.on("typing", ({ name, typing }) => {
 socket.on("history", list => {
     $("messages").replaceChildren();
     list.forEach(renderMessage);
+    if (replyTo && !messageWrap(replyTo.id)) setReply(null);
     scrollChat();
 });
 
@@ -1173,7 +1216,8 @@ function toggleGifPanel(open) {
 const gifNote = text => $("gifGrid").replaceChildren(el("p", { className: "muted small" }, text));
 
 function sendGif(url) {
-    socket.emit("chat", url);
+    socket.emit("chat", replyTo ? { text: url, replyTo } : url);
+    setReply(null);
     $("gifInput").value = "";
     $("gifGrid").replaceChildren();
     toggleGifPanel(false);
@@ -1358,7 +1402,9 @@ socket.on("sleepTimer", state => {
 // ---------- Trạng thái tâm trạng ----------
 const MOODS = ["🎧 Đang chill", "💻 Đang làm việc", "💭 Đang nhớ", "😴 Buồn ngủ", "☕ Nghỉ giải lao"];
 function applyStatus(val) {
+    const changed = myStatus !== val;
     myStatus = val;
+    if (changed && localStorage.getItem("roomScene") === "auto") applyScene("auto");
     localStorage.setItem("status", val);
     $("statusBtn").setAttribute("aria-pressed", Boolean(val));
     $("statusBtn").title = val ? `Trạng thái: ${val}` : "Trạng thái tâm trạng";
@@ -1531,9 +1577,10 @@ function drawAmbience() {
     ambienceRaf = requestAnimationFrame(drawAmbience);
 }
 
-function setAmbience(mode) {
+function setAmbience(mode, save = true) {
     ambienceMode = AMBIENCES.includes(mode) ? mode : "off";
-    localStorage.setItem("ambience", ambienceMode);
+    const scene = document.documentElement.dataset.scene;
+    if (save) localStorage.setItem(scene ? "ambience:" + scene : "ambience", ambienceMode);
     $("ambienceBtn").setAttribute("aria-pressed", ambienceMode !== "off");
     $("ambienceBtn").title = AMBIENCE_LABELS[ambienceMode];
     particles = [];
@@ -1548,16 +1595,65 @@ $("ambienceBtn").onclick = () => {
     setAmbience(next);
     toast(AMBIENCE_LABELS[next]);
 };
-setAmbience(ambienceMode);
-
-// ---------- Giao diện sáng / tối ----------
+// Cảnh chỉ áp dụng trên máy này. Giữ riêng lựa chọn hiệu ứng của nền mặc định.
+const scenes = [
+    ["default", "Mặc định", "off"], ["auto", "Theo tâm trạng", "off"],
+    ["rain", "Mưa đêm", "rain"], ["sunset", "Hoàng hôn", "off"],
+    ["stars", "Trời sao", "stars"], ["snow", "Tuyết rơi", "snow"]
+];
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const sceneDialog = el("dialog", { className: "scene-dialog" });
+sceneDialog.setAttribute("aria-labelledby", "sceneTitle");
+document.body.append(sceneDialog);
+const sceneGrid = el("div", { className: "scene-grid" });
+const sceneHint = el("p", { className: "small muted", role: "status" });
+const lightSwitch = el("button", { type: "button", className: "btn ghost small" });
+const closeScene = el("button", { type: "button", className: "icon-btn", title: "Đóng", onclick: () => sceneDialog.close() }, icon("xmark"));
+closeScene.setAttribute("aria-label", "Đóng");
+sceneDialog.append(el("div", { className: "scene-head" }, el("h2", { id: "sceneTitle" }, "Giao diện"), closeScene),
+    sceneGrid, sceneHint, lightSwitch);
+function resolveScene(choice, status) {
+    const key = choice === "auto" ? ["stars", "rain", "sunset", "snow", "sunset"][MOODS.indexOf(status)] : choice;
+    return scenes.find(([id]) => id === key) || scenes[0];
+}
+function applyScene(choice) {
+    if (!scenes.some(([id]) => id === choice)) choice = "default";
+    const [key, label, effect] = resolveScene(choice, myStatus);
+    localStorage.setItem("roomScene", choice);
+    const root = document.documentElement;
+    if (key === "default") delete root.dataset.scene;
+    else root.dataset.scene = key;
+    const custom = localStorage.getItem("ambience:" + key);
+    const selected = key === "default" ? localStorage.getItem("ambience") || "off" : custom || effect;
+    setAmbience(reducedMotion.matches ? "off" : selected, false);
+    for (const button of sceneGrid.children) button.setAttribute("aria-pressed", button.dataset.key === choice);
+    sceneHint.textContent = (choice === "auto"
+        ? "Đang dùng " + label + ". Đổi trạng thái ở nút mặt cười để đổi cảnh."
+        : "Chỉ đổi trên máy bạn. Nút hiệu ứng cho phép chỉnh riêng từng cảnh.")
+        + (reducedMotion.matches ? " Đã giảm chuyển động." : "");
+    $("themeBtn").title = "Giao diện · " + label;
+}
+for (const [key, label] of scenes) {
+    const swatch = el("span", { className: "scene-art" });
+    swatch.setAttribute("aria-hidden", "true");
+    const button = el("button", { type: "button", className: "scene-option", onclick: () => applyScene(key) }, swatch, label);
+    button.dataset.key = key;
+    sceneGrid.append(button);
+}
 function setTheme(light) {
     document.documentElement.classList.toggle("light", light);
-    $("themeBtn").replaceChildren(icon(light ? "moon" : "sun"));
+    lightSwitch.textContent = light ? "Chuyển sang nền tối" : "Chuyển sang nền sáng";
     localStorage.setItem("theme", light ? "light" : "dark");
 }
-$("themeBtn").onclick = () => setTheme(!document.documentElement.classList.contains("light"));
+lightSwitch.onclick = () => setTheme(!document.documentElement.classList.contains("light"));
+$("themeBtn").replaceChildren(icon("palette"));
+$("themeBtn").setAttribute("aria-haspopup", "dialog");
+$("themeBtn").onclick = () => sceneDialog.showModal();
 setTheme(localStorage.getItem("theme") === "light");
+const restoreScene = () => applyScene(localStorage.getItem("roomScene") || "default");
+reducedMotion.addEventListener?.("change", restoreScene);
+restoreScene();
+
 
 // ---------- Chế độ nghe nhạc: thu nhỏ video, tắt nền mờ (chỉ trên máy này) ----------
 function setCompact(on) {
