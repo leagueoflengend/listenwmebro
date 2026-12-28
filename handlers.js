@@ -181,9 +181,18 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         notice('Đã tạm dừng nhạc theo hẹn giờ ngủ 🌙');
     };
 
+    // Chỉ lưu mã tin gốc. Nội dung trích dẫn luôn lấy từ lịch sử còn hiệu lực.
+    function quoteFor(id) {
+        const source = id && history.find(m => m.id === id);
+        if (!source) return { id: id || '', unavailable: true, name: '', text: 'Tin gốc không còn trong lịch sử' };
+        const text = source.shot ? '[Ảnh tạm]' : source.gif ? '[GIF]' : (source.message || '').slice(0, 80);
+        return { id, name: source.name, text };
+    }
+
     // Không gửi clientId của người khác ra ngoài, chỉ báo tin nào là của mình
     const forViewer = ({ owner, likes = [], ...message }, clientId) => ({
         ...message,
+        ...(message.replyTo ? { replyTo: quoteFor(message.replyTo.id) } : {}),
         mine: owner === clientId,
         likeCount: likes.length,
         likedByMe: likes.some(l => l.clientId === clientId),
@@ -857,12 +866,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 shot = { photo: shots.add(buf), until: now() + minutes * 60 * 1000 };
             }
             const gif = !shot && parseGifUrl(text);
-            let replyTo = null;
-            if (isObj && raw.replyTo && typeof raw.replyTo === 'object') {
-                const replyName = clean(raw.replyTo.name, 24);
-                const replyText = clean(raw.replyTo.text, 80);
-                if (replyName && replyText) replyTo = { id: clean(raw.replyTo.id, 64), name: replyName, text: replyText };
-            }
+            const replyId = isObj && clean(raw.replyTo?.id, 64);
+            const replyTo = replyId && history.some(m => m.id === replyId) ? { id: replyId } : null;
             const entry = {
                 id: crypto.randomUUID(),
                 name,
