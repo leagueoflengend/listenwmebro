@@ -58,7 +58,7 @@ function limiter(limit, windowMs) {
 }
 
 function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', loveSince = '', gifSearch = null,
-    savedMessages = [], savedFavorites = [], saveMessage = () => {}, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {},
+    savedMessages = [], savedFavorites = [], saveMessage = () => {}, updateMessage, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {},
     savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), shots = createPhotos(), push = null, savedBoard = null, saveBoard = () => {}, now = Date.now }) {
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
     const accounts = createAccounts(savedAccounts, { onChange: saveAccounts, now });
@@ -130,6 +130,10 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         bans: [...bans].map(([key, name]) => ({ key, name })),
         pairs: planets.list()
     });
+    const refreshAdminAccounts = () => {
+        const list = accounts.list();
+        for (const [sid, u] of users) if (u.isAdmin) io.to(sid).emit('adminAccounts', list);
+    };
     const sendAdmin = () => {
         const view = adminView();
         for (const [id, u] of users) if (u.isAdmin) io.to(id).emit('adminState', view);
@@ -473,6 +477,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             });
             if (result.error) return socket.emit('authError', result.error);
             registerLimit.hit();
+            refreshAdminAccounts();
             socket.emit('authResult', result);
         });
 
@@ -508,10 +513,11 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             let isAdmin = false;
             const givenAdmin = typeof raw?.adminPassword === 'string' ? raw.adminPassword : '';
             if (adminPassword && givenAdmin) {
-                if (wrongPasswords.full()) return socket.emit('joinError', 'Sai quá nhiều lần, thử lại sau 1 phút');
+                const denied = isNew ? 'joinError' : 'adminJoinError';
+                if (wrongPasswords.full()) return socket.emit(denied, 'Sai quá nhiều lần, thử lại sau 1 phút');
                 if (!crypto.timingSafeEqual(digest(givenAdmin), digest(adminPassword))) {
                     wrongPasswords.hit();
-                    return socket.emit('joinError', 'Sai mật khẩu Admin');
+                    return socket.emit(denied, 'Sai mật khẩu Admin');
                 }
                 isAdmin = true;
             }
@@ -844,7 +850,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             sendFavorites();
         });
 
-        on('sleepTimer', (raw, name) => {
+        on('sleepTimer', (raw, name, user) => {
+            if (!canControl(user)) return;
             const mode = raw?.mode;
             if (mode === 'off' || raw?.minutes === 0) {
                 if (sleepTimer.mode === 'off') return;
@@ -930,6 +937,10 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const idx = entry.likes.findIndex(l => l.clientId === clientId);
             if (idx !== -1) entry.likes.splice(idx, 1);
             else entry.likes.push({ clientId, name });
+            if (!entry.shot && updateMessage) {
+                const saved = history.filter(m => !m.shot);
+                updateMessage(entry, saved.indexOf(entry) - saved.length);
+            }
             for (const [sid, user] of users) {
                 io.to(sid).emit('messageLiked', {
                     id: entry.id,
@@ -1431,7 +1442,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             for (const u of users.values()) if (u.account === username) u.name = result.displayName;
             sendUsers();
             sendGarden();
-            socket.emit('adminAccounts', accounts.list());
+            refreshAdminAccounts();
             notice(`✏️ Admin ${name} đã đổi tên ${old} thành ${result.displayName}`);
         });
 
