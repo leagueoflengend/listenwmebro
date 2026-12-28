@@ -785,28 +785,6 @@ function startDrag(event, row, uid) {
 }
 
 // ---------- Tìm kiếm ----------
-// Chỉ chia sẻ địa chỉ phòng, không kèm tham số, tên hoặc mật khẩu.
-async function inviteListener() {
-    const url = location.origin + location.pathname;
-    if (navigator.share) {
-        try {
-            await navigator.share({ title: "Listen With Me", text: "Nghe nhạc cùng mình nhé!", url });
-            return;
-        } catch (err) {
-            if (err.name === "AbortError") return;
-        }
-    }
-    try {
-        await navigator.clipboard.writeText(url);
-        toast("Đã sao chép link phòng.");
-    } catch {
-        prompt("Sao chép link phòng", url);
-    }
-}
-$("queue").before(el("button", {
-    type: "button", className: "btn ghost small", onclick: inviteListener
-}, icon("user-plus"), " Mời nghe cùng"));
-
 let lastQuery = "";
 let searchTimer;
 $("results").setAttribute("aria-live", "polite");
