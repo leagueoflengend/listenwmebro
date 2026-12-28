@@ -1,0 +1,168 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Room } = require('../room');
+const { attachHandlers } = require('../handlers');
+
+function fixture(options={}) {
+    const room = new Room(), clients = new Map();
+    let connect, saved = [];
+    function broadcast(target, exclude) {
+        return { emit(event, data) {
+            for (const [id, s] of clients)
+                if (id !== exclude && (id === target || (target === 'room' && s.inRoom))) s.emit(event, data);
+        } };
+    }
+    const io = { on(k, f) { if (k === 'connection') connect = f; }, to: broadcast };
+    attachHandlers({ room, io, ...options, adminPassword:'local-admin',
+        updateMessage:(m, offset) => {
+            assert.equal(saved.at(offset).id, m.id);
+            saved[saved.length + offset] = structuredClone(m);
+        },
+        saveMessage:m => saved.push(structuredClone(m)), replaceMessages:ms => { saved = structuredClone(ms); } });
+    function user(id, admin = false) {
+        const events = {}, inbox = {};
+        const s = { id, on(k,f) { events[k]=f; }, join(){ this.inRoom=true; }, to: k=>broadcast(k,id),
+            emit(k,v){ inbox[k]=structuredClone(v); } };
+        clients.set(id,s);
+        connect(s);
+        events.register({ username:id, password:'local-pass' });
+        const token = inbox.authResult.token;
+        events.join({ token, clientId:id, adminPassword:admin?'local-admin':'' });
+        assert.equal(inbox.joined.account.username,id);
+        return { events, inbox, token };
+    }
+    const a=user('alice',true), b=user('bob');
+    return {room,a,b,saved:()=>saved};
+}
+
+test('admin roster follows registrations and renames; failed promotion keeps room session', async()=>{
+    const {a,b}=fixture();
+    assert.deepEqual(a.inbox.adminAccounts.map(u=>u.username),['alice','bob']);
+    assert.equal(b.inbox.adminAccounts,undefined);
+    await a.events.adminRename({username:'bob',displayName:'Bo'});
+    assert.equal(a.inbox.adminAccounts[1].displayName,'Bo');
+    b.events.join({token:b.token,adminPassword:'wrong'});
+    assert.ok(b.inbox.adminJoinError);
+    assert.equal(b.inbox.joinError,undefined);
+    await b.events.chat('still here');
+    assert.equal(a.inbox.chat.message,'still here');
+});
+
+test('queue, favorite, pause, resume, reorder, stale skip and end timer', async()=>{
+    const {room,a,b}=fixture();
+    await b.events.search('demo');
+    assert.equal(b.inbox.searchResults.error,'NoKey');
+    await a.events.loop(false);
+    for(const id of ['aaaaaaaaaaa','bbbbbbbbbbb','ccccccccccc']) await a.events.add({id,note:'hello'});
+    assert.equal(room.queue.length,2);
+    assert.equal(b.inbox.playback.current.note,'hello');
+    const turn=room.turn;
+    await a.events.pause({turn,time:4});
+    assert.equal(b.inbox.playback.playing,false);
+    await b.events.play({turn,time:5});
+    assert.equal(a.inbox.playback.playing,true);
+    await b.events.toggleFavorite();
+    assert.equal(a.inbox.favorites[0].id,room.current.id);
+    await a.events.toggleFavorite();
+    assert.equal(b.inbox.favorites.length,0);
+    await b.events.move({uid:room.queue[1].uid,to:0});
+    await a.events.skip({turn});
+    await b.events.skip({turn});
+    assert.equal(room.current.id,'ccccccccccc');
+    await a.events.sleepTimer({mode:'end'});
+    await b.events.ended({turn:room.turn});
+    assert.equal(room.current.id,'bbbbbbbbbbb');
+    assert.equal(room.playing,false);
+    assert.equal(b.inbox.sleepTimer.mode,'off');
+});
+
+test('room lock applies to the shared sleep timer', async()=>{
+    const {a,b}=fixture();
+    await a.events.adminLock(true);
+    await b.events.sleepTimer({mode:'end'});
+    assert.equal(a.inbox.sleepTimer.mode,'off');
+    await a.events.sleepTimer({mode:'end'});
+    await b.events.sleepTimer({mode:'off'});
+    assert.equal(a.inbox.sleepTimer.mode,'end');
+});
+
+test('chat likes survive a fresh history load, replies and pin deletion sync', async()=>{
+    const {a,b,saved}=fixture();
+    await a.events.chat('hello');
+    const id=b.inbox.chat.id;
+    await b.events.likeMessage(id);
+    assert.equal(a.inbox.messageLiked.likeCount,1);
+    assert.equal(saved()[0].likes.length,1);
+    await a.events.pinMessage(id);
+    assert.equal(b.inbox.pinnedMessage.id,id);
+    await b.events.chat({text:'hi',replyTo:{id}});
+    assert.equal(a.inbox.chat.replyTo.id,id);
+    await a.events.deleteMessage(id);
+    assert.equal(b.inbox.pinnedMessage,null);
+    assert.equal(b.inbox.messageDeleted,id);
+    assert.equal(saved().length,1);
+});
+
+test('admin gift goes to selected wallet, adoption and plant are shared, care and watering sync',async()=>{
+    const {a,b}=fixture();
+    await a.events.adminGive({to:'bob',coins:400});
+    assert.equal(b.inbox.garden.wallet.coins,400);
+    assert.equal(a.inbox.garden.wallet.coins,0);
+    await b.events.shopBuy({item:'cat', name:'Miu'});
+    const id=b.inbox.shopBought.pet;
+    assert.equal(a.inbox.garden.pets[0].name,'Miu');
+    assert.equal(b.inbox.garden.wallet.coins,300);
+    await a.events.petCare({id,action:'play'});
+    assert.equal(a.inbox.petCared.id,id);
+    await b.events.shopBuy({item:'seed-daisy'});
+    const flower=b.inbox.shopBought.flower;
+    assert.ok(flower);
+    assert.equal(a.inbox.garden.flowers[0].id,flower);
+    await a.events.flowerWater({id:flower});
+    assert.equal(a.inbox.flowerWatered.id,flower);
+    assert.deepEqual(a.inbox.garden.flowers.map(f=>f.id),b.inbox.garden.flowers.map(f=>f.id));
+});
+
+test('diary, reaction, recap and check-in across two accounts', async()=>{
+    const {a,b}=fixture();
+    await b.events.checkIn();
+    assert.equal(b.inbox.garden.checkedIn,true);
+    const date=b.inbox.garden.date;
+    await b.events.diarySave({date,note:'today'});
+    const entry=a.inbox.garden.diary[0];
+    assert.equal(entry.note,'today');
+    await a.events.diaryReact({date,at:entry.at,type:'love'});
+    assert.ok(JSON.stringify(b.inbox.garden.diary[0]).includes('love'));
+    await b.events.recapGet({});
+    assert.equal(String(b.inbox.recap.year),date.slice(0,4));
+});
+
+test('stubbed search, GIF, and playlist import skip unavailable entries',async()=>{
+    const videoId='abcdefghijk';
+    const stub=items=>({list:async()=>({data:{items}})});
+    const {a,b,room}=fixture({hasKey:true,gifSearch:async q=>[q],youtube:{
+        search:stub([{id:{videoId},snippet:{title:'A &amp; B'}}]),
+        playlistItems:stub(['Private video','Deleted video','Demo'].map(title=>({snippet:{resourceId:{videoId},title}})))
+    }});
+    await a.events.search('demo');
+    assert.equal(a.inbox.searchResults.items[0].title,'A & B');
+    await b.events.gifSearch('cat');
+    assert.deepEqual(b.inbox.gifResults.items,['cat']);
+    await a.events.add('https://www.youtube.com/playlist?list=PLabcdefghijklmnopqrstuvwx');
+    assert.equal(room.current.title,'Demo');
+    assert.equal(room.queue.length,0);
+});
+
+test('store queues the right chat id and a snapshot of likes for the guarded write',async()=>{
+    const calls=[];
+    const store=require('../store').createStore({url:'mock',size:10,fetchImpl:async(_,opts)=>{
+        calls.push(JSON.parse(opts.body));
+        return {ok:true,json:async()=>({result:1})};
+    }});
+    const msg={id:'item',likes:[{name:'QA'}]};
+    const first=store.updateMessage(msg,-2);
+    msg.likes=[];
+    await Promise.all([first,store.updateMessage(msg,-2)]);
+    assert.deepEqual(calls.map(c=>[c[0],c[4],c[5],JSON.parse(c[6]).likes.length]),
+        [['EVAL',-2,'item',1],['EVAL',-2,'item',0]]);
+});
