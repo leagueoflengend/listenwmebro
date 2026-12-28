@@ -151,6 +151,12 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
 
     // Mỗi phòng một ván game; mỗi người nhận bản riêng vì lựa chọn oẳn tù tì được giấu
     let game = null;
+    let seats = new Map();
+    function rewardGame(a,b) {
+        if (!planets.mark(a,'game',now(),b)) return;
+        saveGarden(garden);
+        sendPlanets();
+    }
     const sendGame = () => {
         for (const [id, user] of users) io.to(id).emit('game', games.viewGame(game, user.clientId));
     };
@@ -621,11 +627,15 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (!text || !guessing || !drawers.has(socket.id) || guessLimit.full()) return;
             guessLimit.hit();
             if (muted.has(userKey(user))) return socket.emit('problem', 'Bạn đang bị Admin cấm chat nên chưa đoán được 🔇');
+            const artist = [...drawers].map(id => users.get(id)).find(u => u && guessing.game.canDraw(userKey(u)));
             const kind = guessing.game.guess(userKey(user), text);
             if (!kind) return;
             // Đoán đúng thì không đọc đáp án cho người khác nghe
             toDrawers('guessSaid', kind === 'right' ? { name, kind } : { name, text, kind: 'wrong' });
-            if (kind === 'right') afterGuess('draw');
+            if (kind === 'right') {
+                rewardGame(artist?.account,user.account);
+                afterGuess('draw');
+            }
             if (kind === 'close') socket.emit('guessClose', text);
         });
         on('guessStop', (_, name) => {
@@ -985,6 +995,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const before = gardenView(user).stage.index;
             const readyBefore = petsLib.harvestReady(garden);
             const result = gardenLib.checkIn(garden, user.account, now());
+            if (!result.error) planets.mark(user.account,'water',now());
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
             sendGarden();
@@ -1020,6 +1031,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 if (photo) photos.remove(photo);
                 return socket.emit('problem', result.error);
             }
+            planets.mark(user.account,'diary',now());
             diaryLimit.hit();
             if (result.removedPhoto) photos.remove(result.removedPhoto);
             saveGarden(garden);
@@ -1056,7 +1068,9 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             syncPlanets();
             const result = planets.act(user.account, raw, now(), users);
             if (result.error) return socket.emit('problem', result.error);
-            if (result.text) socket.emit('planetNote', result.text);
+            if (result.recipients) {
+                for (const [sid,u] of users) if (result.recipients.includes(u.account)) io.to(sid).emit('planetNote',result.text);
+            } else if (result.text) socket.emit('planetNote', result.text);
             if (result.temporary) return sendPlanets();
             syncPlanets();
             saveGarden(garden);
@@ -1105,6 +1119,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 return sendGarden();
             }
             const result = petsLib.care(garden, user.account, raw.id, raw.action, now());
+            if (!result.error) planets.mark(user.account,'care',now());
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
             socket.emit('petCared', { id: result.pet.id, action: raw.action, grew: result.grew || result.stars > 0, found: result.found });
@@ -1162,7 +1177,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
 
         on('flowerPick', (raw, name, user) => {
             if (!needAccount(user) || petBusy()) return;
-            const result = flowersLib.pick(garden, raw.id);
+            const result = flowersLib.pick(garden, raw.id, now());
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
             for (const [id, u] of users) {
@@ -1423,6 +1438,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (gameLimit.full()) return socket.emit('problem', 'Mời từ từ thôi nhé 😄');
             gameLimit.hit();
             game = games.createGame(type, { id: clientId, name });
+            seats = new Map();
             sendGame();
             notice(`🎮 ${name} mời chơi ${games.GAME_NAMES[type]}! Vào tab Game để nhận lời`);
         });
@@ -1435,12 +1451,16 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             notice(`🎮 ${name} đã nhận lời, bắt đầu ${games.GAME_NAMES[game.type]}!`);
         });
 
-        on('gameMove', (move, _, { clientId }) => {
+        on('gameMove', (move, _, { clientId, account }) => {
             if (!game) return;
             const result = games.play(game, clientId, move);
             if (result.error) return socket.emit('problem', result.error);
             sendGame();
-            if (game.status === 'over') notice(games.summary(game));
+            seats.set(clientId,account);
+            if (game.status === 'over') {
+                rewardGame(...game.players.map(p => seats.get(p.id)));
+                notice(games.summary(game));
+            }
         });
 
         on('gameRematch', (_, name, { clientId }) => {
@@ -1448,6 +1468,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const error = games.rematch(game, clientId);
             if (error) return socket.emit('problem', error);
             sendGame();
+            seats.clear();
             notice(`🎮 ${name} bắt đầu ván ${games.GAME_NAMES[game.type]} mới`);
         });
 
