@@ -1870,6 +1870,9 @@ socket.on("garden", view => {
     shownStage = view.stage.index;
     const testCount = g => g?.pets.filter(p => p.test).length;
     const testsChanged = testCount(gardenState) !== testCount(view);
+    if (view.planet?.received && gardenState?.planet?.partner === view.planet.partner &&
+        (gardenState.planet.received?.count || 0) < view.planet.received.count)
+        toast("💐 " + view.planet.partner + " tặng bạn " + view.planet.received.name);
     gardenState = view;
     if (testsChanged && !$("tab-admin").hidden) renderAdmin();
     $("gardenDot").hidden = !myAccount || view.checkedIn;
@@ -1948,8 +1951,9 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
 
     // Cảnh vườn: trời, mây, cây vẽ SVG
     // Cây chưa đổi thì dùng lại cảnh cũ: khỏi dựng lại SVG, mây và gió không bị giật về đầu
-    const sceneKey = `${g.stage.index}|${g.thirsty}`;
-    const scene = !justWatered && !grew && sceneCache?.key === sceneKey ? sceneCache.node : el("div", { className: `ck-scene ${g.thirsty ? "thirsty" : ""} ${justWatered ? "watered" : ""} ${grew ? "grew" : ""}` },
+    const sky = planetSky(g.planet?.time || Date.now());
+    const sceneKey = `${g.stage.index}|${g.thirsty}|${sky.phase}|${sky.weather}`;
+    const scene = !justWatered && !grew && sceneCache?.key === sceneKey ? sceneCache.node : el("div", { className: `ck-scene pl-sky ${sky.phase} ${sky.weather} ${g.thirsty ? "thirsty" : ""} ${justWatered ? "watered" : ""} ${grew ? "grew" : ""}` },
         el("span", { className: "ck-sun" }),
         el("span", { className: "ck-cloud c1" }),
         el("span", { className: "ck-cloud c2" }),
@@ -2026,6 +2030,7 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
     $("checkinCoins").hidden = !myAccount;
     const tabs = renderCheckinTabs(g);
     $("checkin").dataset.tab = ckTab;
+    if (ckTab === "planet") return $("checkin").replaceChildren(tabs, ...renderPlanet(g));
     if (ckTab === "pets") return $("checkin").replaceChildren(tabs, ...renderPets(g));
     if (ckTab === "shop") return $("checkin").replaceChildren(tabs, ...renderShop(g));
     if (ckTab === "flowers") return $("checkin").replaceChildren(tabs, ...renderFlowers(g));
@@ -2048,6 +2053,7 @@ function setCkTab(tab) {
     }
     ckTab = tab;
     sessionStorage.setItem("ckTab", tab);
+    if (tab === "planet") socket.emit("gardenGet");
     if (tab === "recap") {
         recapFresh = true;
         socket.emit("recapGet", {});
@@ -2070,7 +2076,7 @@ function enterCheckin() {
 
 function renderCheckinTabs(g) {
     const tab = (id, label, badge) => {
-        const b = el("button", { type: "button", className: `ck-tab ${ckTab === id ? "active" : ""}`, onclick: () => setCkTab(id) }, label,
+        const b = el("button", { type: "button", className: `ck-tab ${ckTab === id ? "active" : ""}`, onclick: () => setCkTab(id) }, el("span", { className: "pl-emoji" }, label.split(" ")[0]), " " + label.slice(label.indexOf(" ") + 1),
             badge ? el("span", { className: "ck-tab-badge" }, badge) : null);
         b.setAttribute("aria-pressed", String(ckTab === id));
         return b;
@@ -2078,6 +2084,7 @@ function renderCheckinTabs(g) {
     const hungry = g.pets.filter(p => !p.test && (p.mood === "hungry" || p.mood === "sad")).length;
     return el("div", { className: "ck-tabs" },
         tab("garden", "🌱 Vườn", g.harvestReady ? "🍎" : ""),
+        tab("planet", "🪐 Hành tinh", g.planet?.candidates?.some(c => c.waiting) ? "!" : ""),
         tab("pets", "🐾 Thú cưng", hungry ? String(hungry) : ""),
         tab("flowers", "🌷 Hoa", g.flowers.some(f => f.stage === 3) ? "💐" : ""),
         tab("shop", "🛍️ Shop", ""));
@@ -2737,7 +2744,7 @@ socket.on("disconnect", () => { $("petAsk").hidden = true; });
 
 // Đang xem thú cưng thì cập nhật mỗi phút (bé đói dần, hết giờ nghỉ chơi)
 setInterval(() => {
-    if (!$("checkinPage").hidden && ckTab === "pets" && !document.hidden) socket.emit("gardenGet");
+    if (!$("checkinPage").hidden && ["pets", "planet", "garden"].includes(ckTab) && !document.hidden) socket.emit("gardenGet");
 }, 60000);
 
 // ---------- Nhật ký điểm danh: ghi chú + ảnh ----------
@@ -3413,3 +3420,15 @@ function renderAdmin() {
             el("div", { className: "admin-row wrap" }, adminBtn("🍎 Cho cây ra trái ngay", () => socket.emit("adminRipen"))))
     ].filter(Boolean));
 }
+
+socket.on("planetNote", text => toast(text));
+socket.on("planetState", planet => {
+    if (!gardenState || !myAccount) return;
+    const previous = gardenState.planet;
+    gardenState.planet = planet;
+    if (planet.candidates?.some(c => c.waiting) && !previous?.candidates?.some(c => c.waiting))
+        toast("🪐 Có người chờ ghép đôi ở Điểm danh → Hành tinh");
+    if (ckTab === "planet") renderCheckin();
+    else if (planet.candidates && !$("checkinPage").hidden)
+        $("checkin").querySelector(".ck-tabs")?.replaceWith(renderCheckinTabs(gardenState));
+});
