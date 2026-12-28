@@ -154,3 +154,26 @@
     #checkinDate { font-size: 11px; }
 }
 @media (max-width: 349px) { #checkinDate { display:none; } }
+
+.duo-menu { display:flex; padding:4px; gap:4px; background:var(--raised); border-radius:18px; justify-self:center; width:min(100%,490px); margin-inline:auto; }
+.duo-menu button { flex:1; color:var(--muted); background:transparent; font-size:13px; padding:6px; }
+.duo-menu button[aria-pressed=true] { background:var(--accent-soft); color:var(--text); box-shadow:inset 0 0 0 1px var(--soft-edge); }
+.duo-goals { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,305px),1fr)); gap:14px; }
+.duo-goal.owned { background-image:linear-gradient(145deg,#48ed9a1a,transparent) !important; }
+.duo-goal .pl-row b,.duo-claim .pl-row strong,.pl-card .pl-row b { font-size:13px; white-space:nowrap; flex:none; }
+.duo-goal .pl-row button:last-child { padding-inline:18px; }
+.duo-claim { display:grid; grid-template-columns:1fr auto; align-items:center; }
+.duo-claim p { grid-column:1/-1; }
+.duo-claim .pl-row { justify-content:flex-start; flex-wrap:wrap; }
+.duo-claim strong { color:var(--accent); }
+.duo-chest { background-image:linear-gradient(135deg,#f8b73c18,transparent) !important; }
+.duo-friend { text-align:center; }
+.duo-buddy { display:grid; place-items:center; background:radial-gradient(ellipse at 50% 80%,#ffdc91,#f79da5 45%,#9064b4); border-radius:18px; }
+.duo-buddy svg { width:150px; height:150px; }
+.pl-art.duo-galaxy { background:radial-gradient(ellipse at 14% 62%,#994bba,transparent 40%),radial-gradient(ellipse at 80% 36%,#488ccc,transparent 44%),linear-gradient(135deg,#191342,#503689,#291243); }
+.pl-art.duo-galaxy::before { content:""; position:absolute; inset:0; pointer-events:none; background:radial-gradient(circle,#fff 1px,transparent 1.4px) 0 0/31px 41px,radial-gradient(circle,#ffdba6 1px,transparent 1.5px) 8px 3px/46px 33px; opacity:.64; }
+.duo-galaxy svg { position:relative; }
+.duo-sakura #pl-pine stop:first-child { stop-color:#fff8df; }
+.duo-sakura #pl-pine stop:nth-child(2) { stop-color:#ffb1cd; }
+.duo-sakura #pl-pine stop:last-child { stop-color:#bd5687; }
+@media (max-width:560px) { .duo-claim { display:flex; align-items:stretch; } .duo-claim .pl-row { justify-content:space-between; } }
