@@ -406,6 +406,11 @@ socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch, pushKey: ke
 socket.on("joined", data => {
     setJoining(false);
     isAdmin = Boolean(data?.isAdmin);
+    if (myAccount?.username !== data?.account?.username) {
+        diaryDirty = diarySaving = false;
+        diaryLoadedFor = diaryPick = recapData = buying = gardenState = null;
+        $("checkin").replaceChildren();
+    }
     myAccount = data?.account || null;
     if (myAccount) {
         myName = myAccount.displayName;
@@ -420,6 +425,11 @@ socket.on("joined", data => {
     renderAvatarChoice();
     renderCheckin();
     syncPush();
+});
+socket.on("adminJoinError", text => {
+    adminPassword = "";
+    $("adminInput").value = "";
+    toast(text, "error");
 });
 socket.on("joinError", text => {
     setJoining(false);
@@ -1436,7 +1446,7 @@ function renderStatusMenu() {
                 renderStatusMenu();
             }
         }, m)),
-        myStatus ? el("button", {
+        ...(myStatus ? [el("button", {
             type: "button",
             className: "popover-item",
             onclick: () => {
@@ -1444,7 +1454,7 @@ function renderStatusMenu() {
                 $("statusMenu").hidden = true;
                 renderStatusMenu();
             }
-        }, "Xoá trạng thái") : null,
+        }, "Xoá trạng thái")] : []),
         custom
     );
 }
@@ -1873,6 +1883,11 @@ socket.on("garden", view => {
     if (view.planet?.received && gardenState?.planet?.partner === view.planet.partner &&
         (gardenState.planet.received?.count || 0) < view.planet.received.count)
         toast("💐 " + view.planet.partner + " tặng bạn " + view.planet.received.name);
+    // Keep an unfinished entry pinned to its original Vietnam date across midnight.
+    if (diaryDirty && diaryLoadedFor && !diaryPick && diaryLoadedFor !== view.date) {
+        diaryPick = diaryLoadedFor;
+        calMonth = diaryPick.slice(0, 7);
+    }
     gardenState = view;
     if (testsChanged && !$("tab-admin").hidden) renderAdmin();
     $("gardenDot").hidden = !myAccount || view.checkedIn;
@@ -2039,9 +2054,18 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
 
     syncDiaryEditor();
     // Máy tính: hai cột. Điện thoại: một cột, thứ tự do CSS xếp (order)
-    $("checkin").replaceChildren(tabs,
-        el("div", { className: "ck-col" }, hero, action, recapBanner(g), pushCard(), people, rules),
-        el("div", { className: "ck-col" }, diaryCard(), renderCalendar(g), renderJournal(g)));
+    const box = $("checkin");
+    const left = el("div", { className: "ck-col" }, hero, action, recapBanner(g), pushCard(), people, rules);
+    const editor = diaryCard(), calendar = renderCalendar(g), journal = renderJournal(g);
+    // Keep the live editor attached so typing and IME composition survive room updates.
+    if (editor.parentElement === box.lastElementChild && box.contains(editor)) {
+        box.children[0].replaceWith(tabs);
+        box.children[1].replaceWith(left);
+        editor.nextElementSibling.replaceWith(calendar);
+        calendar.nextElementSibling.replaceWith(journal);
+    } else {
+        box.replaceChildren(tabs, left, el("div", { className: "ck-col" }, editor, calendar, journal));
+    }
 }
 
 // ---------- Tab trong trang Điểm danh: Vườn / Thú cưng / Shop ----------
@@ -2829,7 +2853,7 @@ function myDiaryEntry() {
 function syncDiaryEditor(force = false) {
     if (!gardenState || (diaryDirty && !force && diaryLoadedFor === diaryDay())) return updateDiaryControls();
     const mine = myDiaryEntry();
-    diaryUi.text.value = mine?.note || "";
+    if (diaryUi.text.value !== (mine?.note || "")) diaryUi.text.value = mine?.note || "";
     diaryPhoto = undefined;
     diarySong = undefined;
     fillSongPicker();
@@ -2910,6 +2934,7 @@ diaryUi.file.onchange = async () => {
 };
 diaryUi.save.onclick = () => {
     if (diarySaving) return;
+    if (!socket.connected) return toast("Mất kết nối. Bản nháp vẫn còn, hãy lưu lại khi có mạng.", "error");
     diarySaving = true;
     updateDiaryControls();
     const payload = { date: diaryDay(), note: diaryUi.text.value };
@@ -2923,6 +2948,12 @@ diaryUi.del.onclick = () => {
     updateDiaryControls();
     socket.emit("diarySave", { date: diaryDay(), note: "", photo: null });
 };
+socket.on("disconnect", () => {
+    if (!diarySaving) return;
+    diarySaving = false;
+    updateDiaryControls();
+    toast("Chưa xác nhận lưu nhật ký. Kiểm tra lại khi có mạng.", "error");
+});
 socket.on("diarySaved", ({ removed }) => {
     diarySaving = false;
     diaryDirty = false;
@@ -3241,6 +3272,8 @@ function applyLock() {
     const noSong = !remote?.current;
     ["skipBtn", "dropBtn", "playPauseBtn", "rewindBtn", "forwardBtn"].forEach(id => { $(id).disabled = noSong || lockedForMe(); });
     $("loopBtn").disabled = lockedForMe();
+    $("sleepBtn").disabled = lockedForMe();
+    if (lockedForMe()) $("sleepMenu").hidden = true;
     $("shuffleBtn").disabled = lockedForMe() || queueState.queue.length < 2;
 }
 
