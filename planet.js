@@ -182,6 +182,25 @@ function createPlanets(garden, displayName) {
         }
         return { error: 'Thao tác chưa sẵn sàng.' };
     }
-    return { view, sync, act, mark };
+    const list = () => worlds.map(w => ({
+        pair: w.pair.map(u => ({ username: u, name: displayName(u) })), energy: Math.floor(w.ms / MIN)
+    }));
+    // Admin gỡ ghép đôi: hoàn xu đang góp dở, cất hành tinh vào kho, hai người được ghép lại từ đầu
+    function unpair(pair, time) {
+        const w = Array.isArray(pair) && pair.length === 2 && worlds.find(w => w.pair.every((u, i) => u === pair[i]));
+        if (!w) return { error: 'Cặp này không còn ghép đôi.' };
+        const refunds = [0, 0];
+        for (const [id, paid] of Object.entries(w.funds || {})) {
+            if (w.built.includes(id)) continue;
+            paid.forEach((coins, i) => { refunds[i] += coins; });
+            w.funds[id] = [0, 0];
+        }
+        w.pair.forEach((u, i) => { if (refunds[i]) wallet(u).coins += refunds[i]; });
+        active.delete(w);
+        worlds.splice(worlds.indexOf(w), 1);
+        garden.planetArchive.push({ ...w, removedAt: time });
+        return { pair: w.pair };
+    }
+    return { view, sync, act, mark, list, unpair };
 }
 module.exports = { createPlanets };

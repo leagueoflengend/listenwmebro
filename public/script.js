@@ -3417,6 +3417,17 @@ function renderAdmin() {
                     () => socket.emit("adminLogoutAccount", { username: acc() })), "danger-text"))
                 : el("p", { className: "muted small" }, "Chưa có tài khoản nào.")),
 
+        adminState.pairs?.length ? adminSection("🪐 Hành tinh đôi",
+            el("ul", { className: "admin-users" }, ...adminState.pairs.map(({ pair, energy }) => {
+                const names = pair.map(p => p.name).join(" & ");
+                return el("li", { className: "admin-user" },
+                    el("div", { className: "admin-user-info" },
+                        el("div", { className: "track-title" }, names),
+                        el("div", { className: "muted small" }, `${pair.map(p => "@" + p.username).join(" · ")} · ⚡ ${energy}`)),
+                    adminBtn("Gỡ ghép đôi", confirmThen(`Gỡ ghép đôi ${names}? Hành tinh chung sẽ mất, xu đang góp dở được hoàn lại. Hai người có thể ghép lại từ đầu.`,
+                        () => socket.emit("adminUnpair", { pair: pair.map(p => p.username) })), "danger-text"));
+            }))) : null,
+
         adminTestPets(),
 
         adminSection("🌳 Vườn",

@@ -153,3 +153,52 @@ test('room integration: two accounts, real play/pause, duplicate tab, disconnect
     assert.equal(a.inbox.garden.planet.seconds,60);
     assert.equal(saved.planets[0].ms,60000);
 });
+
+test('admin unpair: admin only, exact pair, refunds, archive and re-pair', async () => {
+    const { attachHandlers } = require('../handlers');
+    const { Room } = require('../room');
+    const { createGarden } = require('../garden');
+    let connect, saved;
+    const sockets = new Map();
+    const io = {
+        on(event, fn) { if (event === 'connection') connect = fn; },
+        to(id) { return { emit(event, data) {
+            for (const [sid,s] of sockets) if (id === sid || id === 'room') s.emit(event, data);
+        } }; }
+    };
+    const now = () => start;
+    attachHandlers({ io, room:new Room(now), now, adminPassword:'local-admin', saveGarden: g => { saved = structuredClone(g); },
+        savedGarden: { wallets:{ an:{coins:5,food:0,treats:0} }, planets:[
+            { pair:['test','an'], ms:180000, built:['lux'], trip:null, flowers:[null,null], gifts:[null,null], funds:{ lux:[100,200], fountain:[7,20] } },
+            { pair:['x','y'], ms:0, built:[], trip:null, flowers:[null,null], gifts:[null,null] }] } });
+    function join(id, extra = {}) {
+        const events = {}, inbox = {};
+        const s = { id, join() {}, to: io.to, on(k, fn) { events[k] = fn; }, emit(k,v) { inbox[k] = v; } };
+        sockets.set(id,s);
+        connect(s);
+        events.register({ username:id, displayName:id, password:'local-test' });
+        events.join({ token:inbox.authResult.token, ...extra });
+        assert.ok(inbox.joined.account);
+        return { events, inbox };
+    }
+    const an = join('an'), other = join('test');
+    await an.events.adminUnpair({ pair:['test','an'] });
+    assert.equal(saved,undefined);
+    assert.equal(an.inbox.adminState,undefined);
+    const boss = join('boss', { adminPassword:'local-admin' });
+    assert.equal(boss.inbox.adminState.pairs.length,2);
+    for (const pair of [undefined, 'test', ['test'], ['test','x']]) await boss.events.adminUnpair({ pair });
+    assert.equal(saved,undefined);
+    await boss.events.adminUnpair({ pair:['test','an'] });
+    assert.deepEqual(saved.planets.map(w => w.pair),[['x','y']]);
+    assert.equal(saved.wallets.an.coins,25);
+    assert.equal(saved.wallets.test.coins,7);
+    assert.equal(saved.planetArchive[0].ms,180000);
+    assert.equal(createGarden(saved).planetArchive.length,1);
+    assert.ok(an.inbox.planetState.candidates);
+    assert.equal(boss.inbox.adminState.pairs.length,1);
+    await an.events.planetAction({ action:'pair', id:'boss' });
+    await boss.events.planetAction({ action:'pair', id:'an' });
+    assert.equal(an.inbox.garden.planet.partner,'boss');
+    assert.equal(boss.inbox.adminState.pairs.length,2);
+});

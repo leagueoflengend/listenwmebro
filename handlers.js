@@ -127,7 +127,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             sid, name: u.name, avatar: u.avatar, account: u.account,
             ...(u.isAdmin ? { isAdmin: true } : {}), ...(muted.has(userKey(u)) ? { muted: true } : {})
         })),
-        bans: [...bans].map(([key, name]) => ({ key, name }))
+        bans: [...bans].map(([key, name]) => ({ key, name })),
+        pairs: planets.list()
     });
     const sendAdmin = () => {
         const view = adminView();
@@ -1075,6 +1076,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             syncPlanets();
             saveGarden(garden);
             sendGarden();
+            if (raw.action === 'pair') sendAdmin();
         });
 
         on('harvest', (_, name, user) => {
@@ -1218,6 +1220,18 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             sendGarden();
             socket.emit('adminDone', 'Cây đã có trái, vào tab Vườn để thu hoạch');
             notice(`👑 Admin ${name} vừa cho cây ra trái 🍎`);
+        });
+
+        on('adminUnpair', (raw, _, user) => {
+            if (!needAdmin(user) || petBusy()) return;
+            syncPlanets();
+            const result = planets.unpair(raw?.pair, now());
+            if (result.error) return socket.emit('problem', result.error);
+            saveGarden(garden);
+            sendGarden();
+            sendPlanets();
+            sendAdmin();
+            socket.emit('adminDone', `Đã gỡ ghép đôi ${result.pair.map(accounts.displayName).join(' và ')}`);
         });
 
         // ---------- Admin: thả bé thử nghiệm ----------
