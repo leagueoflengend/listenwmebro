@@ -27,6 +27,42 @@ function createStore({ url, token, size, fetchImpl = fetch }) {
     }
 
     return {
+        // One-time repair. Compare the original snapshots before committing both keys.
+        async retireTrialPair() {
+            const keys = ['accounts', 'garden', 'trial-archive-v1'].map(k => 'listenwmebro:' + k);
+            const { result: [a, g, archived] } = await call('', ['MGET', ...keys]);
+            if (archived || !a || !g) return;
+            const accounts = JSON.parse(a), garden = JSON.parse(g);
+            const clone = 'test';
+            if (accounts.users?.[clone]?.username !== clone || !Array.isArray(garden.planets)) return;
+            const matches = garden.planets.filter(w => w.pair.includes(clone));
+            if (matches.length !== 1 || matches[0].pair.length !== 2) return;
+            const partner = matches[0].pair.find(u => u !== clone);
+            if (!partner || accounts.users[partner]?.username !== partner ||
+                require('node:crypto').createHash('sha256').update(partner).digest('hex') !==
+                '0b148c011e709743be017724141d73c9fa2a083e263b2a5a39b86ad01e9ef8d4') return;
+            if (garden.planets.some(w => w !== matches[0] && w.pair.includes(partner))) return;
+            delete accounts.users[clone];
+            (accounts.retired ||= []).push(clone);
+            for (const [key, session] of Object.entries(accounts.sessions || {}))
+                if (session.username === clone) delete accounts.sessions[key];
+            garden.planets = garden.planets.filter(w => w !== matches[0]);
+            for (const key of ['people','cycle','wallets']) delete garden[key]?.[clone];
+            const removed = new Set((garden.pets || []).filter(p => p.owner === clone).map(p => p.id));
+            for (const key of Object.keys(garden.bonds || {}))
+                if (key.split('|').some(id => removed.has(id))) delete garden.bonds[key];
+            for (const key of ['pets','flowers'])
+                if (garden[key]) garden[key] = garden[key].filter(item => item.owner !== clone);
+            const script = `
+                if redis.call('EXISTS',KEYS[3]) == 1 or redis.call('GET',KEYS[1]) ~= ARGV[1]
+                   or redis.call('GET',KEYS[2]) ~= ARGV[2] then return 0 end
+                redis.call('MSET',KEYS[1],ARGV[3],KEYS[2],ARGV[4],KEYS[3],ARGV[5])
+                return 1`;
+            const { result } = await call('', ['EVAL', script, 3, ...keys, a, g,
+                JSON.stringify(accounts), JSON.stringify(garden), JSON.stringify(matches[0])]);
+            if (result === 1) console.info('Trial account retired and shared planet archived.');
+            else console.warn('Trial cleanup skipped: snapshots changed.');
+        },
         async loadRoom() {
             try {
                 const { result } = await call('', ['GET', ROOM_KEY]);
