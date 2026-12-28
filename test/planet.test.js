@@ -202,3 +202,32 @@ test('admin unpair: admin only, exact pair, refunds, archive and re-pair', async
     assert.equal(an.inbox.garden.planet.partner,'boss');
     assert.equal(boss.inbox.adminState.pairs.length,2);
 });
+
+test('same-day re-pair cannot duplicate claims and outstanding rewards reach both wallets',()=>{
+    const g=createGarden(), users=new Map([['a',{account:'an'}],['b',{account:'binh'}]]);
+    const p=createPlanets(g,x=>x);
+    const link=(first,second,time)=>{
+        p.act(users.get(first).account,{action:'pair',id:second},time,users);
+        p.act(users.get(second).account,{action:'pair',id:first},time,users);
+        p.sync(time,new Set(),false);
+    };
+    const claim=time=>p.act('an',{action:'task'},time,users);
+    for(const name of ['an','binh']) checkIn(g,name,start);
+    link('a','b',start);
+    assert.ok(claim(start).both);
+    assert.equal(g.wallets.an.coins,10);
+    g.planets[0].credit=3;
+    g.planets[0].day.pending=7;
+    g.planets[0].day.trips=3;
+    g.planets[0].day.chest={name:'QA',coins:5};
+    p.unpair(['an','binh'],start);
+    link('b','a',start);
+    assert.ok(claim(start).error);
+    assert.equal(g.planets[0].day.trips,3);
+    assert.equal(g.planets[0].day.chest.coins,5);
+    for(const name of ['an','binh']) assert.equal(g.wallets[name].coins,20);
+    const tomorrow=start+86400000;
+    for(const name of ['an','binh']) checkIn(g,name,tomorrow);
+    assert.ok(claim(tomorrow).both);
+    assert.equal(g.wallets.an.coins,30);
+});
