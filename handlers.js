@@ -140,10 +140,18 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     };
     const sendUsers = () => {
         syncPlanets(true);
-        joined().emit('users', [...users.values()].map(u => ({
-            name: u.name, avatar: u.avatar, ...(u.status ? { status: u.status } : {}), ...(u.isAdmin ? { isAdmin: true } : {}),
-            ...(muted.has(userKey(u)) ? { muted: true } : {})
-        })));
+        // Group public presence by account. Admin controls still address individual sockets.
+        const roster = new Map();
+        for (const u of users.values()) {
+            const key = userKey(u), prior = roster.get(key);
+            const status = u.status || prior?.status;
+            roster.set(key, {
+                name: u.name, avatar: u.avatar, ...(status ? { status } : {}),
+                ...(u.isAdmin || prior?.isAdmin ? { isAdmin: true } : {}),
+                ...(muted.has(key) ? { muted: true } : {})
+            });
+        }
+        joined().emit('users', [...roster.values()]);
         sendAdmin();
     };
     const persist = () => { syncPlanets(); saveRoom(room.snapshot()); };
@@ -531,7 +539,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 syncPlanets(true);
                 return socket.emit('joinError', 'Bạn đã bị Admin chặn khỏi phòng ⛔');
             }
-            if (user.account && !accountOnline(user.account) && now() - (lastSeen.get(user.account) ?? -Infinity) > 5 * 60 * 1000) arrivals.set(user.account, now());
+            const firstSession = isNew && (!user.account || !accountOnline(user.account));
+            if (user.account && firstSession && now() - (lastSeen.get(user.account) ?? -Infinity) > 5 * 60 * 1000) arrivals.set(user.account, now());
             users.set(socket.id, user);
             socket.join('room');
             socket.emit('joined', { isAdmin, account });
@@ -548,7 +557,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('game', games.viewGame(game, clientId));
             socket.emit('drawPeople', drawPeople());
             if (petAsk) socket.emit('petAsk', { petId: petAsk.petId, name: petAsk.name, song: petAsk.song });
-            if (isNew) socket.to('room').emit('notice', `${name} vừa vào phòng`);
+            if (firstSession) socket.to('room').emit('notice', `${name} vừa vào phòng`);
         });
 
         // ---------- Bảng vẽ chung ----------
@@ -680,7 +689,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         on('gifSearch', async raw => {
             const q = clean(raw, 50);
             if (!q || !gifSearch) return;
-            if (gifLimit.full()) return socket.emit('problem', 'Bạn tìm GIF nhanh quá, chờ chút nhé');
+            if (gifLimit.full()) return socket.emit('gifResults', { q, error: 'limit' });
             gifLimit.hit();
             try {
                 socket.emit('gifResults', { q, items: await gifCache(q, () => gifSearch(q)) });
@@ -1526,7 +1535,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (user.account) lastSeen.set(user.account, now());
             socket.to('room').emit('typing', { name: user.name, typing: false });
             sendUsers();
-            notice(`${user.name} đã rời phòng`);
+            if (!user.account || !accountOnline(user.account)) notice(`${user.name} đã rời phòng`);
         });
     });
 
