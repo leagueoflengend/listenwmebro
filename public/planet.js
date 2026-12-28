@@ -242,7 +242,7 @@ function renderPlanet(g) {
         label('Hai tài khoản chọn nhau trong 5 phút để cùng sở hữu một hành tinh. Mỗi tài khoản chỉ ghép với một người.'),
         ...p.candidates.map(c => row(el('strong', {}, c.name),
             c.sent ? action('Hủy chờ', 'cancel') : action(c.waiting ? 'Xác nhận' : 'Ghép đôi', 'pair', c.sid, false,
-                'Ghép đôi lâu dài với ' + c.name + '? Hiện chưa hỗ trợ đổi người sau khi cả hai xác nhận.'))),
+                'Ghép đôi lâu dài với ' + c.name + '? Sau khi xác nhận, chỉ Admin mới có thể gỡ ghép đôi.'))),
         p.candidates.length ? null : label('Chờ người ấy đăng nhập cùng phòng bằng tài khoản khác nhé.'))];
     const next = p.levels.find(([at]) => at > p.energy);
     const hero = card('pl-card pl-hero',
