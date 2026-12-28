@@ -86,6 +86,7 @@ async function start() {
         savedMessages: store ? await store.load() : [],
         savedFavorites: store ? await store.loadFavorites() : [],
         saveMessage: store?.save,
+        updateMessage: store?.updateMessage,
         replaceMessages: store?.replaceMessages,
         saveRoom: store?.saveRoom,
         saveFavorites: store?.saveFavorites,
