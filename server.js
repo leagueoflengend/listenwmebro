@@ -70,6 +70,10 @@ app.get('/shot/:id', async (req, res) => {
 async function start() {
     // Tải tin cũ xong mới nhận kết nối, để người vào sớm không thấy chat trống
     const room = new Room();
+    if (store) {
+        try { await store.retireTrialPair(); }
+        catch (e) { console.error('Trial cleanup skipped:', e.name); }
+    }
     if (store) room.restore(await store.loadRoom());
     // Không đọc được khoá cũ thì tạm tắt thông báo, tạo khoá mới sẽ làm các máy đã bật mất thông báo
     const savedPush = store ? await store.loadJson('push') : null;
