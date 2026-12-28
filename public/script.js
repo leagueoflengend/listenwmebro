@@ -1178,7 +1178,14 @@ socket.on("chat", data => {
 
 // ---------- GIF ----------
 let gifSearchOn = false;
-let lastGifQuery = "";
+let lastGifQuery = "", gifTimer;
+function clearGifSearch() {
+    clearTimeout(gifTimer);
+    lastGifQuery = "";
+    $("gifGrid").replaceChildren();
+}
+$("gifInput").addEventListener("input", clearGifSearch);
+socket.on("disconnect", clearGifSearch);
 
 function setupGifPanel(searchOn) {
     gifSearchOn = searchOn;
@@ -1229,7 +1236,7 @@ function sendGif(url) {
     socket.emit("chat", replyTo ? { text: url, replyTo } : url);
     setReply(null);
     $("gifInput").value = "";
-    $("gifGrid").replaceChildren();
+    clearGifSearch();
     toggleGifPanel(false);
 }
 
@@ -1238,15 +1245,24 @@ $("gifForm").onsubmit = e => {
     e.preventDefault();
     const text = $("gifInput").value.trim();
     if (!text) return;
+    if (!socket.connected) return gifNote("Mất kết nối. Thử lại khi có mạng nhé.");
     if (/^https:\/\/\S+$/i.test(text)) return sendGif(text);
     if (!gifSearchOn) return gifNote("Hãy dán link GIF. Muốn tìm theo từ khoá cần thêm GIPHY_API_KEY.");
+    if (lastGifQuery === text.slice(0, 50)) return;
+    clearGifSearch();
     lastGifQuery = text.slice(0, 50);
+    gifTimer = setTimeout(() => {
+        clearGifSearch();
+        gifNote("Tìm GIF quá lâu. Thử lại nhé.");
+    }, 12000);
     gifNote("Đang tìm GIF…");
     socket.emit("gifSearch", lastGifQuery);
 };
 
 socket.on("gifResults", ({ q, items, error }) => {
     if (q !== lastGifQuery) return;
+    clearGifSearch();
+    if (error === "limit") return gifNote("Bạn tìm GIF nhanh quá, chờ chút nhé.");
     if (error) return gifNote("Tìm GIF đang lỗi, thử lại sau");
     if (!items.length) return gifNote("Không có GIF nào");
     $("gifGrid").replaceChildren(...items.map(url =>
