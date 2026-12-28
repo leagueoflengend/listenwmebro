@@ -1,7 +1,7 @@
 // Thu hoạch cây ra xu, shop, và nuôi chó, mèo, thỏ chung.
 // Dữ liệu nằm chung trong khối "garden": wallets, pets, cycle, harvests.
 const crypto = require('crypto');
-const { STAGES } = require('./garden');
+const { STAGES, vnDate } = require('./garden');
 const flowersLib = require('./flowers');
 
 const FRUIT_AT = STAGES[STAGES.length - 1].at;        // cây kết trái thì thu hoạch được
@@ -71,7 +71,7 @@ const SHOP = [
     // Hạt hoa: mua là gieo luôn vào vườn hoa
     ...Object.entries(flowersLib.FLOWER_KINDS).map(([kind, f]) => ({
         id: `seed-${kind}`, name: `Hạt ${f.name.toLowerCase()}`, price: f.price, flower: kind,
-        note: `Tưới ${f.waters} lần là nở, hái được ${f.reward} xu`
+        note: `Tưới ${f.waters} lần là nở, hái được ${f.reward} xu (lãi ${f.reward-f.price}, tối đa 20 xu/ngày)`
     }))
 ];
 // gift: xu tặng mỗi người chăm bé khi bé lên cấp. Ngoại hình từng cấp vẽ trong public/pet-art.js
@@ -89,7 +89,7 @@ const LEVELS = [
 ];
 const ADULT = LEVELS.findIndex(l => l.name === 'Trưởng thành');
 const STAR_XP = 500;            // Huyền thoại rồi thì cứ 500 điểm được thêm một sao, không có điểm dừng
-const STAR_GIFT = 50;
+const STAR_GIFT = 5;
 const starsOf = xp => Math.max(0, Math.floor((xp - LEVELS[LEVELS.length - 1].at) / STAR_XP));
 
 const clamp = n => Math.max(0, Math.min(100, Math.round(n)));
@@ -310,7 +310,9 @@ function care(garden, username, petId, action, time = Date.now()) {
         pet.played[username] = time;
         pet.happy = clamp(happinessOf(pet, time) + 25); pet.happyAt = time;
         pet.xp += 5;
-        found = Math.max(0, levelBefore - ADULT);        // bé cấp cao đi chơi nhặt được xu
+        if (w.playDay !== vnDate(time)) { w.playDay = vnDate(time); w.playCoins = 0; }
+        found = Math.min(10 - w.playCoins, Math.max(0, levelBefore - ADULT));
+        w.playCoins += found;        // bé cấp cao đi chơi nhặt được xu
         w.coins += found;
     } else {
         return { error: 'Không hiểu thao tác' };
@@ -399,6 +401,8 @@ function viewPets(garden, viewer, displayName = u => u, time = Date.now()) {
         myShare: viewer ? HARVEST_BONUS + COINS_PER_WATER * (garden.cycle[viewer] || 0) : 0,
         myWaters: viewer ? garden.cycle[viewer] || 0 : 0,
         wallet: { coins: w.coins, food: w.food, treats: w.treats },
+        playCoins: w.playDay === vnDate(time) ? w.playCoins : 0,
+        flowerProfit: w.flowerDay === vnDate(time) ? w.flowerProfit : 0,
         shop: SHOP.map(({ id, name, price, pet, wear: slot, flower, note }) => ({
             id, name, price, note,
             pet: pet || null,
