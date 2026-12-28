@@ -1954,3 +1954,65 @@ body.draw-open .pet-yard *, body.draw-open .eq span { animation-play-state: paus
 .ck-pet-art .p-eyes { transform-box: fill-box; transform-origin: 50% 55%; animation: petBlink 4.6s linear infinite; }
 @keyframes petBlink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.08); } }
 @media (prefers-reduced-motion: reduce) { .ck-pet-art .p-eyes { animation: none; } }
+
+/* Giao diện theo tâm trạng */
+.scene-dialog {
+    box-sizing: border-box; width: min(390px, calc(100% - 24px)); max-height: 90dvh;
+    padding: 18px; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 24px; box-shadow: 0 24px 80px #0006;
+}
+.scene-dialog::backdrop { background: #060817a8; }
+.scene-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.scene-head h2 { margin: 0; font-size: 19px; }
+.scene-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.scene-option {
+    padding: 5px 5px 10px; border: 2px solid transparent; border-radius: 15px;
+    color: inherit; background: var(--raised); font-size: 13px; font-weight: 600;
+}
+.scene-option[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.scene-art { display: block; height: clamp(46px, 9vh, 86px); border-radius: 10px; margin-bottom: 8px;
+    background: radial-gradient(ellipse at 75% 20%, #b156b4, transparent 60%), linear-gradient(145deg,#5644a1,#161124); }
+[data-key="auto"] .scene-art { background: linear-gradient(120deg,#135477,#9695e7,#f69990,#fac676); }
+[data-key="rain"] .scene-art { background: repeating-linear-gradient(112deg, transparent 0 10px,#a1e1ff38 11px,transparent 12px),
+    radial-gradient(ellipse at 75% 100%,#519aaf,transparent 65%),linear-gradient(145deg,#11273c,#235781); }
+[data-key="sunset"] .scene-art { background: radial-gradient(ellipse 80% 48% at 25% 115%,#703b65 93%,transparent 96%),
+    radial-gradient(ellipse 75% 55% at 95% 120%,#462b59 95%,transparent 98%),
+    radial-gradient(circle at 65% 62%,#fff1bc 0 14%,transparent 15%),linear-gradient(#9e588d,#ef8180,#ffcd85); }
+[data-key="stars"] .scene-art { background: radial-gradient(circle,#fff 1px,transparent 1.5px) 0 0/37px 33px,
+    radial-gradient(circle,#c5b4ff 1px,transparent 1.5px) 3px 8px/23px 21px,linear-gradient(155deg,#111331,#462d80,#875aaf); }
+[data-key="snow"] .scene-art { background: radial-gradient(ellipse 82% 50% at 20% 120%,#f2fcff 93%,transparent 96%),
+    radial-gradient(ellipse 80% 60% at 85% 125%,#bbe3fa 93%,transparent 96%),
+    radial-gradient(circle,#fff 1.6px,transparent 2px) 0 0/29px 23px, linear-gradient(#4471aa,#99cde1); }
+.scene-dialog p { line-height: 1.55; min-height: 3em; }
+.scene-dialog > .btn { width: 100%; }
+:root[data-scene="rain"] { --night:#081827; --tint:#236c88; --glow:#355599; --ink:#12607c; --lit:#80dbed; --tone:#116585; --end:#335697; }
+:root[data-scene="sunset"] { --night:#231327; --tint:#9d3855; --glow:#ce6747; --ink:#a42c50; --lit:#ffb49c; --tone:#b53954; --end:#90417b; }
+:root[data-scene="stars"] { --night:#0d0e29; --tint:#583782; --glow:#4859b8; --ink:#5836ac; --lit:#c6adff; --tone:#6546bb; --end:#94418b; }
+:root[data-scene="snow"] { --night:#112338; --tint:#436990; --glow:#41878f; --ink:#295981; --lit:#b1e4ff; --tone:#396397; --end:#246a78; }
+:root[data-scene] {
+    --bg:var(--night); --accent:var(--lit); --accent-soft:color-mix(in srgb, var(--accent) 18%, transparent);
+    --grad:linear-gradient(125deg,var(--tone),var(--end)); --surface:color-mix(in srgb,var(--night) 83%,transparent);
+}
+:root.light[data-scene] { --bg:#f7f9fe; --surface:#ffffffdb; --accent:var(--ink); }
+:root[data-scene] body { background: radial-gradient(ellipse at 15% 5%,var(--tint),transparent 65%),
+    radial-gradient(ellipse at 95% 85%,var(--glow),transparent 60%),var(--bg); }
+:root.light[data-scene] body { --tint:color-mix(in srgb,var(--tone) 22%,white); --glow:color-mix(in srgb,var(--end) 18%,white); }
+:root[data-scene]:not(.compact) #backdrop { opacity: .12; }
+:root[data-scene] .tab.active, :root[data-scene] .auth-tabs button.active { background: var(--accent-soft); }
+:root[data-scene] .msg.me { background: var(--grad); }
+:root[data-scene] .idle { background: linear-gradient(140deg,var(--night),var(--tone)); color: white; }
+:root[data-scene] .idle i { color: var(--lit); }
+
+/* Trả lời và tìm lại tin gốc */
+#messages .msg-actions { opacity: 1; flex-wrap: wrap; }
+#messages .msg-act { min-height: 30px; min-width: 32px; }
+#messages .reply-action { font-weight: 600; color: var(--text); }
+#messages .reply-quote { display: block; width: 100%; text-align: left; color: inherit;
+    white-space: normal; overflow-wrap: anywhere; background: var(--accent-soft); }
+#messages .me .reply-quote { border-color: #fff9; background: #0003; }
+#messages .reply-quote:disabled { font-style: italic; cursor: default; }
+#messages .quote-target > .msg { outline: 2px solid var(--accent); outline-offset: 2px; }
+#messages .msg-wrap { min-width: 0; }
+#replyText { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#cancelReply { flex: none; width: 34px; height: 34px; }
+@media (pointer: coarse) { #messages .msg-act { min-height: 38px; min-width: 38px; } }
