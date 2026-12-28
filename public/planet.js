@@ -63,6 +63,7 @@ function planetArt(p, sky) {
     <ellipse cx="200" cy="142" rx="127" ry="48" fill="url(#pl-land)"/>
     ${built.includes('house') ? '<path d="M196 139Q230 147 211 156T213 187" stroke="#f5d28c" stroke-width="11" fill="none"/>' : ''}
     ${n>=1 ? grove(139,132,1.16)+grove(107,145,.78,true)+grove(272,129,1.23)+grove(302,143,.8) : '<g transform="translate(200 149) scale(1.65)"><ellipse rx="15" ry="4" fill="#76b764"/><path d="M0 0v-18" stroke="#43764d" stroke-width="3"/><path d="M0-7Q-19-5-18-22Q0-22 0-7M0-13Q17-12 18-29Q0-29 0-13" fill="url(#pl-pine)"/></g>'}
+    ${duoScenery(built)}
     ${built.includes('house') ? cottage : ''}
     ${meadow}
     ${n>=15 ? '<path d="M103 156Q120 145 148 150Q181 149 186 165Q180 179 138 172Q101 169 103 156" fill="url(#pl-water)" stroke="#ddffcd" stroke-width="2"/><path d="M116 158h19m18 6h20m-41 1h9" class="pl-stars" stroke="#e8ffff" stroke-linecap="round"/>' : ''}
@@ -71,6 +72,7 @@ function planetArt(p, sky) {
     <path d="M21 193Q76 229 279 172Q391 139 377 111" stroke="#fff" stroke-width="1.5" opacity=".56" fill="none"/>
     <circle cx="84" cy="207" r="5" fill="#ffe493"/><circle cx="345" cy="146" r="3" fill="#ffefe4"/>
     </svg>`;
+    showUpgrades(stage,built);
     return stage;
 }
 function planetRoom(built, sky) {
@@ -101,7 +103,119 @@ function planetRoom(built, sky) {
         ${built.includes('sofa') ? '<ellipse cx="170" cy="104" rx="81" ry="7" fill="#6c354a" opacity=".24"/><path d="M109 99v9m121-9v9" stroke="#80464b" stroke-width="6"/><rect x="106" y="58" width="128" height="43" rx="14" fill="#367777"/><rect x="97" y="76" width="146" height="27" rx="10" fill="url(#pl-couch)"/><path d="M114 82H226" stroke="#8ad2b9" stroke-width="9" stroke-linecap="round"/><rect x="125" y="61" width="22" height="20" rx="5" fill="#ffcc73" transform="rotate(-10 136 71)"/><rect x="196" y="62" width="23" height="20" rx="5" fill="#ff9688" transform="rotate(11 207 71)"/><path d="M165 60V79" stroke="#2b6264" stroke-width="2"/>' : ''}
         ${built.includes('lamp') ? '<circle cx="284" cy="42" r="55" fill="url(#pl-light)"/><path stroke="#745452" stroke-width="4" d="M284 47V99M272 99H296"/><path d="M272 22H296L305 49H263Z" fill="#fff6b2"/>' : ''}
     </svg>`;
+    if (built.includes('lux')) {
+        const svg = node.querySelector('svg');
+        svg.insertAdjacentHTML('beforeend', '<g fill="#754169" stroke="#ffdb91" stroke-width="2"><rect x="99" y="51" width="142" height="47" rx="16"/><rect x="92" y="77" width="156" height="29" rx="11" fill="#b75b85"/><path d="M110 84H230M170 54V77M104 106V113M236 106V113"/><circle cx="134" cy="66" r="3" fill="#fff3ae"/><circle cx="206" cy="66" r="3" fill="#fff3ae"/></g>');
+    }
     return node;
+}
+
+// Các món đã mua được vẽ từ khóa cố định. Mỗi cặp giữ nguyên các nâng cấp cũ.
+function duoScenery(built) {
+    const has = key => built.includes(key);
+    const turret = (x,y,scale) => `<g transform="translate(${x} ${y}) scale(${scale})">
+        <rect x="-11" y="-31" width="22" height="32" rx="2" fill="#f5c7b3" stroke="#925886" stroke-width="2"/>
+        <path d="M-15-30L0-56L15-30Z" fill="#895ec7" stroke="#653e89" stroke-width="2"/>
+        <path d="M0-54V-67L14-63L0-59" fill="#ffada2" stroke="#fdae63"/>
+        <rect x="-4" y="-24" width="8" height="13" rx="4" fill="#fff4ac"/></g>`;
+    return (has('castle') ? '<g class="duo-castle">'+turret(60,108,.73)+turret(42,110,.47)+turret(79,110,.5)+
+        '<path d="M13 114Q15 102 29 104Q36 93 51 103Q65 92 75 104Q94 97 101 114Z" fill="#fff0fc"/></g>' : '')+
+        (has('villa') ? '<rect x="174" y="60" width="43" height="33" fill="#fff0c2"/><path d="M164 61L193 38L225 61Z" fill="#cc5366" stroke="#ffbc74" stroke-width="4"/><path d="M181 65h9v10h-9ZM201 65h9v10h-9Z" fill="#ffcd54" stroke="#9a5d50"/>' : '')+
+        (has('lantern') ? '<path d="M141 89Q200 20 268 86" fill="none" stroke="#ffdf9b" stroke-width="1.6" stroke-dasharray="2 3"/><g fill="#ffcf6e"><circle cx="153" cy="78" r="4"/><circle cx="173" cy="64" r="4"/><circle cx="230" cy="62" r="4"/><circle cx="259" cy="77" r="4"/></g>' : '');
+}
+function showUpgrades(stage,built) {
+    if (built.includes('galaxy')) stage.classList.add('duo-galaxy');
+    if (built.includes('sakura')) stage.classList.add('duo-sakura');
+    if (built.includes('fountain')) stage.querySelector('.pl-world').insertAdjacentHTML('beforeend',
+        '<g transform="translate(279 158)"><ellipse rx="17" ry="5" fill="#effaff"/><ellipse rx="14" ry="3" fill="#50cdea"/><path d="M0 0V-15M-9-15Q0-7 9-15" fill="none" stroke="#d0ebff" stroke-width="4"/><path class="pl-stars" d="M0-14Q-7-35-14-9M0-14Q6-35 14-9M0-14V-31" stroke="#f3ffff" stroke-width="2" fill="none"/></g>');
+}
+function companionPortrait(id, bond) {
+    const wrap = el('div', { className:'duo-buddy' });
+    if (id !== 'dragon') {
+        wrap.innerHTML = petSvg(id==='fox'?'fox':'panda', id==='fox'?'tuyet':'hong', Math.min(9, 4+Math.floor(bond/7)), 'happy', id==='fox'?{sprout:true}:{bow:'hong'});
+    } else {
+        wrap.innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <ellipse cx="61" cy="106" rx="41" ry="7" fill="#40235e" opacity=".22"/>
+        <path d="M39 82Q9 47 4 94Q14 82 22 97L39 91M78 82Q112 47 116 94Q103 80 98 98L78 91Z" fill="#a493ff" stroke="#7656a7" stroke-width="3"/>
+        <ellipse cx="60" cy="84" rx="29" ry="23" fill="#43cba9"/><ellipse cx="60" cy="90" rx="17" ry="16" fill="#ffe7ad"/>
+        <path d="M28 33Q13 27 17 10L39 25M92 33Q107 27 103 10L81 25M46 23L60 4L73 24" fill="#ffc95d" stroke="#ed9850" stroke-width="3"/>
+        <rect x="16" y="21" width="88" height="61" rx="30" fill="#63dfc0" stroke="#269988" stroke-width="3"/>
+        <g fill="#372947"><circle cx="39" cy="49" r="8"/><circle cx="81" cy="49" r="8"/></g>
+        <g fill="white"><circle cx="37" cy="47" r="3"/><circle cx="79" cy="47" r="3"/></g>
+        <path d="M52 63Q60 75 68 63" fill="#fc819d" stroke="#683755" stroke-width="2"/>
+        <path d="M25 62h11m48 0h11" stroke="#ffabab" stroke-width="6" stroke-linecap="round"/>
+        </svg>`;
+    }
+    return wrap;
+}
+let planetPane = 'today';
+function rewardPanels(p, helpers) {
+    const { title, label, row, action } = helpers;
+    const r = p.rewards;
+    const money = n => n.toLocaleString('vi-VN');
+    const button = (text,fn,disabled=false) => el('button',{type:'button',className:'pl-button',onclick:fn,disabled},text);
+    const menu = el('div',{className:'duo-menu'}, ...[['today','Hôm nay'],['bank','Heo đất'],['home','Nhà & bé']].map(([key,text])=>{
+        const b = button(text,()=>{planetPane=key;renderCheckin();$('checkinPage').scrollTop=0;});
+        b.setAttribute('aria-pressed', String(planetPane===key));
+        return b;
+    }));
+    const col = (...nodes) => el('div',{className:'ck-col pl-col'},...nodes);
+    if (planetPane === 'bank') {
+        const cards = r.funds.map((f,i) => {
+            const left=f.price-f.mine-f.theirs;
+            const send=(kind,amount)=>{
+                if (!socket.connected) return toast('Chờ kết nối lại nhé','error');
+                socket.emit('planetAction',{action:kind,id:f.id,amount,before:f.mine,remaining:left});
+            };
+            const give=()=>{
+                const max=Math.min(left,p.coins);
+                const raw=prompt('Góp cho '+f.name+' · tối đa '+money(max)+' xu. Đủ tiền sẽ tự mua.',String(Math.min(50,max)));
+                if (raw===null) return;
+                const amount=Number(raw);
+                if (!Number.isSafeInteger(amount)||amount<=0||amount>max) return toast('Nhập số xu nguyên từ 1 đến '+money(max),'error');
+                if (amount===left && !confirm('Góp '+money(amount)+' xu và mua ngay '+f.name+' cho hai bạn?')) return;
+                send('fund',amount);
+            };
+            const take=()=>{ if(confirm('Rút '+money(f.mine)+' xu của bạn khỏi mục tiêu này?')) send('refund'); };
+            return card('pl-card duo-goal'+(f.owned?' owned':''),
+                row(title(['🛋️','⛲','🐼','🏡','🌸','🐉','🏰','🌌'][i]+' '+f.name),el('b',{},money(f.price)+' xu')),
+                el('progress',{max:f.price,value:f.mine+f.theirs}),
+                label('Bạn góp '+money(f.mine)+' · '+p.partner+' góp '+money(f.theirs)),
+                f.owned ? el('strong',{className:'pl-owned'},'✓ Đã mở khóa') :
+                    row('Còn '+money(left),f.mine?button('Rút',take):null,button('Góp xu',give,!p.coins)));
+        });
+        return [menu,card('pl-card',row(title('🐷 Heo đất chung'),el('strong',{},money(p.coins)+' xu trong ví')),
+            label('Góp riêng từng món. Bạn chỉ rút được phần của mình trước khi đủ giá. Đủ xu, cả hai sở hữu món đó ngay.')),
+            el('div',{className:'duo-goals'},...cards)];
+    }
+    if (planetPane === 'home') {
+        const companions = r.companions.map(c=>card('pl-card duo-friend',companionPortrait(c.id,c.bond),
+            title(c.name),label('♥ '+c.bond+' thân thiết · mỗi người chơi 1 lần/ngày'),
+            action(c.played?'Mai chơi tiếp':'Chơi với bé','companion',c.id,c.played)));
+        return [menu,...companions];
+    }
+    const mark=(done,text)=>el('span',{className:done?'lit':''},text);
+    const claim=card('pl-card duo-claim',row(title('🪙 Thưởng đang chờ'),el('strong',{},money(r.pending)+' xu/người')),
+        action(r.pending?'Nhận cho cả hai':'Đã nhận hết','task',null,!r.pending),
+        label('Xu chưa nhận được giữ sang ngày sau. Mốc ngày tính từ 0 giờ Việt Nam.'));
+    const listen=card('pl-card',row(title('🎧 Nghe cùng nhau'),r.minutes+' phút'),
+        el('progress',{max:120,value:Math.min(120,r.minutes)}),
+        el('div',{className:'pl-marks'},...r.listen.map(([m,n])=>mark(r.minutes>=m,(r.minutes>=m?'✓ ':'')+m+'′ +'+n))),
+        label('Mỗi người tối đa 50 xu/ngày. Mỗi mốc chỉ nhận một lần.'));
+    const tasks=card('pl-card',title('Nhiệm vụ đôi · 65 xu'),
+        ...r.tasks.map(([id,name,value,n,target])=>row(name,el('b',{className:r.done.includes(id)?'pl-owned':''},
+            (r.done.includes(id)?'✓':n+'/'+target)+' · +'+value))),
+        label('Chăm bé thật hoặc chơi với bé trên hành tinh. Hoàn thành một ván cùng nhau hoặc đoán đúng hình người kia vẽ.'));
+    const chain=card('pl-card',row(title('🔥 Chuỗi nghe chung'),r.streak+' ngày'),
+        label((r.today?'✓ Đã giữ chuỗi. ':'')+'Cả hai điểm danh và nghe chung 5 phút để nhận thêm 5 xu mỗi ngày. Mỗi mốc chuỗi thưởng một lần.'),
+        ...r.streakTable.map(([n,v,item])=>row((r.milestones.includes(n)?'✓ ':'')+n+' ngày',
+            (v?'+'+v+' xu':'')+(item==='lantern'?' + Đèn sao':item==='fox'?'Cáo Sao':''))));
+    const chest=card('pl-card duo-chest',title('🎁 Rương chung miễn phí'),
+        r.chest?el('b',{},r.chest.name+' · đã cộng '+r.chest.coins+' xu/người'):
+        action(r.minutes>=30?'Mở rương cho cả hai':'Nghe thêm '+(30-r.minutes)+' phút','chest',null,r.minutes<30),
+        label('Một rương chung mỗi ngày. Mở trước 0 giờ để nhận trực tiếp vào hai ví.'),
+        ...r.odds.map(([name,pct,a,b])=>row(name+' · '+pct+'%',a+'–'+b+' xu')));
+    return [menu,claim,col(listen,tasks),col(chest,chain)];
 }
 
 function renderPlanet(g) {
@@ -139,23 +253,25 @@ function renderPlanet(g) {
         el('div', { className: 'pl-marks' }, ...p.levels.map(([at, text]) => el('span',
             { className: at <= p.energy ? 'lit' : '' }, (at <= p.energy ? '✓ ' : at + '′ ') + text))),
         label('Mỗi phút nghe chung được 1 ⚡. Xây nhà không mất năng lượng.'));
-    const t = p.task;
-    const tasks = card('pl-card', title('Nhiệm vụ đôi hôm nay'),
-        row('Cùng tưới cây trong Vườn', t.water + '/2'), row('Nghe chung', t.minutes + '/5 phút'),
-        action(t.paid ? 'Đã nhận cho cả hai' : 'Nhận 15 xu mỗi người', 'task', null, t.paid || t.water < 2 || t.minutes < 5),
-        label('Làm mới lúc 0 giờ Việt Nam.'));
+    if (!p.rewards) return [hero,label('Đang đồng bộ phần thưởng…')];
+    const panels = rewardPanels(p,{ title, label, row, action });
+    if (planetPane === 'bank') return panels;
+    if (planetPane === 'today') {
+        panels[2].prepend(hero);
+        return panels;
+    }
     const home = p.built.includes('house');
     const house = card('pl-card', row(title('Nhà chung'), el('strong', {}, '🪙 ' + p.coins + ' xu')),
         home ? planetRoom(p.built, sky) : label('Nghe chung 5 phút để mở khóa nhà gỗ.'),
-        ...p.items.filter(([id]) => home ? id !== 'house' : id === 'house').map(([id, name, price]) =>
+        ...p.items.filter(([id]) => home ? id !== 'house' && !(id==='sofa' && p.built.includes('lux')) : id === 'house').map(([id, name, price]) =>
             row(name, p.built.includes(id) ? el('span', { className: 'pl-owned' }, '✓ Đã đặt') :
                 action(price ? price + ' xu' : 'Xây miễn phí', 'buy', id, p.energy < 5 || p.coins < price,
                     price ? 'Mua ' + name + ' cho nhà chung bằng ' + price + ' xu của bạn?' : ''))));
     const remaining = until => Math.max(0, Math.ceil((until - p.time) / 60000));
     const trip = p.trip;
-    const pets = card('pl-card', title('Chuyến đi của bé'), label('Sau 30 phút, bé mang về 5 xu mỗi người và đôi khi có cả bánh.'),
+    const pets = card('pl-card', title('Chuyến đi của bé'), label('Mỗi chuyến 30 phút, mỗi người +5 xu và đôi khi có bánh. Đã nhận '+p.rewards.trips+'/3 chuyến hôm nay.'),
         ...(trip ? [row(trip.name, remaining(trip.until) ? label('Còn ' + remaining(trip.until) + ' phút') : action('Mở quà', 'return'))]
-            : p.pets.length ? p.pets.map(pet => row(pet.name, action('Đi chơi', 'go', pet.id))) :
+            : p.pets.length ? p.pets.map(pet => row(pet.name, action('Đi chơi', 'go', pet.id, p.rewards.trips>=3))) :
                 [el('button', { className: 'pl-button', type: 'button', onclick: () => setCkTab('shop') }, 'Đến Shop nhận nuôi bé')]));
     const f = p.flower;
     const flower = card('pl-card', title('Vườn hoa hiếm'),
@@ -165,5 +281,5 @@ function renderPlanet(g) {
                 label('Còn ' + remaining(f.until) + ' phút') : action('Hái hoa', 'pick')),
         p.received ? label('💐 Đã nhận ' + p.received.count + ' bông từ ' + p.partner + ' · Gần nhất là ' + p.received.name) : null);
     const col = (...nodes) => el('div', { className: 'ck-col pl-col' }, ...nodes);
-    return [col(hero, tasks), col(house, pets, flower)];
+    return [panels[0], col(house,flower), col(pets,...panels.slice(1))];
 }
