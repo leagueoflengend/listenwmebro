@@ -2097,3 +2097,14 @@ body.draw-open .pet-yard *, body.draw-open .eq span { animation-play-state: paus
 @media (max-width: 760px) {
     :root[data-scene="tet"] body::before { opacity:.18; }
 }
+
+#drawAssist { border-top: 1px solid var(--line); padding-top: 12px; font-size: 14px; }
+#drawAssist label { display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1; }
+#drawAssist input { accent-color: var(--accent); margin: 0; }
+#drawAssist input[type=checkbox] { width: 18px; height: 18px; }
+#traceOptions { display: grid; gap: 12px; margin-top: 12px; }
+#traceStyle { flex: 1; min-width: 0; padding: 8px; border: 1px solid var(--line); color: var(--text); background: var(--bg); border-radius: 10px; font: inherit; }
+#traceSize { flex: 1; min-width: 0; }
+#traceGuide { position: absolute; pointer-events: none; aspect-ratio: 1; fill: none; stroke: #7354ae; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; opacity: .29; }
+#traceGuide.moving { pointer-events: all; touch-action: none; cursor: move; outline: 2px dashed #7354ae; border-radius: 12px; background: #8058ea15; opacity: .58; }
+#moveTrace[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }

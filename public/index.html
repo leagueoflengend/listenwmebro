@@ -280,7 +280,24 @@
                     <div id="drawPaper" class="draw-paper"><canvas id="drawCanvas" width="600" height="600" aria-label="Bảng vẽ"></canvas><div id="guessOverlay" class="guess-overlay" hidden></div></div>
                 </div>
                 <div class="draw-side">
-                    <div id="drawTools" class="draw-tools"></div>
+                    <div id="drawTools" class="draw-tools">
+                        <div id="drawAssist">
+                            <div class="draw-row">
+                                <label><input type="checkbox" id="traceOn" autocomplete="off"> Phác mờ</label>
+                                <label><input type="checkbox" id="steadyOn" autocomplete="off"> Giảm rung</label>
+                            </div>
+                            <div id="traceOptions" hidden>
+                                <div class="draw-row">
+                                    <select id="traceStyle" aria-label="Mẫu phác">
+                                        <option>Hai đứa</option><option>Mèo ngố</option><option>Bó hoa</option><option>Thỏ ôm tim</option>
+                                    </select>
+                                    <button type="button" class="btn ghost small" id="moveTrace" aria-pressed="false">Di chuyển</button>
+                                </div>
+                                <label>Cỡ mẫu <input id="traceSize" type="range" min="20" max="96" value="49"></label>
+                                <div class="muted small" id="traceHint">Chỉ bạn thấy mẫu. Vẽ theo những nét bạn thích.</div>
+                            </div>
+                        </div>
+                    </div>
                     <div id="guessPanel" class="draw-tools" hidden>
                         <form id="guessForm" class="guess-form"><input id="guessInput" type="text" maxlength="40" autocomplete="off" autocapitalize="off" enterkeyhint="send" aria-label="Đoán từ"><button id="guessSend" class="btn primary">Đoán</button></form>
                         <ul id="guessPlayers" class="guess-players"></ul>
