@@ -70,7 +70,9 @@ function addPoints(s, points) {
 const drawId = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), b => b.toString(16).padStart(2, "0")).join("");
 function drawPoint(e) {
     const box = drawCanvas.getBoundingClientRect();
-    return [(e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height].map(v => Math.round(Math.max(0, Math.min(1, v)) * DRAW_SIZE * 10) / 10);
+    let point = [(e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height];
+    if (isAdmin && !draw.eraser && snapTrace) point = snapTrace(point, box.width);
+    return point.map(v => Math.round(Math.max(0, Math.min(1, v)) * DRAW_SIZE * 10) / 10);
 }
 function beginStroke(pointer, point) {
     const stroke = { id: drawId(), c: draw.eraser ? PAPER : draw.color, w: draw.eraser ? draw.width * 2 : draw.width, p: point };
@@ -296,13 +298,14 @@ document.addEventListener("keydown", e => {
 updateDrawTools();
 syncDrawPage();
 
-// Mẫu chỉ nằm trên lớp SVG riêng. Canvas và lịch sử chung chỉ chứa nét tự tay vẽ.
-let syncTrace = null;
+// Lớp mẫu tách khỏi canvas vẽ, không được gửi lên phòng hay lưu vào nhật ký.
+let syncTrace = null, snapTrace = null;
 function removeDrawAssist() {
     if (draw.live) draw.live.steady = false;
     $("drawAssist")?.remove();
     $("traceGuide")?.remove();
     syncTrace = null;
+    snapTrace = null;
 }
 socket.on("disconnect", removeDrawAssist);
 socket.on("adminDrawGuides", paths => {
@@ -319,21 +322,119 @@ function installDrawAssist(tracePaths) {
         <div class="draw-row">
             <select id="traceStyle" aria-label="Mẫu phác">
                 <option>Hai đứa</option><option>Mèo ngố</option><option>Bó hoa</option><option>Thỏ ôm tim</option>
+                <option id="photoOption" disabled>Ảnh của bạn</option>
             </select>
             <button type="button" class="btn ghost small" id="moveTrace" aria-pressed="false">Di chuyển</button>
         </div>
+        <input id="traceFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <div class="draw-row">
+            <button type="button" class="btn ghost small" id="tracePick">Chọn ảnh từ máy</button>
+            <button type="button" class="btn ghost small" id="traceForget" hidden>Bỏ ảnh</button>
+        </div>
+        <label id="detailRow" hidden>Chi tiết <input id="traceDetail" type="range" min="1" max="100" value="55"></label>
         <label>Cỡ mẫu <input id="traceSize" type="range" min="20" max="96" value="49"></label>
+        <label>Độ mờ <input id="traceFade" type="range" min="10" max="85" value="60"></label>
+        <div class="draw-row">
+            <label><input type="checkbox" id="snapOn" autocomplete="off"> Hút nét</label>
+            <output id="snapValue" for="snapPower">60%</output>
+        </div>
+        <input aria-label="Lực hút nét" id="snapPower" type="range" min="20" max="100" value="60" disabled>
         <div class="muted small" id="traceHint">Chỉ bạn thấy mẫu. Vẽ theo những nét bạn thích.</div>
     </div>
 </div>`);
-    const trace = document.createElementNS("http://www.w3.org/2000/svg","svg");
-    trace.setAttribute("viewBox","0 0 300 300");
+    const n = 480;
+    const trace = el("canvas", {width:n,height:n});
     trace.setAttribute("aria-hidden","true");
     trace.id = "traceGuide";
-    const outline = document.createElementNS(trace.namespaceURI,"path");
-    trace.append(outline);
+    const ctx = trace.getContext("2d", {willReadFrequently:true});
+    const mask = new Uint8Array(n*n);
+    let peaks = null, generation = 0;
     drawCanvas.after(trace);
     let traceX = 71, traceY = 71, traceDrag;
+    const usingPhoto = () => peaks && $("traceStyle").selectedIndex === tracePaths.length;
+    function renderGuide() {
+        ctx.clearRect(0,0,n,n);
+        mask.fill(0);
+        $("detailRow").hidden = !usingPhoto();
+        if (usingPhoto()) {
+            const threshold = 22 + 360*(1-Number($("traceDetail").value)/100)**2;
+            const img = ctx.createImageData(n,n);
+            let count = 0;
+            for (let i=0; i<mask.length; i++) {
+                if (peaks[i]<threshold) continue;
+                mask[i]=1;
+                count++;
+                for (const j of [i,i+1,i+n,i+n+1]) {
+                    img.data[j*4]=83;
+                    img.data[j*4+1]=58;
+                    img.data[j*4+2]=145;
+                    img.data[j*4+3]=255;
+                }
+            }
+            ctx.putImageData(img,0,0);
+            $("traceHint").textContent = count ? "Ảnh chỉ ở máy bạn. Tăng Chi tiết để hiện thêm nét." : "Thử tăng Chi tiết hoặc chọn ảnh tương phản hơn.";
+        } else {
+            ctx.save();
+            ctx.scale(n/300,n/300);
+            ctx.strokeStyle="#7354ae";
+            ctx.lineCap=ctx.lineJoin="round";
+            ctx.lineWidth=2.6;
+            ctx.stroke(new Path2D(tracePaths[$("traceStyle").selectedIndex]));
+            ctx.restore();
+            const pixels=ctx.getImageData(0,0,n,n).data;
+            for (let i=0;i<mask.length;i++) mask[i]=pixels[i*4+3]>100;
+        }
+    }
+    snapTrace = ([x,y], width) => {
+        if (trace.style.display === "none" || !$("snapOn").checked || guessActive()) return [x,y];
+        const fraction = Number($("traceSize").value)/100;
+        const left=traceX/100-fraction/2, top=traceY/100-fraction/2;
+        const scale=n/fraction;
+        const radius=Math.min(32, 11*scale/width);
+        const [u,v]=TraceMath.attract(mask,n,(x-left)*scale,(y-top)*scale,radius,Number($("snapPower").value)/100);
+        return [left+u/scale,top+v/scale];
+    };
+    const fileInput = $("traceFile");
+    $("tracePick").onclick = () => fileInput.click();
+    fileInput.onchange = async () => {
+        const file=fileInput.files[0];
+        fileInput.value="";
+        if (!file) return;
+        const id=++generation;
+        if (!["image/png","image/jpeg","image/webp"].includes(file.type) || file.size>15*1024*1024)
+            return toast("Chọn ảnh PNG, JPG hoặc WebP tối đa 15 MB.", "error");
+        try {
+            const bitmap=await createImageBitmap(file);
+            try {
+                if (generation!==id || !trace.isConnected || !isAdmin) return;
+                const ratio=(n-12)/Math.max(bitmap.width,bitmap.height);
+                const w=bitmap.width*ratio,h=bitmap.height*ratio;
+                const tmp=el("canvas",{width:n,height:n}).getContext("2d");
+                tmp.fillStyle="white";
+                tmp.fillRect(0,0,n,n);
+                tmp.imageSmoothingQuality="high";
+                tmp.drawImage(bitmap,(n-w)/2,(n-h)/2,w,h);
+                peaks=TraceMath.edges(tmp.getImageData(0,0,n,n).data,n);
+                $("photoOption").disabled=false;
+                $("traceStyle").selectedIndex=tracePaths.length;
+                $("traceForget").hidden=false;
+                sync(guessActive());
+            } finally { bitmap.close(); }
+        } catch { if (trace.isConnected) toast("Không đọc được ảnh này.", "error"); }
+    };
+    $("traceForget").onclick = () => {
+        generation++;
+        if (usingPhoto()) $("traceStyle").selectedIndex=0;
+        peaks=null;
+        $("photoOption").disabled=true;
+        $("traceForget").hidden=true;
+        sync(guessActive());
+    };
+    $("snapOn").onchange = () => $("snapPower").disabled = !$("snapOn").checked;
+    $("snapPower").oninput = () => $("snapValue").textContent = $("snapPower").value+"%";
+    $("traceDetail").oninput = renderGuide;
+    $("traceFade").oninput = () => trace.style.opacity = 1-Number($("traceFade").value)/100;
+    $("traceFade").oninput();
     function positionTrace() {
         const size = Number($("traceSize").value);
         const clamp = n => Math.max(size/2,Math.min(100-size/2,n));
@@ -355,9 +456,9 @@ function installDrawAssist(tracePaths) {
         const show = !playing && $("traceOn").checked;
         trace.style.display = show ? "block" : "none";
         $("traceOptions").hidden = !show;
-        outline.setAttribute("d",tracePaths[$("traceStyle").selectedIndex]);
         positionTrace();
         moveTrace(false);
+        if (show) renderGuide();
     }
     $("traceStyle").onchange = $("traceOn").onchange = () => sync(guessActive());
     $("traceSize").oninput = positionTrace;

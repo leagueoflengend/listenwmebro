@@ -3377,6 +3377,7 @@ document.body.append(el("script", { src: "https://www.youtube.com/iframe_api" })
 // ---------- Bảng điều khiển Admin ----------
 
 function applyAdminRole() {
+    if (!isAdmin) $("adminPanel").replaceChildren();
     if (!isAdmin && typeof removeDrawAssist === "function") removeDrawAssist();
     $("themeBtn").hidden = $("ambienceBtn").hidden = !isAdmin;
     if (!isAdmin && sceneDialog.open) sceneDialog.close();
@@ -3535,6 +3536,15 @@ function renderAdmin() {
         el("div", { className: "admin-hero" }, el("b", {}, "👑 Bảng điều khiển Admin"),
             el("span", { className: "muted small" }, `${users.length} người online · ${bans.length} bị chặn`)),
 
+        adminSection("✎ Hỗ trợ vẽ riêng",
+            el("p", {className:"small muted"}, "Ảnh và nét phác chỉ hiện trên máy bạn. Người trong phòng thấy nét bạn tự vẽ."),
+            adminBtn("Mở bảng vẽ và chọn mẫu", () => {
+                if (!isAdmin || !$("traceOn")) return;
+                $("drawEntry").click();
+                $("traceOn").checked = true;
+                syncTrace?.(guessActive());
+                requestAnimationFrame(() => $("drawAssist")?.scrollIntoView({block:"nearest"}));
+            })),
         adminSection("📢 Thông báo toàn phòng",
             el("div", { className: "admin-row" }, announce, adminBtn("Gửi", sendAnnounce, "primary"))),
 
