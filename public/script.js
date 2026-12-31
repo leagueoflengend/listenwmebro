@@ -2663,13 +2663,17 @@ setInterval(renderYard, 60000);     // tới giờ ngủ / giờ dậy thì đ�
 
 // Trang trí sân theo mùa, chỉ dựng lại khi sang mùa khác
 let yardSeason = "";
-let stopFireworks;
+let yardFireworks;
+socket.on("yardFirework", ({ x, seed, at }) => {
+    const age = Math.max(0, Date.now() + roomClockOffset - at);
+    if (age < 1000) yardFireworks?.fire(x, seed, age / 1000);
+});
 function renderSeason() {
     const season = document.documentElement.dataset.scene === "tet" ? "tet"
         : seasonOf(new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10));
     if (season === yardSeason) return;
     yardSeason = season;
-    stopFireworks?.();
+    yardFireworks?.stop();
     const s = SEASONS[season];
     const side = (art, className) => {
         if (!art) return null;
@@ -2691,7 +2695,9 @@ function renderSeason() {
     decor.setAttribute("aria-hidden", "true");
     $("petYard").querySelector(".yard-decor")?.remove();
     $("petYard").prepend(decor);
-    stopFireworks = s.fireworks ? startYardFireworks($("petYard"), calmMotion) : null;
+    yardFireworks = s.fireworks ? startYardFireworks($("petYard"), calmMotion, x => {
+        if (socket.connected) socket.volatile.emit("yardFirework", x);
+    }) : null;
     for (const entry of yardPets.values()) placePet(entry);
 }
 

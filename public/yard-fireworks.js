@@ -1,5 +1,5 @@
 // Pháo hoa chỉ nằm trong sân, phía sau các nút thú cưng.
-function startYardFireworks(yard, reduced) {
+function startYardFireworks(yard, reduced, send) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "yard-fireworks";
@@ -40,7 +40,7 @@ function startYardFireworks(yard, reduced) {
             c.lineCap = "round";
             c.lineWidth = 2.2;
             for (let i=0; i<count; i++) {
-                const r = 50 + rand()*10;
+                const r = 55 + 5*Math.sin(i*7.3 + ring);
                 c.rotate(Math.PI*2/count);
                 const shade = i%3 ? color : "#ffdb78";
                 const g = c.createLinearGradient(r-19,0,r,0);
@@ -56,11 +56,17 @@ function startYardFireworks(yard, reduced) {
             }
         }))
     }));
-    function launch(x, age = 0) {
-        if (shots.length >= (width < 450 ? 4 : 5)) return;
-        const radius = height * (.29 + rand() * .1);
-        shots.push({ start: clock - age, radius, palette: palettes[sequence++ % colors.length],
-            x: Math.max(radius, Math.min(width - radius, x)), y: radius + rand() * 4,
+    function launch(x, age = 0, seed) {
+        const manual = seed !== undefined;
+        if (shots.length >= (width < 450 ? 4 : 5)) {
+            if (!manual) return;
+            // Ưu tiên pháo do người trong phòng bắn, vẫn giới hạn số cụm tia.
+            shots.splice(Math.max(0, shots.findIndex(s => !s.manual)), 1);
+        }
+        const radius = height * (.29 + (manual ? seed / 65536 : rand()) * .1);
+        const palette = palettes[(manual ? seed : sequence++) % colors.length];
+        shots.push({ start: clock - age, radius, palette, manual,
+            x: Math.max(radius, Math.min(width - radius, x)), y: radius + (manual ? seed % 4 : rand() * 4),
             drift: (x < width / 2 ? -1 : 1) * height * .18 });
     }
     function drawShot(shot) {
@@ -166,17 +172,25 @@ function startYardFireworks(yard, reduced) {
         visible = entry.isIntersecting;
         refresh();
     });
-    button.onclick = e => launch(e.detail ? e.clientX-button.getBoundingClientRect().left : width/2);
+    button.onclick = e => {
+        const rect = button.getBoundingClientRect();
+        const x = e.detail ? (e.clientX - rect.left) / rect.width : .5;
+        send(Math.max(0, Math.min(1, x)));
+    };
     size.observe(button);
     view.observe(button);
     document.addEventListener("visibilitychange",refresh);
     reduced.addEventListener("change",refresh);
-    return () => {
+    function fire(x, seed, age) {
+        if (visible && !document.hidden && !reduced.matches && width && height) launch(x*width, age, seed);
+    }
+    function stop() {
         cancelAnimationFrame(frame);
         size.disconnect();
         view.disconnect();
         document.removeEventListener("visibilitychange",refresh);
         reduced.removeEventListener("change",refresh);
         button.remove();
-    };
+    }
+    return { fire, stop };
 }

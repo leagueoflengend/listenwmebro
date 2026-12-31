@@ -294,3 +294,21 @@ test('auto uses admin mood only and sends the resolved scene to everyone', async
     await a.events.status('khác');
     assert.equal(b.inbox.roomTheme.key,'default');
 });
+
+test('manual fireworks broadcast one validated position and seed to the room, with a burst limit', async () => {
+    const {a,b,user}=fixture();
+    for (const x of [-1,1.1,NaN,Infinity,'0.5',null,{x:.4}]) await b.events.yardFirework(x);
+    assert.equal(a.inbox.yardFirework,undefined);
+    await b.events.yardFirework(.72);
+    const shot=a.inbox.yardFirework;
+    assert.equal(shot.x,.72);
+    assert.deepEqual(shot,b.inbox.yardFirework);
+    assert.ok(Number.isInteger(shot.seed) && shot.seed>=0 && shot.seed<65536);
+    assert.ok(Number.isFinite(shot.at));
+    for(let i=0;i<7;i++) await b.events.yardFirework(0);
+    await b.events.yardFirework(1);
+    assert.equal(a.inbox.yardFirework.x,0);
+    await a.events.yardFirework(1);
+    assert.equal(b.inbox.yardFirework.x,1);
+    assert.equal(user('late').inbox.yardFirework,undefined);
+});

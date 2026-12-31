@@ -468,6 +468,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const reactLimit = limiter(8, 3000);
         const gifLimit = limiter(10, 30000);
         const nudgeLimit = limiter(3, 10000);
+        const fireworkLimit = limiter(8, 2000);
         const gameLimit = limiter(3, 10000);
         const registerLimit = limiter(3, 60000);
         const diaryLimit = limiter(8, 60000);
@@ -927,6 +928,12 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
 
         on('typing', (raw, name) => {
             socket.to('room').emit('typing', { name, typing: Boolean(raw) });
+        });
+
+        on('yardFirework', x => {
+            if (!Number.isFinite(x) || x < 0 || x > 1 || fireworkLimit.full()) return;
+            fireworkLimit.hit();
+            joined().emit('yardFirework', { x, seed: crypto.randomInt(65536), at: now() });
         });
 
         on('nudge', (_, name) => {
