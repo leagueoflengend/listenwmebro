@@ -1303,10 +1303,39 @@ socket.on("nudge", ({ name }) => {
     toast(`${name} vừa gửi một cái ôm 🫂`);
 });
 
-socket.on("notice", text => {
+// Chỉ tính thời gian hiển thị khi người dùng đang xem phòng.
+let presenceTimer;
+function schedulePresenceExpiry() {
+    clearTimeout(presenceTimer);
+    const box = $("presenceAlerts");
+    if (document.hidden || !box.firstChild) return;
+    const deadline = Date.now() + 8000;
+    for (const row of box.children) row.expiresAt ??= deadline;
+    presenceTimer = setTimeout(() => {
+        while (box.firstChild && box.firstChild.expiresAt <= Date.now()) box.firstChild.remove();
+        schedulePresenceExpiry();
+    }, Math.max(0, box.firstChild.expiresAt - Date.now()));
+}
+document.addEventListener("visibilitychange", () => {
+    for (const row of $("presenceAlerts").children) row.expiresAt = null;
+    schedulePresenceExpiry();
+});
+
+socket.on("notice", (text, info) => {
+    if (info?.kind === "join" || info?.kind === "leave") {
+        const time = new Date(info.at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+        const symbol = info.kind === "join" ? "↪" : "↩";
+        const box = $("presenceAlerts");
+        box.append(el("div", { className: "toast presence presence-" + info.kind },
+            el("span", { ariaHidden: "true" }, symbol), el("strong", {}, text), el("time", {}, time)));
+        while (box.children.length > 3) box.firstChild.remove();
+        schedulePresenceExpiry();
+        addToChat(el("div", { className: "system presence-log presence-" + info.kind }, `${symbol} ${text} · ${time}`));
+        playChime();
+        return;
+    }
     addToChat(el("div", { className: "system" }, text));
     toast(text);
-    if (text.includes("vừa vào phòng") && document.hidden) playChime();
 });
 socket.on("problem", text => toast(text, "error"));
 

@@ -435,9 +435,11 @@ test('trạng thái tâm trạng, gửi ôm, đang gõ, trả lời và thả ti
     a('typing', true);
     assert.deepStrictEqual(last(log, 'typing'), { name: 'An', typing: true });
 
-    a('chat', { text: 'Hello em', replyTo: { id: '0', name: 'Bình', text: 'Hi anh' } });
+    b('chat', 'Hi anh');
+    const original = last(log, 'chat');
+    a('chat', { text: 'Hello em', replyTo: { id: original.id, name: 'Tên giả', text: 'Nội dung giả' } });
     const msg = log.filter(e => e.event === 'chat').pop().data;
-    assert.strictEqual(msg.replyTo.name, 'Bình');
+    assert.deepStrictEqual(msg.replyTo, { id: original.id, name: 'Bình', text: 'Hi anh' });
 
     b('likeMessage', msg.id);
     const liked = log.filter(e => e.event === 'messageLiked' && e.target === 'b').pop().data;
@@ -794,9 +796,10 @@ test('bé lên nhiều cấp: quà cho cả nhà, cấp cao nhặt được xu, 
 
     pet.xp = 2500 + 495;
     const legend = petsLib.viewPets(g, 'an', u => u, noon).pets[0];
-    assert.deepStrictEqual([legend.level, legend.stars, legend.next], [9, 0, { name: '1 sao', gift: 50, xp: 5 }]);
+    assert.deepStrictEqual([legend.level, legend.stars, legend.next], [9, 0, { name: '1 sao', gift: 5, xp: 5 }]);
     const star = petsLib.care(g, 'binh', 'be1', 'play', noon + 2 * 3600 * 1000);
-    assert.deepStrictEqual([star.grew, star.stars, star.gift, star.found], [false, 1, 50, 5]);
+    assert.deepStrictEqual([star.grew, star.stars, star.gift, star.found], [false, 1, 5, 5]);
+    assert.deepStrictEqual([g.wallets.an.coins, g.wallets.binh.coins], [36, 40]);
     const after = petsLib.viewPets(g, 'an', u => u, noon).pets[0];
     assert.deepStrictEqual([after.stars, after.progress, after.next.name], [1, 0, '2 sao']);
 });

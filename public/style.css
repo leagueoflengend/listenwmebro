@@ -1676,7 +1676,21 @@ body.room-locked #searchForm button[type="submit"], body.room-locked #queue .ico
 .reaction { width: 46px; height: 46px; border-radius: 50%; }
 
 /* Thông báo nổi: đưa lên trên để không che nút điều khiển nhạc */
-.toasts { top: calc(66px + env(safe-area-inset-top)); bottom: auto; }
+.toasts { top: calc(66px + env(safe-area-inset-top)); bottom: auto; z-index: 110; }
+#presenceAlerts, #toasts { display: contents; }
+.presence-join { --signal: #63ebc0; }
+.presence-leave { --signal: #ffbc85; }
+.toasts .toast.presence {
+    display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box;
+    border-left: 4px solid var(--signal); background: #211c36; font-size: 15px;
+}
+.presence span { color: var(--signal); font-size: 24px; line-height: 1; }
+.presence strong { overflow-wrap: anywhere; }
+.presence time { margin-left: auto; font-size: 13px; color: #ddd6f8; }
+.system.presence-log {
+    background: #29243e; color: var(--signal); font-weight: 600;
+    padding: 5px 12px; border-radius: 12px;
+}
 .toasts .toast { padding: 11px 18px; border-radius: 20px; font-weight: 500; color: #fff; background: rgba(32, 26, 54, 0.96); border: 1px solid rgba(196, 181, 253, 0.35); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.34); animation: toastIn 0.32s var(--ease); }
 .toast.error { background: #b4233c; border-color: rgba(255, 255, 255, 0.25); }
 @keyframes toastIn { from { opacity: 0; transform: translateY(-14px) scale(0.96); } }

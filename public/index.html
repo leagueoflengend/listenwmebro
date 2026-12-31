@@ -303,7 +303,10 @@
     </div>
     <div id="lockBar" class="lock-bar small" hidden>🔒 Admin đang khoá điều khiển nhạc · bạn vẫn nghe và chat bình thường</div>
 
-    <div id="toasts" class="toasts" aria-live="polite"></div>
+    <div class="toasts" aria-live="polite">
+        <div id="presenceAlerts"></div>
+        <div id="toasts"></div>
+    </div>
 
     <script src="/socket.io/socket.io.js"></script>
     <script src="youtube-id.js"></script>

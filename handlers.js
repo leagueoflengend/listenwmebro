@@ -557,7 +557,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('game', games.viewGame(game, clientId));
             socket.emit('drawPeople', drawPeople());
             if (petAsk) socket.emit('petAsk', { petId: petAsk.petId, name: petAsk.name, song: petAsk.song });
-            if (firstSession) socket.to('room').emit('notice', `${name} vừa vào phòng`);
+            if (firstSession) socket.to('room').emit('notice', `${name} vừa vào phòng`, { kind: 'join', at: now() });
         });
 
         // ---------- Bảng vẽ chung ----------
@@ -1535,7 +1535,9 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (user.account) lastSeen.set(user.account, now());
             socket.to('room').emit('typing', { name: user.name, typing: false });
             sendUsers();
-            if (!user.account || !accountOnline(user.account)) notice(`${user.name} đã rời phòng`);
+            if (!user.account || !accountOnline(user.account)) {
+                socket.to('room').emit('notice', `${user.name} đã rời phòng`, { kind: 'leave', at: now() });
+            }
         });
     });
 

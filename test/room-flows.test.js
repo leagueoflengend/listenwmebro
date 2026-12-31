@@ -7,9 +7,9 @@ function fixture(options={}) {
     const room = new Room(), clients = new Map();
     let connect, saved = [];
     function broadcast(target, exclude) {
-        return { emit(event, data) {
+        return { emit(event, data, info) {
             for (const [id, s] of clients)
-                if (id !== exclude && (id === target || (target === 'room' && s.inRoom))) s.emit(event, data);
+                if (id !== exclude && (id === target || (target === 'room' && s.inRoom))) s.emit(event, data, info);
         } };
     }
     const io = { on(k, f) { if (k === 'connection') connect = f; }, to: broadcast };
@@ -22,7 +22,7 @@ function fixture(options={}) {
     function user(id, admin = false, existing) {
         const events = {}, inbox = {};
         const s = { id, on(k,f) { events[k]=f; }, join(){ this.inRoom=true; }, to: k=>broadcast(k,id),
-            emit(k,v){ inbox[k]=structuredClone(v); } };
+            emit(k,v,info){ inbox[k]=structuredClone(v); if (k === 'notice') inbox.noticeInfo = info; } };
         clients.set(id,s);
         connect(s);
         if (!existing) events.register({ username:id, password:'local-pass' });
@@ -37,6 +37,10 @@ function fixture(options={}) {
 
 test('duplicate account tabs keep one presence, one arrival and one departure', async()=>{
     const {a,b,user}=fixture();
+    assert.equal(a.inbox.notice, 'bob vừa vào phòng');
+    assert.equal(a.inbox.noticeInfo.kind, 'join');
+    assert.ok(Number.isFinite(a.inbox.noticeInfo.at));
+    assert.equal(b.inbox.noticeInfo, undefined);
     const previous = b.inbox.notice;
     const second = user('another-tab',false,a);
     assert.equal(b.inbox.users.length,2);
@@ -48,7 +52,9 @@ test('duplicate account tabs keep one presence, one arrival and one departure', 
     assert.equal(b.inbox.notice,previous);
     a.events.disconnect();
     assert.equal(b.inbox.users.length,1);
-    assert.match(b.inbox.notice,/alice/);
+    assert.equal(b.inbox.notice, 'alice đã rời phòng');
+    assert.equal(b.inbox.noticeInfo.kind, 'leave');
+    assert.ok(Number.isFinite(b.inbox.noticeInfo.at));
 });
 
 test('admin roster follows registrations and renames; failed promotion keeps room session', async()=>{
