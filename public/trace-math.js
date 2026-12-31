@@ -98,6 +98,67 @@
         }
         return strokes;
     }
-    if (typeof module !== "undefined") module.exports={edges,attract,contours};
-    else window.TraceMath={edges,attract,contours};
+    // Giảm bảng màu theo ảnh, rồi gom các ô cùng màu thành dải ngang.
+    // Chỉ gửi tọa độ và màu, không gửi file hoặc dữ liệu ảnh gốc.
+    function colorBands(rgba, n, budget) {
+        for (const step of [2,3,4,6,8]) {
+            const side=n/step;
+            if (!Number.isInteger(side)) continue;
+            const cells=[], bins=new Map();
+            for (let y=0;y<n;y+=step) for (let x=0;x<n;x+=step) {
+                let r=0,g=0,b=0;
+                for (let j=y;j<y+step;j++) for (let i=x;i<x+step;i++) {
+                    const k=4*(j*n+i);
+                    r+=rgba[k]; g+=rgba[k+1]; b+=rgba[k+2];
+                }
+                const area=step*step;
+                r/=area; g/=area; b/=area;
+                if (Math.min(r,g,b)>246) { cells.push(null); continue; }
+                const key=(r>>4)*256+(g>>4)*16+(b>>4);
+                if (!bins.has(key)) bins.set(key,{r:0,g:0,b:0,count:0,d:Infinity});
+                const bin=bins.get(key);
+                bin.r+=r; bin.g+=g; bin.b+=b; bin.count++;
+                cells.push(bin);
+            }
+            if (!bins.size) return [];
+            const all=[...bins.values()].sort((a,b)=>b.count-a.count);
+            for (const v of all) { v.r/=v.count; v.g/=v.count; v.b/=v.count; }
+            // Ưu tiên màu phổ biến và các điểm nhấn khác hẳn màu đã chọn.
+            let pick=all[0];
+            for (let k=0;k<28 && pick;k++) {
+                const color=pick;
+                let best=0;
+                pick=null;
+                for (const v of all) {
+                    const d=(v.r-color.r)**2+(v.g-color.g)**2+(v.b-color.b)**2;
+                    if (d<v.d) { v.d=d; v.color=color; }
+                    const score=v.d*Math.sqrt(v.count);
+                    if (v.d>24**2 && score>best) { best=score; pick=v; }
+                }
+            }
+            const groups=new Map();
+            let cost=0;
+            for (let y=0;y<side && cost<=budget;y++) {
+                for (let x=0;x<side;) {
+                    const from=x, color=cells[y*side+x++]?.color;
+                    if (!color) continue;
+                    while (x<side && cells[y*side+x]?.color===color) x++;
+                    if (!groups.has(color)) groups.set(color,[]);
+                    groups.get(color).push(from*step,y*step,x*step,(y+1)*step);
+                    cost+=4;
+                }
+            }
+            if (cost>budget) continue;
+            const fills=[];
+            for (const [color,p] of groups) {
+                const c="#"+[color.r,color.g,color.b].map(v=>Math.round(v).toString(16).padStart(2,"0")).join("");
+                for (let i=0;i<p.length;i+=400) fills.push({c,w:1,bands:true,p:p.slice(i,i+400)});
+            }
+            return fills;
+        }
+        return null;
+    }
+    const api={edges,attract,contours,colorBands};
+    if (typeof module !== "undefined") module.exports=api;
+    else window.TraceMath=api;
 })();

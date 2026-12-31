@@ -35,3 +35,33 @@ test('photo contours keep connected lines, skip isolated noise and limit batches
     });
     assert.equal(mask[480],1);
 });
+
+test('color bands skip white paper, preserve colors and fit the board limit', () => {
+    const {colorBands}=require('../public/trace-math');
+    const n=48, pixels=new Uint8ClampedArray(4*n*n).fill(255);
+    assert.deepEqual(colorBands(pixels,n,100),[]);
+    for(let y=0;y<24;y++)for(let x=0;x<40;x++) pixels.set(x<20?[255,0,0,255]:[0,0,255,255],4*(y*n+x));
+    const fills=colorBands(pixels,n,1000);
+    assert.deepEqual(fills.map(s=>s.c).sort(),['#0000ff','#ff0000']);
+    for(const s of fills){
+        assert(s.bands && s.p.length<=600);
+        for(let i=0;i<s.p.length;i+=4) assert(s.p[i+2]<=40 && s.p[i+3]<=24);
+    }
+    assert.equal(colorBands(pixels,n,1),null);
+});
+test('one undo removes an entire saved photo without touching hand strokes or the other person',()=>{
+    const {createBoard}=require('../board');
+    const board=createBoard(),group='1234567890abcdef12';
+    const pen={p:[2,3,4,5],c:'#ff0000',w:4};
+    board.start('a',{...pen,id:'hand-a'});
+    board.start('a',{...pen,id:'color1',auto:true,bands:true,group});
+    board.start('b',{...pen,id:'hand-b'});
+    board.start('a',{...pen,id:'border',auto:true,group});
+    const again=createBoard(board.snapshot());
+    assert(again.view().strokes[1].bands);
+    assert.equal(again.extend('a',{id:'color1',p:[1,2]}),null);
+    assert.equal(again.undo('b',group),null);
+    assert.deepEqual(again.undo('a'),['color1','border']);
+    assert.deepEqual(again.view().strokes.map(s=>s.id),['hand-a','hand-b']);
+    assert.equal(again.undo('a'),'hand-a');
+});

@@ -624,6 +624,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             return false;
         };
         on('drawStart', (raw, name, user) => {
+            if (raw.bands && raw.auto !== true) return;
             if (raw.auto && (!user.isAdmin || guessing)) return;
             if (drawLimit.full() || !canDraw(user)) return;
             drawLimit.hit();
@@ -645,12 +646,13 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             markDrawn();
             toDrawers('drawPoints', { ...added, name }, socket.id);
         });
-        on('drawUndo', (_, name, user) => {
+        on('drawUndo', (raw, name, user) => {
             if (!canDraw(user)) return;
-            const id = paper().undo(userKey(user));
+            const id = paper().undo(userKey(user),raw.group);
             if (!id) return socket.emit('problem', 'Bạn chưa có nét nào để bỏ');
             markDrawn();
             toDrawers('drawUndone', id);
+            if (Array.isArray(id)) flushBoard();
         });
         for (const [event, action, text] of [['drawClear', 'clear', 'đã dọn bảng vẽ 🧽'], ['drawRestore', 'restore', 'đã lấy lại bức tranh 🎨']]) {
             on(event, (_, name, user) => {

@@ -13,7 +13,7 @@ function createBoard(saved) {
     let backup = [];            // nét trước khi dọn bảng, để lỡ tay còn lấy lại được
     const count = list => list.reduce((sum, s) => sum + s.p.length, 0);
     let total = count(strokes);
-    const publicStroke = ({ id, c, w, p }) => ({ id, c, w, p });
+    const publicStroke = ({ id, c, w, p, bands }) => ({ id, c, w, p, ...(bands ? {bands:true} : {}) });
 
     return {
         // Trả về nét đã làm sạch, null nếu không hợp lệ, hoặc { error }
@@ -24,6 +24,15 @@ function createBoard(saved) {
             if (typeof raw.c !== 'string' || !/^#[0-9a-f]{6}$/i.test(raw.c)) return null;
             if (total + p.length > MAX_NUMBERS) return { error: 'Bảng vẽ đầy rồi, lưu lại rồi dọn bảng để vẽ tiếp nhé 🎨' };
             const stroke = { id, by, c: raw.c.toLowerCase(), w: Math.max(1, Math.min(120, Number(raw.w) || 6)), p };
+            if (raw.auto === true && typeof raw.group === 'string' && /^[a-f0-9]{18}$/.test(raw.group)) stroke.group = raw.group;
+            // Mỗi nhóm bốn số là hai góc của một dải màu ngang.
+            if (raw.bands) {
+                if (p.length % 4) return null;
+                for (let i=0; i<p.length; i+=4) {
+                    if (p[i+2]<=p[i] || p[i+3]<=p[i+1] || p[i+3]-p[i+1]>17) return null;
+                }
+                stroke.bands=true;
+            }
             strokes.push(stroke);
             total += p.length;
             if (backup.length) backup = [];         // đã vẽ bức mới thì thôi giữ bức cũ
@@ -33,14 +42,25 @@ function createBoard(saved) {
         extend(by, raw) {
             const p = cleanPoints(raw?.p);
             const stroke = p && strokes.findLast(s => s.id === raw.id && s.by === by);
-            if (!stroke || stroke.p.length + p.length > MAX_STROKE || total + p.length > MAX_NUMBERS) return null;
+            if (!stroke || stroke.bands || stroke.p.length + p.length > MAX_STROKE || total + p.length > MAX_NUMBERS) return null;
             stroke.p.push(...p);
             total += p.length;
             return { id: stroke.id, p };
         },
-        undo(by) {
-            const i = strokes.findLastIndex(s => s.by === by);
+        undo(by, group) {
+            const i = strokes.findLastIndex(s => s.by === by && (!group || s.group === group));
             if (i === -1) return null;
+            const batch = strokes[i].group;
+            if (batch) {
+                const ids = [];
+                strokes = strokes.filter(s => {
+                    if (s.by !== by || s.group !== batch) return true;
+                    ids.push(s.id);
+                    total -= s.p.length;
+                    return false;
+                });
+                return ids;
+            }
             const [gone] = strokes.splice(i, 1);
             total -= gone.p.length;
             return gone.id;

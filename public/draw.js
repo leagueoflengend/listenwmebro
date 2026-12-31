@@ -21,6 +21,13 @@ function paintStroke(ctx, scale, s, from = 0) {
     const at = i => [s.p[i * 2] * scale, s.p[i * 2 + 1] * scale];
     const n = s.p.length / 2;
     ctx.strokeStyle = ctx.fillStyle = s.c;
+    if (s.bands) {
+        for (let i=0; i<s.p.length; i+=4) {
+            const x=Math.round(s.p[i]*scale), y=Math.round(s.p[i+1]*scale);
+            ctx.fillRect(x,y,Math.round(s.p[i+2]*scale)-x,Math.round(s.p[i+3]*scale)-y);
+        }
+        return;
+    }
     ctx.lineWidth = s.w * scale;
     ctx.lineCap = ctx.lineJoin = "round";
     ctx.beginPath();
@@ -161,9 +168,10 @@ socket.on("drawPoints", ({ id, p, name }) => {
     showDrawName(id, name);
 });
 socket.on("drawUndone", id => {
-    if (!draw.byId.delete(id)) return;
-    draw.strokes = draw.strokes.filter(s => s.id !== id);
-    if (draw.live?.stroke.id === id) draw.live = null;
+    const ids = new Set(Array.isArray(id) ? id : [id]);
+    for (const key of ids) draw.byId.delete(key);
+    draw.strokes = draw.strokes.filter(s => !ids.has(s.id));
+    if (ids.has(draw.live?.stroke.id)) draw.live = null;
     repaint();
     updateDrawTools();
 });
@@ -202,7 +210,11 @@ const drawWidthButtons = DRAW_WIDTHS.map(([width, name]) => {
     return b;
 });
 const drawEraser = iconButton("eraser", "Tẩy", () => { draw.eraser = !draw.eraser; updateDrawTools(); });
-const drawUndo = iconButton("rotate-left", "Bỏ nét vừa vẽ của mình", () => { if (!draw.live) socket.emit("drawUndo"); });
+const drawUndo = iconButton("rotate-left", "Hoàn tác nét hoặc cả ảnh vừa vẽ (Ctrl+Z)", () => {
+    if (draw.live || !socket.connected) return;
+    const group = stopPhotoDraw?.();
+    socket.emit("drawUndo", group ? {group} : {});
+});
 const drawClear = iconButton("trash", "Dọn sạch bảng", () => {
     if (draw.canRestore) return socket.emit("drawRestore");
     if (confirm("Dọn sạch bảng vẽ của cả hai? Chưa vẽ nét mới thì vẫn lấy lại được.")) socket.emit("drawClear");
@@ -332,7 +344,8 @@ function installDrawAssist(tracePaths) {
             <button type="button" class="btn ghost small" id="moveTrace" aria-pressed="false">Di chuyển</button>
         </div>
         <label><input type="checkbox" id="autoPhoto" checked autocomplete="off"> Tự vẽ ngay khi chọn ảnh</label>
-        <div class="muted small" id="autoHint">Cả phòng sẽ thấy nét vẽ theo màu bút hiện tại. Ảnh gốc chỉ ở máy bạn.</div>
+        <label id="fillOption"><input type="checkbox" id="fillPhoto" checked autocomplete="off"> Tự tô màu theo ảnh</label>
+        <div class="muted small" id="autoHint">Cả phòng sẽ thấy tranh. Ctrl+Z gỡ cả ảnh trong một lần. Ảnh gốc chỉ ở máy bạn.</div>
         <input id="traceFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
         <div class="draw-row">
             <button type="button" class="btn ghost small" id="tracePick">Chọn ảnh từ máy</button>
@@ -353,6 +366,7 @@ function installDrawAssist(tracePaths) {
             <output id="autoCount" aria-live="off"></output>
             <button type="button" class="btn ghost small" id="autoPause">Tạm dừng</button>
             <button type="button" class="btn ghost small" id="autoStop">Dừng</button>
+            <button type="button" class="btn ghost small" id="autoUndo">Gỡ cả ảnh</button>
         </div>
         <progress id="autoBar" aria-label="Tiến độ vẽ"></progress>
     </div>
@@ -415,6 +429,7 @@ function installDrawAssist(tracePaths) {
         const auto=$("autoPhoto").checked;
         $("tracePick").textContent=auto ? "Chọn ảnh và vẽ" : "Chọn ảnh làm mẫu";
         $("autoHint").hidden=!auto;
+        $("fillOption").hidden=!auto;
     }
     $("autoPhoto").onchange=updatePhotoMode;
     updatePhotoMode();
@@ -432,7 +447,7 @@ function installDrawAssist(tracePaths) {
         if (message) toast(message);
     }
     function reset() { finish("Đã dừng vì bảng vẽ thay đổi."); }
-    stopPhotoDraw = () => { generation++; finish(); };
+    stopPhotoDraw = () => { const group=job?.group; generation++; finish(); return group; };
     function pauseHidden() {
         if (document.hidden && job && !job.paused) $("autoPause").click();
     }
@@ -452,7 +467,7 @@ function installDrawAssist(tracePaths) {
         if (document.hidden) return pauseHidden();
         job.waiting=drawId();
         job.timer=setTimeout(()=>finish("Đã dừng vì bảng chưa nhận nét mới."),6000);
-        socket.emit("drawStart",{auto:true,id:job.waiting,c:job.color,w:job.width,p:job.lines[job.index]});
+        socket.emit("drawStart",{auto:true,id:job.waiting,group:job.group,...job.lines[job.index]});
     }
     $("autoPause").onclick=()=>{
         if (!job) return;
@@ -461,18 +476,23 @@ function installDrawAssist(tracePaths) {
         if (!job.waiting) { clearTimeout(job.timer); sendNext(); }
     };
     $("autoStop").onclick=()=>finish("Đã dừng. Các nét đã vẽ vẫn còn trên bảng.");
-    function startPhoto() {
+    $("autoUndo").onclick=()=>drawUndo.click();
+    function startPhoto(pixels) {
         if (job || !drawOpen() || !socket.connected || !isAdmin || guess || draw.locked || draw.live)
             return toast("Hãy mở bảng vẽ tự do và nhấc bút trước khi chọn ảnh.");
         const size=Number($("traceSize").value)*10;
         const left=traceX*10-size/2, top=traceY*10-size/2;
-        const lines=TraceMath.contours(mask,n).map(p=>p.map((v,i)=>(i%2?top:left)+v*size/n));
-        if (!lines.length) return toast("Không tìm thấy nét rõ. Hãy thử ảnh có độ tương phản cao hơn.");
+        const outlines=TraceMath.contours(mask,n).map(p=>({c:draw.color,w:Math.max(1.6,size/n*1.8),p}));
         const used=draw.strokes.reduce((sum,s)=>sum+s.p.length,0);
-        if (used+lines.reduce((sum,p)=>sum+p.length,0)>120000)
+        const budget=120000-used-outlines.reduce((sum,s)=>sum+s.p.length,0);
+        const fills=$("fillPhoto").checked ? TraceMath.colorBands(pixels,n,Math.min(72000,budget)) : [];
+        if (!fills || budget<0)
             return toast("Bảng không đủ chỗ cho ảnh này. Chưa thêm nét nào.");
+        const lines=fills.concat(outlines);
+        if (!lines.length) return toast("Không tìm thấy nét rõ. Hãy thử ảnh có độ tương phản cao hơn.");
+        for (const line of lines) line.p=line.p.map((v,i)=>(i%2?top:left)+v*size/n);
         if (draw.canRestore && !confirm("Vẽ ảnh sẽ làm mất tùy chọn khôi phục bảng vừa dọn. Vẫn vẽ?")) return;
-        job={lines,index:0,color:draw.color,width:Math.max(1.6,size/n*1.8),paused:false};
+        job={lines,index:0,group:drawId(),paused:false};
         trace.style.display="none";
         $("traceOptions").hidden=true;
         $("traceOn").disabled=true;
@@ -505,7 +525,8 @@ function installDrawAssist(tracePaths) {
                 tmp.fillRect(0,0,n,n);
                 tmp.imageSmoothingQuality="high";
                 tmp.drawImage(bitmap,(n-w)/2,(n-h)/2,w,h);
-                peaks=TraceMath.edges(tmp.getImageData(0,0,n,n).data,n);
+                const pixels=tmp.getImageData(0,0,n,n).data;
+                peaks=TraceMath.edges(pixels,n);
                 if (!positioned && !draw.strokes.length && $("autoPhoto").checked) {
                     traceX = traceY = 50;
                     $("traceSize").value = "84";
@@ -514,7 +535,7 @@ function installDrawAssist(tracePaths) {
                 $("traceStyle").selectedIndex=tracePaths.length;
                 $("traceForget").hidden=false;
                 sync(guessActive());
-                if ($("autoPhoto").checked) startPhoto();
+                if ($("autoPhoto").checked) startPhoto(pixels);
             } finally { bitmap.close(); }
         } catch { if (trace.isConnected) toast("Không đọc được ảnh này.", "error"); }
     };
