@@ -18,6 +18,7 @@ const AVATARS = ['🐰', '🐴', '🐱', '🐶', '🐻', '🦊', '🐼'];     //
 const cleanAvatar = value => (AVATARS.includes(value) ? value : '');
 const HISTORY_SIZE = 100;
 const MAX_FAVORITES = 100;
+const drawGuides = require('./draw-guides');
 const RoomTheme = require('./public/room-theme');
 const TICK_MS = 15 * 1000;                  // cứ 15 giây ghi lại đang nghe bài gì
 const SAVE_LISTENING_MS = 2 * 60 * 1000;    // lưu lịch sử nghe tối đa 2 phút một lần, đỡ tốn lượt gọi Upstash
@@ -578,6 +579,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             users.set(socket.id, user);
             socket.join('room');
             socket.emit('joined', { isAdmin, account });
+            if (isAdmin) socket.emit('adminDrawGuides', drawGuides);
             socket.emit('roomActivityLog', presence.history);
             socket.emit('roomTheme', room.theme);
             socket.emit('roomLock', locked);
@@ -1430,6 +1432,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             io.to(t.sid).emit('adminRole', on);
             if (on) {
                 muted.delete(userKey(t.u));
+                io.to(t.sid).emit('adminDrawGuides', drawGuides);
                 io.to(t.sid).emit('adminAccounts', accounts.list());
             }
             sendUsers();

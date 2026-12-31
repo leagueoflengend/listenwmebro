@@ -47,7 +47,7 @@ socket.on("guessClose", text => guessLine(`🔥 "${text}" gần đúng lắm r�
 socket.on("guessState", state => {
     const before = guess;
     guess = state;
-    syncTrace(guessActive());
+    syncTrace?.(guessActive());
     guessEnds = Date.now() + (state?.left || 0);
     const newTurn = state?.phase === "pick" && before?.phase !== "pick";
     if (!before && state) $("guessLog").replaceChildren();

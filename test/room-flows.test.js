@@ -312,3 +312,16 @@ test('manual fireworks broadcast one validated position and seed to the room, wi
     assert.equal(b.inbox.yardFirework.x,1);
     assert.equal(user('late').inbox.yardFirework,undefined);
 });
+
+test('drawing guides go only to admin sockets, including after promotion', async () => {
+    const {a,b,user}=fixture();
+    assert.equal(a.inbox.adminDrawGuides.length,4);
+    assert.equal(b.inbox.adminDrawGuides,undefined);
+    const second=user('otherTab',false,a);
+    assert.equal(second.inbox.adminDrawGuides,undefined);
+    await a.events.adminPromote({sid:'bob',on:true});
+    assert.deepEqual(b.inbox.adminDrawGuides,a.inbox.adminDrawGuides);
+    await a.events.adminPromote({sid:'bob',on:false});
+    assert.equal(b.inbox.adminRole,false);
+    assert.equal(second.inbox.adminDrawGuides,undefined);
+});

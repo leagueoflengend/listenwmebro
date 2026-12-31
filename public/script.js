@@ -3377,6 +3377,7 @@ document.body.append(el("script", { src: "https://www.youtube.com/iframe_api" })
 // ---------- Bảng điều khiển Admin ----------
 
 function applyAdminRole() {
+    if (!isAdmin && typeof removeDrawAssist === "function") removeDrawAssist();
     $("themeBtn").hidden = $("ambienceBtn").hidden = !isAdmin;
     if (!isAdmin && sceneDialog.open) sceneDialog.close();
     $("clearChatBtn").hidden = !isAdmin;
