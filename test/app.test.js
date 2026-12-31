@@ -1485,6 +1485,7 @@ test('sân theo mùa: đúng Noel, giao thừa, Tết', () => {
     for (const [date, season] of Object.entries(cases)) {
         assert.strictEqual(seasonOf(date), season, date);
         assert.ok(SEASONS[season]);
+        assert.equal(Boolean(SEASONS[season].fireworks), ['newyear', 'tet'].includes(season));
     }
 });
 

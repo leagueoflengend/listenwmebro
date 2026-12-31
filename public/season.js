@@ -35,8 +35,8 @@
     // items: hình ở hai bên sân; fall: thứ rơi xuống; snow: có tuyết phủ
     const SEASONS = {
         noel: { left: pine, right: "⛄", small: "🎁", fall: ["❄", "❅", "•"], snow: true },
-        newyear: { left: "🎆", right: "🎇", fall: ["✨", "🎊"] },
-        tet: { left: blossomTree("#fcd34d"), right: blossomTree("#f472b6"), small: "🧧", fall: ["🌸", "🌼"] },
+        newyear: { fireworks: true, fall: [] },
+        tet: { fireworks: true, left: blossomTree("#fcd34d"), right: blossomTree("#f472b6"), small: "🧧", fall: ["🌸", "🌼"] },
         winter: { right: "⛄", fall: ["❄", "❅", "•"], snow: true },
         spring: { left: "🌷", right: "🌷", fall: ["🌸", "🌸", "🦋"] },
         summer: { left: "🌻", right: "⛱️", fall: [], sun: true },

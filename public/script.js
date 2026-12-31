@@ -2675,10 +2675,12 @@ setInterval(renderYard, 60000);     // tới giờ ngủ / giờ dậy thì đ�
 
 // Trang trí sân theo mùa, chỉ dựng lại khi sang mùa khác
 let yardSeason = "";
+let stopFireworks;
 function renderSeason() {
     const season = seasonOf(new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10));
     if (season === yardSeason) return;
     yardSeason = season;
+    stopFireworks?.();
     const s = SEASONS[season];
     const side = (art, className) => {
         if (!art) return null;
@@ -2700,6 +2702,7 @@ function renderSeason() {
     decor.setAttribute("aria-hidden", "true");
     $("petYard").querySelector(".yard-decor")?.remove();
     $("petYard").prepend(decor);
+    stopFireworks = s.fireworks ? startYardFireworks($("petYard"), calmMotion) : null;
 }
 
 // Vị trí bé tính bằng % chiều ngang sân, đổi ra px để dùng transform (nhẹ hơn đổi left)

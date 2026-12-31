@@ -1844,6 +1844,14 @@ body.checkin-open .eq span { animation-play-state: paused; }
 
 /* Sân theo mùa */
 .yard-decor { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.yard-fireworks {
+    position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0;
+    border-radius: inherit; overflow: hidden; cursor: crosshair;
+    background: linear-gradient(#101333 0%, #292158de 32%, #58307c50 62%, transparent 82%);
+}
+.yard-fireworks:focus-visible { outline: 2px solid #ffdb92; outline-offset: -3px; }
+.yard-fireworks canvas { display: block; width: 100%; height: 100%; }
+.yard-fireworks:disabled { cursor: default; opacity: 1; }
 .yard-side { position: absolute; bottom: 14px; font-size: 32px; line-height: 1; }
 .yard-side.left { left: 10px; }
 .yard-side.right { right: 10px; }
