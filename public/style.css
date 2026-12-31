@@ -2064,3 +2064,36 @@ body.draw-open .pet-yard *, body.draw-open .eq span { animation-play-state: paus
 .activity-event time { margin-left: auto; white-space: nowrap; font-size: 12px; }
 .activity-event .entered, .activity-event .departed { font-size: 18px; text-align: center; background: #29243e; width: 26px; flex-shrink: 0; border-radius: 8px; color: #63ebc0; }
 .activity-event .departed { color: #ffbc85; }
+
+/* Tết */
+:root[data-scene="tet"] {
+    --night:#2b0819; --tint:#971831; --glow:#a14321; --ink:#9c1429;
+    --lit:#ffda82; --tone:#c01d35; --end:#a04212;
+}
+:root.light[data-scene="tet"] { --bg:#fff6e6; --surface:#fffaf1ed; }
+:root[data-scene="tet"] .idle {
+    background: url("tet-lanterns.svg") top center / auto 47% no-repeat,
+        radial-gradient(ellipse at 50% 0%,#b83923,transparent 70%),linear-gradient(145deg,#450c1b,#901331);
+}
+:root[data-scene="tet"] .idle i { display:none; }
+:root[data-scene="tet"] .idle p { color:#fff1c9; transform:translateY(18px); }
+:root[data-scene="tet"] body::before {
+    content:""; position:fixed; inset:0; pointer-events:none;
+    background: url("tet-lanterns.svg") top left / min(21vw,280px) auto no-repeat,
+        url("tet-lanterns.svg") top right / min(16vw,210px) auto no-repeat;
+    opacity:.55;
+}
+[data-key="tet"] { grid-column: 1 / -1; }
+[data-key="tet"] .scene-art {
+    background: url("tet-lanterns.svg") top center / auto 110% no-repeat,
+        radial-gradient(ellipse at 50% 0%, #db4825, transparent 72%),linear-gradient(125deg,#5f0a29,#a31525);
+}
+:root[data-scene="tet"] .yard-fireworks {
+    background:linear-gradient(#3e0a23,#731734d9 35%,#cf4a2e40 65%,transparent 82%);
+}
+:is(.season-tet,.season-newyear) .yard-side.drawn { width:min(24%,90px); height:100%; bottom:0; }
+:is(.season-tet,.season-newyear) .yard-side.left { left:0; }
+:is(.season-tet,.season-newyear) .yard-side.right { right:0; }
+@media (max-width: 760px) {
+    :root[data-scene="tet"] body::before { opacity:.18; }
+}

@@ -1726,7 +1726,8 @@ $("ambienceBtn").onclick = () => {
 const scenes = [
     ["default", "Mặc định", "off"], ["auto", "Theo tâm trạng", "off"],
     ["rain", "Mưa đêm", "rain"], ["sunset", "Hoàng hôn", "off"],
-    ["stars", "Trời sao", "stars"], ["snow", "Tuyết rơi", "snow"]
+    ["stars", "Trời sao", "stars"], ["snow", "Tuyết rơi", "snow"],
+    ["tet", "Tết", "off"]
 ];
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const sceneDialog = el("dialog", { className: "scene-dialog" });
@@ -1759,6 +1760,7 @@ function applyScene(choice) {
         : "Chỉ đổi trên máy bạn. Nút hiệu ứng cho phép chỉnh riêng từng cảnh.")
         + (reducedMotion.matches ? " Đã giảm chuyển động." : "");
     $("themeBtn").title = "Giao diện · " + label;
+    if ($("petYard").querySelector(".yard-decor")) renderSeason();
 }
 for (const [key, label] of scenes) {
     const swatch = el("span", { className: "scene-art" });
@@ -2677,7 +2679,8 @@ setInterval(renderYard, 60000);     // tới giờ ngủ / giờ dậy thì đ�
 let yardSeason = "";
 let stopFireworks;
 function renderSeason() {
-    const season = seasonOf(new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10));
+    const season = document.documentElement.dataset.scene === "tet" ? "tet"
+        : seasonOf(new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10));
     if (season === yardSeason) return;
     yardSeason = season;
     stopFireworks?.();
@@ -2703,13 +2706,17 @@ function renderSeason() {
     $("petYard").querySelector(".yard-decor")?.remove();
     $("petYard").prepend(decor);
     stopFireworks = s.fireworks ? startYardFireworks($("petYard"), calmMotion) : null;
+    for (const entry of yardPets.values()) placePet(entry);
 }
 
 // Vị trí bé tính bằng % chiều ngang sân, đổi ra px để dùng transform (nhẹ hơn đổi left)
 let yardWidth = 0;
+const yardInset = () => SEASONS[yardSeason]?.fireworks ? Math.min(68, yardWidth * .19) : 0;
+const playWidth = () => yardWidth - 2 * yardInset();
+const petCenter = entry => yardInset() + entry.x / 100 * playWidth();
 function placePet(entry) {
     yardWidth ||= $("petYard").clientWidth || 300;
-    entry.btn.style.transform = `translateX(${(entry.x / 100) * yardWidth - 32}px)`;
+    entry.btn.style.transform = `translateX(${petCenter(entry) - 32}px)`;
 }
 window.addEventListener("resize", () => {
     yardWidth = 0;
@@ -2727,7 +2734,7 @@ const yardAsleep = () => calmMotion.matches || document.hidden || $("petYard").h
 // Cho bé đi tới target (% chiều ngang), trả về số mili giây đi hết quãng đó
 function walk(entry, target, speed) {
     yardWidth ||= $("petYard").clientWidth || 300;
-    const secs = Math.max(0.4, Math.abs(target - entry.x) / 100 * yardWidth / speed);
+    const secs = Math.max(0.4, Math.abs(target - entry.x) / 100 * playWidth() / speed);
     entry.btn.style.setProperty("--dir", target > entry.x ? "1" : "-1");
     entry.btn.style.transitionDuration = `${secs}s`;
     entry.btn.classList.add("walking");
@@ -2774,8 +2781,8 @@ async function playTogether(a, b, bond) {
     const [first, second] = PALS[game][Math.floor(Math.random() * PALS[game].length)];
     yardWidth ||= $("petYard").clientWidth || 300;
     if (a.x > b.x) [a, b] = [b, a];                         // a luôn đứng bên trái
-    const near = 46 / yardWidth * 100;                      // đứng sát nhau
-    const gap = game === "ball" ? Math.min(60, 170 / yardWidth * 100) : near;
+    const near = 46 / playWidth() * 100;                      // đứng sát nhau
+    const gap = game === "ball" ? Math.min(60, 170 / playWidth() * 100) : near;
     const left = Math.max(12, Math.min(88 - gap, (a.x + b.x - gap) / 2));
     await walkAll([[a, left], [b, left + gap]], petBedtime() ? 24 : 60);
     a.btn.style.setProperty("--dir", "1");
@@ -2795,7 +2802,7 @@ async function playTogether(a, b, bond) {
         const ball = el("span", { className: "yard-ball" }, "🎾");
         $("petYard").append(ball);
         for (let i = 0; i < 4; i++) {
-            const [from, to] = (i % 2 ? [b, a] : [a, b]).map(e => e.x / 100 * yardWidth - 9);
+            const [from, to] = (i % 2 ? [b, a] : [a, b]).map(e => petCenter(e) - 9);
             await ball.animate([{ transform: `translate(${from}px, 0)` }, { transform: `translate(${(from + to) / 2}px, -44px) rotate(200deg)` }, { transform: `translate(${to}px, 0) rotate(400deg)` }],
                 { duration: 800, easing: "linear", fill: "forwards" }).finished;
             hop(i % 2 ? a : b);
