@@ -18,6 +18,7 @@ const AVATARS = ['🐰', '🐴', '🐱', '🐶', '🐻', '🦊', '🐼'];     //
 const cleanAvatar = value => (AVATARS.includes(value) ? value : '');
 const HISTORY_SIZE = 100;
 const MAX_FAVORITES = 100;
+const RoomTheme = require('./public/room-theme');
 const TICK_MS = 15 * 1000;                  // cứ 15 giây ghi lại đang nghe bài gì
 const SAVE_LISTENING_MS = 2 * 60 * 1000;    // lưu lịch sử nghe tối đa 2 phút một lần, đỡ tốn lượt gọi Upstash
 const ASK_FIRST = 10 * 60;                  // phát nhạc đủ 10 phút thì có bé xin bài, sau đó 30 phút một lần
@@ -174,6 +175,14 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         sendAdmin();
     };
     const persist = () => { syncPlanets(); saveRoom(room.snapshot()); };
+    function setRoomTheme(next) {
+        if (!next) return;
+        const old = room.theme;
+        if (old.choice === next.choice && old.key === next.key && old.light === next.light && old.effect === next.effect) return;
+        room.theme = next;
+        saveRoom(room.snapshot());
+        joined().emit('roomTheme', next);
+    }
     const sendQueue = () => { joined().emit('queue', room.queueState()); persist(); };
     const sendPlayback = () => { joined().emit('playback', room.playback()); persist(); };
     const sendAll = () => { sendPlayback(); sendQueue(); };
@@ -569,6 +578,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.join('room');
             socket.emit('joined', { isAdmin, account });
             socket.emit('roomActivityLog', presence.history);
+            socket.emit('roomTheme', room.theme);
             socket.emit('roomLock', locked);
             socket.emit('garden', gardenView(user));
             sendUsers();
@@ -866,6 +876,10 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const status = clean(raw, 24);
             if (status === user.status) return;
             user.status = status;
+            if (user.isAdmin && room.theme.choice === 'auto') {
+                const next = RoomTheme.select('auto', status, room.theme.light);
+                if (next.key !== room.theme.key) setRoomTheme(next);
+            }
             sendUsers();
         });
 
@@ -1266,6 +1280,17 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('problem', 'Chỉ Admin mới làm được việc này');
             return false;
         };
+        on('adminTheme', (change, _, user) => {
+            if (!needAdmin(user)) return;
+            const current = room.theme;
+            if (typeof change.choice === 'string') {
+                setRoomTheme(RoomTheme.select(change.choice, user.status, current.light));
+            } else if (typeof change.light === 'boolean') {
+                setRoomTheme({ ...current, light: change.light });
+            } else if (RoomTheme.effects.includes(change.effect)) {
+                setRoomTheme({ ...current, effect: change.effect });
+            }
+        });
         on('adminAccounts', (_, __, user) => {
             if (!needAdmin(user)) return;
             socket.emit('adminAccounts', accounts.list());

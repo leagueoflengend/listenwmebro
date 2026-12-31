@@ -73,7 +73,7 @@ const AVATAR_CLASS = {
 let myAvatar = AVATARS.some(a => a.value === localStorage.getItem("avatar")) ? localStorage.getItem("avatar") : "";
 let myStatus = localStorage.getItem("status") || "";
 let soundOn = localStorage.getItem("sound") !== "0";
-let ambienceMode = localStorage.getItem("ambience") || "off";
+let ambienceMode = "off";
 let isAdmin = false;
 let roomLocked = false;     // Admin khoá: người thường chỉ nghe và chat
 let adminState = { locked: false, users: [], bans: [] };
@@ -1527,11 +1527,9 @@ socket.on("sleepTimer", state => {
 });
 
 // ---------- Trạng thái tâm trạng ----------
-const MOODS = ["🎧 Đang chill", "💻 Đang làm việc", "💭 Đang nhớ", "😴 Buồn ngủ", "☕ Nghỉ giải lao"];
+const MOODS = RoomTheme.moods;
 function applyStatus(val) {
-    const changed = myStatus !== val;
     myStatus = val;
-    if (changed && localStorage.getItem("roomScene") === "auto") applyScene("auto");
     localStorage.setItem("status", val);
     $("statusBtn").setAttribute("aria-pressed", Boolean(val));
     $("statusBtn").title = val ? `Trạng thái: ${val}` : "Trạng thái tâm trạng";
@@ -1620,7 +1618,7 @@ $("soundBtn").onclick = () => { setSound(!soundOn); if (soundOn) playChime(); };
 setSound(soundOn);
 
 // ---------- Hiệu ứng nền (Tuyết / Mưa / Sao) ----------
-const AMBIENCES = ["off", "snow", "rain", "stars"];
+const AMBIENCES = RoomTheme.effects;
 const AMBIENCE_LABELS = { off: "Tắt hiệu ứng nền", snow: "Hiệu ứng: Tuyết rơi ❄️", rain: "Hiệu ứng: Mưa nhẹ 🌧️", stars: "Hiệu ứng: Sao lấp lánh ✨" };
 let particles = [];
 let ambienceRaf = null;
@@ -1704,10 +1702,8 @@ function drawAmbience() {
     ambienceRaf = requestAnimationFrame(drawAmbience);
 }
 
-function setAmbience(mode, save = true) {
-    ambienceMode = AMBIENCES.includes(mode) ? mode : "off";
-    const scene = document.documentElement.dataset.scene;
-    if (save) localStorage.setItem(scene ? "ambience:" + scene : "ambience", ambienceMode);
+function setAmbience(mode) {
+    ambienceMode = mode;
     $("ambienceBtn").setAttribute("aria-pressed", ambienceMode !== "off");
     $("ambienceBtn").title = AMBIENCE_LABELS[ambienceMode];
     particles = [];
@@ -1717,18 +1713,15 @@ function setAmbience(mode, save = true) {
     drawAmbience();
 }
 
+let sharedTheme = RoomTheme.restore();
+function requestTheme(change) {
+    if (isAdmin && socket.connected) socket.emit("adminTheme", change);
+}
 $("ambienceBtn").onclick = () => {
-    const next = AMBIENCES[(AMBIENCES.indexOf(ambienceMode) + 1) % AMBIENCES.length];
-    setAmbience(next);
-    toast(AMBIENCE_LABELS[next]);
+    const next = AMBIENCES[(AMBIENCES.indexOf(sharedTheme.effect) + 1) % AMBIENCES.length];
+    requestTheme({ effect: next });
 };
-// Cảnh chỉ áp dụng trên máy này. Giữ riêng lựa chọn hiệu ứng của nền mặc định.
-const scenes = [
-    ["default", "Mặc định", "off"], ["auto", "Theo tâm trạng", "off"],
-    ["rain", "Mưa đêm", "rain"], ["sunset", "Hoàng hôn", "off"],
-    ["stars", "Trời sao", "stars"], ["snow", "Tuyết rơi", "snow"],
-    ["tet", "Tết", "off"]
-];
+const scenes = RoomTheme.scenes;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const sceneDialog = el("dialog", { className: "scene-dialog" });
 sceneDialog.setAttribute("aria-labelledby", "sceneTitle");
@@ -1740,24 +1733,19 @@ const closeScene = el("button", { type: "button", className: "icon-btn", title: 
 closeScene.setAttribute("aria-label", "Đóng");
 sceneDialog.append(el("div", { className: "scene-head" }, el("h2", { id: "sceneTitle" }, "Giao diện"), closeScene),
     sceneGrid, sceneHint, lightSwitch);
-function resolveScene(choice, status) {
-    const key = choice === "auto" ? ["stars", "rain", "sunset", "snow", "sunset"][MOODS.indexOf(status)] : choice;
-    return scenes.find(([id]) => id === key) || scenes[0];
-}
-function applyScene(choice) {
-    if (!scenes.some(([id]) => id === choice)) choice = "default";
-    const [key, label, effect] = resolveScene(choice, myStatus);
-    localStorage.setItem("roomScene", choice);
+function applyScene() {
+    const {choice, key, light, effect} = sharedTheme;
+    const label = scenes.find(([id]) => id === key)[1];
     const root = document.documentElement;
     if (key === "default") delete root.dataset.scene;
     else root.dataset.scene = key;
-    const custom = localStorage.getItem("ambience:" + key);
-    const selected = key === "default" ? localStorage.getItem("ambience") || "off" : custom || effect;
-    setAmbience(reducedMotion.matches ? "off" : selected, false);
+    root.classList.toggle("light", light);
+    lightSwitch.textContent = light ? "Chuyển phòng sang nền tối" : "Chuyển phòng sang nền sáng";
+    setAmbience(reducedMotion.matches ? "off" : effect);
     for (const button of sceneGrid.children) button.setAttribute("aria-pressed", button.dataset.key === choice);
     sceneHint.textContent = (choice === "auto"
-        ? "Đang dùng " + label + ". Đổi trạng thái ở nút mặt cười để đổi cảnh."
-        : "Chỉ đổi trên máy bạn. Nút hiệu ứng cho phép chỉnh riêng từng cảnh.")
+        ? "Đang dùng " + label + ". Cả phòng theo tâm trạng của Admin."
+        : "Giao diện và hiệu ứng sẽ đổi ngay cho mọi người trong phòng.")
         + (reducedMotion.matches ? " Đã giảm chuyển động." : "");
     $("themeBtn").title = "Giao diện · " + label;
     if ($("petYard").querySelector(".yard-decor")) renderSeason();
@@ -1765,24 +1753,22 @@ function applyScene(choice) {
 for (const [key, label] of scenes) {
     const swatch = el("span", { className: "scene-art" });
     swatch.setAttribute("aria-hidden", "true");
-    const button = el("button", { type: "button", className: "scene-option", onclick: () => applyScene(key) }, swatch, label);
+    const button = el("button", { type: "button", className: "scene-option", onclick: () => requestTheme({ choice: key }) }, swatch, label);
     button.dataset.key = key;
     sceneGrid.append(button);
 }
-function setTheme(light) {
-    document.documentElement.classList.toggle("light", light);
-    lightSwitch.textContent = light ? "Chuyển sang nền tối" : "Chuyển sang nền sáng";
-    localStorage.setItem("theme", light ? "light" : "dark");
-}
-lightSwitch.onclick = () => setTheme(!document.documentElement.classList.contains("light"));
+lightSwitch.onclick = () => requestTheme({ light: !sharedTheme.light });
 $("themeBtn").replaceChildren(icon("palette"));
 $("themeBtn").setAttribute("aria-haspopup", "dialog");
-$("themeBtn").onclick = () => sceneDialog.showModal();
-setTheme(localStorage.getItem("theme") === "light");
-const restoreScene = () => applyScene(localStorage.getItem("roomScene") || "default");
-reducedMotion.addEventListener?.("change", restoreScene);
-restoreScene();
-
+$("themeBtn").onclick = () => { if (isAdmin) sceneDialog.showModal(); };
+socket.on("roomTheme", theme => {
+    const previous = sharedTheme;
+    sharedTheme = RoomTheme.restore(theme);
+    applyScene();
+    if (isAdmin && previous.effect !== sharedTheme.effect && previous.key === sharedTheme.key)
+        toast(AMBIENCE_LABELS[sharedTheme.effect]);
+});
+reducedMotion.addEventListener?.("change", applyScene);
 
 // ---------- Chế độ nghe nhạc: thu nhỏ video, tắt nền mờ (chỉ trên máy này) ----------
 function setCompact(on) {
@@ -3385,6 +3371,8 @@ document.body.append(el("script", { src: "https://www.youtube.com/iframe_api" })
 // ---------- Bảng điều khiển Admin ----------
 
 function applyAdminRole() {
+    $("themeBtn").hidden = $("ambienceBtn").hidden = !isAdmin;
+    if (!isAdmin && sceneDialog.open) sceneDialog.close();
     $("clearChatBtn").hidden = !isAdmin;
     $("unpinBtn").hidden = !isAdmin;
     $("adminTab").hidden = !isAdmin;

@@ -252,3 +252,45 @@ test('room log restores at most 50 public events', () => {
     assert.equal(rows[0].at,2);
     assert.deepEqual(Object.keys(rows.at(-1)).sort(),['at','kind','name']);
 });
+
+test('only admin changes the shared scene, lighting and effects; rejoin and restore keep them', async () => {
+    let saved;
+    const {a,b,user,room}=fixture({saveRoom:state=>saved=structuredClone(state)});
+    const initial = b.inbox.roomTheme;
+    assert.deepEqual(initial,{choice:'default', key:'default',light:false,effect:'off'});
+    for (const change of [{choice:'tet'},{light:true},{effect:'rain'}]) {
+        await b.events.adminTheme(change);
+        assert.match(b.inbox.problem,/Admin/);
+        assert.deepEqual(room.theme,initial);
+    }
+    for (const change of [{choice:'invalid'},{light:'false'},{effect:'invalid'}]) await a.events.adminTheme(change);
+    assert.deepEqual(room.theme,initial);
+    await a.events.adminTheme({choice:'tet'});
+    await a.events.adminTheme({light:true});
+    await a.events.adminTheme({effect:'stars'});
+    const expected = {choice:'tet',key:'tet',light:true,effect:'stars'};
+    assert.deepEqual(b.inbox.roomTheme,expected);
+    assert.deepEqual(a.inbox.roomTheme,expected);
+    assert.deepEqual(user('late').inbox.roomTheme,expected);
+    b.events.join({token:b.token,clientId:'bob'});
+    assert.deepEqual(b.inbox.roomTheme,expected);
+    const restored = new Room();
+    restored.restore(saved);
+    assert.deepEqual(restored.theme,expected);
+    restored.restore({...saved, theme:undefined});
+    assert.deepEqual(restored.theme,initial);
+});
+
+test('auto uses admin mood only and sends the resolved scene to everyone', async () => {
+    const {a,b,user}=fixture();
+    await a.events.status('🎧 Đang chill');
+    await a.events.adminTheme({choice:'auto'});
+    assert.equal(b.inbox.roomTheme.key,'stars');
+    await b.events.status('💻 Đang làm việc');
+    assert.equal(a.inbox.roomTheme.key,'stars');
+    await a.events.status('😴 Buồn ngủ');
+    assert.deepEqual(b.inbox.roomTheme,{choice:'auto',key:'snow',light:false,effect:'snow'});
+    assert.deepEqual(user('later').inbox.roomTheme,b.inbox.roomTheme);
+    await a.events.status('khác');
+    assert.equal(b.inbox.roomTheme.key,'default');
+});

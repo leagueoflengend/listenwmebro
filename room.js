@@ -7,9 +7,12 @@ const FADE_SECONDS = 1.5;       // chuyển bài giữa chừng: chừa chừng 
 
 const publicItem = ({ by, ...item }) => item;
 
+const RoomTheme = require('./public/room-theme');
+
 class Room {
     constructor(now = Date.now) {
         this.now = now;
+        this.theme = RoomTheme.restore();
         this.queue = [];
         this.current = null;
         this.loop = true;        // bài phát xong được đẩy xuống cuối hàng đợi
@@ -37,12 +40,13 @@ class Room {
     // Những gì cần lưu để khôi phục sau khi server khởi động lại
     snapshot() {
         const { queue, current, loop, turn, nextUid, recent } = this;
-        return { queue, current, loop, turn, nextUid, recent, time: Math.max(0, this.position()) };
+        return { queue, current, loop, turn, nextUid, recent, theme: this.theme, time: Math.max(0, this.position()) };
     }
 
     // Khôi phục ở trạng thái tạm dừng, để nhạc không tự chạy khi chưa ai nghe
     restore(saved) {
         if (!Array.isArray(saved?.queue)) return;
+        this.theme = RoomTheme.restore(saved.theme);
         this.queue = saved.queue.slice(0, MAX_QUEUE);
         this.current = saved.current || null;
         this.loop = Boolean(saved.loop);
