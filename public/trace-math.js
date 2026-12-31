@@ -44,6 +44,60 @@
         const weight=amount*(1-best/(radius*radius));
         return [x+(tx-x)*weight, y+(ty-y)*weight];
     }
-    if (typeof module !== "undefined") module.exports={edges,attract};
-    else window.TraceMath={edges,attract};
+    // Nối các điểm biên lân cận theo hướng đang đi. Giữ đường dài, bỏ nhiễu vụn.
+    function contours(mask, n) {
+        const left = mask.slice(), paths = [];
+        function walk(start) {
+            const points = [];
+            let i = start, dx = 0, dy = 0;
+            for (;;) {
+                const x = i % n, y = Math.floor(i/n);
+                let best = Infinity, next = -1;
+                for (let v=-2; v<=2; v++) for (let u=-2; u<=2; u++) {
+                    if (x+u<0 || x+u>=n || y+v<0 || y+v>=n) continue;
+                    const j = i+v*n+u;
+                    if (!left[j]) continue;
+                    const distance = u*u+v*v;
+                    const score = distance - .45*(dx*u + dy*v);
+                    if (distance<=5 && score<best) { best=score; next=j; }
+                }
+                if (next<0) return points;
+                dx = next%n-x;
+                dy = Math.floor(next/n)-y;
+                left[next]=0;
+                points.push(next);
+                i=next;
+            }
+        }
+        for (let i=0; i<left.length; i++) {
+            if (!left[i]) continue;
+            left[i]=0;
+            const line=walk(i).reverse().concat(i,walk(i));
+            if (line.length>=9) paths.push(line);
+        }
+        // Chặn thời gian vẽ quá dài với ảnh nhiều chi tiết. Các đoạn nối chung một đầu mút.
+        const strokes=[];
+        paths.sort((a,b)=>b.length-a.length);
+        for (const line of paths.slice(0,220)) {
+            let p=[];
+            for (let k=0; k<line.length; k+=2) {
+                const i=line[k];
+                p.push(i%n+.5,Math.floor(i/n)+.5);
+                if (p.length>=54) {
+                    strokes.push(p);
+                    if (strokes.length>=400) return strokes;
+                    p=p.slice(-2);
+                }
+            }
+            if (line.length%2===0) {
+                const i=line.at(-1);
+                p.push(i%n+.5,Math.floor(i/n)+.5);
+            }
+            if (p.length>2) strokes.push(p);
+            if (strokes.length>=400) break;
+        }
+        return strokes;
+    }
+    if (typeof module !== "undefined") module.exports={edges,attract,contours};
+    else window.TraceMath={edges,attract,contours};
 })();

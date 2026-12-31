@@ -20,3 +20,18 @@ test('snap moves only nearby points with bounded strength', () => {
     assert.deepEqual(attract(mask,32,11.5,16.5,8,.5),[13,16.5]);
     assert.deepEqual(attract(mask,32,-12,60,8,1),[-12,60]);
 });
+
+test('photo contours keep connected lines, skip isolated noise and limit batches', () => {
+    const {contours}=require('../public/trace-math');
+    const mask=new Uint8Array(480*480);
+    mask[7]=1;
+    assert.deepEqual(contours(mask,480),[]);
+    mask.fill(1,480,960);
+    const list=contours(mask,480);
+    assert.ok(list.length>1);
+    list.forEach((p,i)=>{
+        assert.ok(p.length<=54 && p.length%2===0);
+        if(i) assert.deepEqual(p.slice(0,2),list[i-1].slice(-2));
+    });
+    assert.equal(mask[480],1);
+});

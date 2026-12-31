@@ -624,6 +624,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             return false;
         };
         on('drawStart', (raw, name, user) => {
+            if (raw.auto && (!user.isAdmin || guessing)) return;
             if (drawLimit.full() || !canDraw(user)) return;
             drawLimit.hit();
             const stroke = paper().start(userKey(user), raw);
@@ -633,7 +634,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             }
             if (!stroke) return;
             markDrawn();
-            toDrawers('drawStroke', { ...stroke, name }, socket.id);
+            // Với nét tự vẽ, máy gửi cũng chỉ hiển thị khi bảng chung đã nhận.
+            toDrawers('drawStroke', { ...stroke, name }, raw.auto ? null : socket.id);
         });
         on('drawPoints', (raw, name, user) => {
             if (drawLimit.full() || !drawers.has(socket.id) || (guessing && !guessing.game.canDraw(userKey(user)))) return;

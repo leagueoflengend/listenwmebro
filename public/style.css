@@ -2111,3 +2111,6 @@ body.draw-open .pet-yard *, body.draw-open .eq span { animation-play-state: paus
 #traceOptions input[type=range] { flex: 1; min-width: 0; width: 100%; }
 #traceOptions label { gap: 12px; white-space: nowrap; }
 #snapValue { color: var(--accent); font-variant-numeric: tabular-nums; }
+#autoProgress progress { width:100%; accent-color:var(--accent); height:10px; }
+#autoCount { flex:1; font-variant-numeric:tabular-nums; }
+#autoProgress .draw-row { flex-wrap:wrap; }

@@ -325,3 +325,19 @@ test('drawing guides go only to admin sockets, including after promotion', async
     assert.equal(b.inbox.adminRole,false);
     assert.equal(second.inbox.adminDrawGuides,undefined);
 });
+
+test('photo strokes require an admin on the shared board and are echoed without source metadata', async()=>{
+    const {a,b}=fixture();
+    await a.events.drawGet();
+    await b.events.drawGet();
+    const raw={auto:true,id:'photo_001',c:'#111111',w:2,p:[1,2,3,4]};
+    await b.events.drawStart(raw);
+    assert.equal(a.inbox.drawStroke,undefined);
+    await a.events.drawStart(raw);
+    assert.deepEqual(b.inbox.drawStroke,a.inbox.drawStroke);
+    assert.equal(b.inbox.drawStroke.auto,undefined);
+    assert.deepEqual(b.inbox.drawStroke.p,raw.p);
+    await a.events.guessStart({rounds:2});
+    await a.events.drawStart({...raw,id:'photo_002'});
+    assert.equal(b.inbox.drawStroke.id,raw.id);
+});
