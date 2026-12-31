@@ -58,6 +58,7 @@ function limiter(limit, windowMs) {
 }
 
 function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', loveSince = '', gifSearch = null,
+    savedPresence = [], savePresence = () => {}, scheduleLeave = (fn, ms) => setTimeout(fn, ms).unref(),
     savedMessages = [], savedFavorites = [], saveMessage = () => {}, updateMessage, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {},
     savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), shots = createPhotos(), push = null, savedBoard = null, saveBoard = () => {}, now = Date.now }) {
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
@@ -138,6 +139,23 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const view = adminView();
         for (const [id, u] of users) if (u.isAdmin) io.to(id).emit('adminState', view);
     };
+    const presence = require('./presence').createPresence({
+        now, saved: savedPresence, save: savePresence, schedule: scheduleLeave,
+        publish(event) {
+            joined().emit('notice', event.name + ' đã rời phòng', event);
+            sendActivity();
+        }
+    });
+    const inviteTimes = new Map();
+    function sendActivity() {
+        const live = new Map();
+        for (const u of users.values()) {
+            const key = userKey(u), prior = live.get(key);
+            live.set(key, { name: u.name, avatar: u.avatar, status: u.status || prior?.status,
+                away: Boolean(u.away && prior?.away !== false) });
+        }
+        joined().emit('roomActivity', { people: presence.roster(live), at: now() });
+    }
     const sendUsers = () => {
         syncPlanets(true);
         // Group public presence by account. Admin controls still address individual sockets.
@@ -152,6 +170,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             });
         }
         joined().emit('users', [...roster.values()]);
+        sendActivity();
         sendAdmin();
     };
     const persist = () => { syncPlanets(); saveRoom(room.snapshot()); };
@@ -539,11 +558,17 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 syncPlanets(true);
                 return socket.emit('joinError', 'Bạn đã bị Admin chặn khỏi phòng ⛔');
             }
-            const firstSession = isNew && (!user.account || !accountOnline(user.account));
+            const previous = users.get(socket.id);
+            if (previous && userKey(previous) !== userKey(user)) {
+                users.delete(socket.id);
+                if (![...users.values()].some(u => userKey(u) === userKey(previous))) presence.leave(userKey(previous), previous, true);
+            }
+            const firstSession = presence.enter(userKey(user), user);
             if (user.account && firstSession && now() - (lastSeen.get(user.account) ?? -Infinity) > 5 * 60 * 1000) arrivals.set(user.account, now());
             users.set(socket.id, user);
             socket.join('room');
             socket.emit('joined', { isAdmin, account });
+            socket.emit('roomActivityLog', presence.history);
             socket.emit('roomLock', locked);
             socket.emit('garden', gardenView(user));
             sendUsers();
@@ -557,7 +582,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('game', games.viewGame(game, clientId));
             socket.emit('drawPeople', drawPeople());
             if (petAsk) socket.emit('petAsk', { petId: petAsk.petId, name: petAsk.name, song: petAsk.song });
-            if (firstSession) socket.to('room').emit('notice', `${name} vừa vào phòng`, { kind: 'join', at: now() });
+            if (firstSession) socket.to('room').emit('notice', `${name} vừa vào phòng`, firstSession);
         });
 
         // ---------- Bảng vẽ chung ----------
@@ -1084,6 +1109,32 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             return true;
         };
 
+        on('roomAway', (away, _, user) => {
+            if (typeof away !== 'boolean' || Boolean(user.away) === away) return;
+            user.away = away;
+            sendActivity();
+        });
+        on('invitePartner', async (_, name, user) => {
+            if (!needAccount(user)) return;
+            const to = planets.partnerOf(user.account);
+            const reply = text => socket.emit('inviteResult', text);
+            if (!to) return reply('Ghép đôi ở Điểm danh → Hành tinh trước nhé.');
+            if (presence.has('acc:' + to)) return reply('Người ấy đang trong phòng hoặc đang kết nối lại.');
+            if (!push?.accounts().includes(to)) return reply('Người ấy chưa bật thông báo trên thiết bị.');
+            const time = now(), remaining = 300000 - (time - (inviteTimes.get(user.account) ?? -Infinity));
+            if (remaining > 0) return reply('Có thể mời lại sau ' + Math.ceil(remaining / 1000) + ' giây.');
+            inviteTimes.set(user.account, time);
+            try {
+                const results = await push.send(to, {
+                    title: name + ' mời bạn nghe nhạc 🎧',
+                    body: room.playing && room.current ? 'Đang nghe: ' + room.current.title : 'Vào phòng nghe cùng mình nhé!',
+                    tag: 'partner-invite', url: '/'
+                }, 300);
+                if (results.some(Boolean)) return reply('Đã gửi lời mời đến ' + accounts.displayName(to) + '.');
+            } catch { /* Dịch vụ thông báo không phản hồi */ }
+            reply('Không gửi được lời mời. Thử lại sau 5 phút nhé.');
+        });
+
         on('planetAction', (raw, _, user) => {
             if (!needAccount(user) || petBusy()) return;
             syncPlanets();
@@ -1288,6 +1339,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             io.to(sid).emit('kicked', reason);
             s?.leave?.('room');
             s?.disconnect?.(true);
+            if (u && ![...users.values()].some(other => userKey(other) === userKey(u))) presence.leave(userKey(u), u, true);
             return u;
         };
 
@@ -1532,12 +1584,12 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const user = users.get(socket.id);
             if (!user) return;
             users.delete(socket.id);
-            if (user.account) lastSeen.set(user.account, now());
+            if (![...users.values()].some(other => userKey(other) === userKey(user))) {
+                if (user.account) lastSeen.set(user.account, now());
+                presence.leave(userKey(user), user);
+            }
             socket.to('room').emit('typing', { name: user.name, typing: false });
             sendUsers();
-            if (!user.account || !accountOnline(user.account)) {
-                socket.to('room').emit('notice', `${user.name} đã rời phòng`, { kind: 'leave', at: now() });
-            }
         });
     });
 

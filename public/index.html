@@ -54,7 +54,7 @@
                 <div id="offline" class="offline" hidden>Đang kết nối lại…</div>
                 <div class="online" id="online">
                     <div id="avatars" class="avatars"></div>
-                    <span id="userCount" class="muted">0 online</span>
+                    <button id="userCount" type="button" aria-haspopup="dialog" aria-controls="activityDialog" title="Xem hoạt động và mời người ấy">0 online</button>
                     <div id="moodChips" class="mood-chips"></div>
                 </div>
                 <button id="myAvatarBtn" class="my-avatar" type="button" title="Đổi avatar" aria-label="Đổi avatar"></button>
@@ -303,6 +303,17 @@
     </div>
     <div id="lockBar" class="lock-bar small" hidden>🔒 Admin đang khoá điều khiển nhạc · bạn vẫn nghe và chat bình thường</div>
 
+    <dialog id="activityDialog" aria-labelledby="activityTitle">
+        <div class="activity-heading">
+            <h2 id="activityTitle">Hoạt động phòng</h2>
+            <form method="dialog"><button class="icon-btn" aria-label="Đóng" autofocus>✕</button></form>
+        </div>
+        <div id="activityPeople"></div>
+        <button type="button" class="btn primary" id="invitePartner">Mời người ấy nghe nhạc</button>
+        <p id="inviteFeedback" class="muted" role="status"></p>
+        <h3>Ra vào gần đây</h3>
+        <div id="activityLog"></div>
+    </dialog>
     <div class="toasts" aria-live="polite">
         <div id="presenceAlerts"></div>
         <div id="toasts"></div>

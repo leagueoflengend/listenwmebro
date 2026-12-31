@@ -216,6 +216,6 @@ function createPlanets(garden, displayName) {
         garden.planetArchive.push({ ...w, removedAt: time });
         return { pair: w.pair };
     }
-    return { view, sync, act, mark, list, unpair };
+    return { view, sync, act, mark, list, unpair, partnerOf: who => find(who)?.pair.find(u => u !== who) };
 }
 module.exports = { createPlanets };

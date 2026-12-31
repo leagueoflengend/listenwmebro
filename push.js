@@ -42,10 +42,12 @@ function createPush(saved, { save = () => {}, contact = 'mailto:admin@example.co
             await deliver(sub, JSON.stringify(message), {
                 vapidDetails: { subject: contact, ...data.keys }, TTL: ttl, urgency: 'high', timeout: 8000
             });
+            return true;
         } catch (e) {
             // Máy đã tắt thông báo hoặc gỡ app thì bỏ khỏi danh sách
             if (e.statusCode === 404 || e.statusCode === 410) { if (remove(sub.endpoint)) save(data); }
             else console.error('Không gửi được thông báo:', e.statusCode || e.message);
+            return false;
         }
     }
 

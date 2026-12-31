@@ -291,7 +291,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("mess
 function pushCard() {
     if (!myAccount || !pushKey) return null;
     const on = pushOn();
-    let text = on ? "Đang bật trên máy này" : "Báo khi người kia vào phòng, nhắc tưới cây khi sắp mất chuỗi";
+    let text = on ? "Đang bật trên máy này" : "Nhận lời mời nghe nhạc, báo khi người kia vào phòng và nhắc tưới cây";
     let action = el("button", { type: "button", className: `btn ${on ? "ghost" : "primary"} small`, onclick: togglePush }, on ? "Tắt" : "Bật");
     if (!pushReady()) {
         action = null;
@@ -1323,6 +1323,10 @@ document.addEventListener("visibilitychange", () => {
 
 socket.on("notice", (text, info) => {
     if (info?.kind === "join" || info?.kind === "leave") {
+        if (info.name) {
+            roomLog = [...roomLog, info].slice(-50);
+            if (activityDialog.open) renderRoomLog();
+        }
         const time = new Date(info.at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
         const symbol = info.kind === "join" ? "↪" : "↩";
         const box = $("presenceAlerts");
@@ -1339,8 +1343,76 @@ socket.on("notice", (text, info) => {
 });
 socket.on("problem", text => toast(text, "error"));
 
+const activityDialog = $("activityDialog");
+let roomPeople = [], roomLog = [], roomClockOffset = 0, activityRefresh;
+function renderRoomPeople() {
+    const time = Date.now() + roomClockOffset;
+    $("activityPeople").replaceChildren(...roomPeople.map(person => {
+        const minutes = Math.max(0, Math.floor((time - person.since) / 60000));
+        const duration = minutes >= 60 ? Math.floor(minutes / 60) + " giờ " + minutes % 60 + " phút"
+            : minutes ? minutes + " phút" : "dưới 1 phút";
+        const state = { online: "Đang xem phòng", away: "Ở tab khác", reconnecting: "Đang kết nối lại" }[person.state];
+        return el("div", { className: "activity-person state-" + person.state }, avatar(person.name, person.avatar),
+            el("div", {}, el("strong", {}, person.name), person.status ? " · " + person.status : "",
+                el("div", { className: "muted" }, state + " · " + duration)));
+    }));
+}
+function renderRoomLog() {
+    $("activityLog").replaceChildren(...roomLog.slice().reverse().map(event => {
+        const entered = event.kind === "join";
+        const time = new Date(event.at).toLocaleString("vi-VN", {
+            day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
+        });
+        return el("div", { className: "activity-event" },
+            el("span", { className: entered ? "entered" : "departed", ariaHidden: "true" }, entered ? "↪" : "↩"),
+            el("span", {}, el("strong", {}, event.name), entered ? " vào phòng" : " rời phòng"),
+            el("time", { className: "muted" }, time));
+    }));
+}
+function refreshInvite() {
+    const partner = gardenState?.planet?.partner;
+    $("invitePartner").disabled = !partner || !socket.connected;
+    $("invitePartner").textContent = partner ? "Mời " + partner + " nghe nhạc" : "Mời người ấy nghe nhạc";
+    $("inviteFeedback").textContent = !myAccount ? "Đăng nhập để mời người ấy."
+        : !partner ? "Ghép đôi ở Điểm danh → Hành tinh để gửi lời mời."
+        : "Gửi thông báo đến thiết bị của người ấy khi họ vắng mặt.";
+}
+$("userCount").onclick = () => {
+    renderRoomPeople();
+    renderRoomLog();
+    refreshInvite();
+    activityDialog.showModal();
+    activityRefresh = setInterval(renderRoomPeople, 15000);
+};
+activityDialog.onclose = () => clearInterval(activityRefresh);
+$("invitePartner").onclick = () => {
+    if (!socket.connected) return;
+    $("invitePartner").disabled = true;
+    $("inviteFeedback").textContent = "Đang gửi lời mời…";
+    socket.emit("invitePartner");
+};
+socket.on("inviteResult", text => {
+    $("invitePartner").disabled = false;
+    $("inviteFeedback").textContent = text;
+    if (!activityDialog.open) toast(text);
+});
+socket.on("roomActivityLog", list => {
+    roomLog = list;
+    if (activityDialog.open) renderRoomLog();
+});
+socket.on("roomActivity", ({ people, at }) => {
+    roomPeople = people;
+    roomClockOffset = at - Date.now();
+    if (activityDialog.open) renderRoomPeople();
+});
+socket.on("disconnect", () => activityDialog.close());
+socket.on("joined", () => { if (document.hidden) socket.emit("roomAway", true); });
+document.addEventListener("visibilitychange", () => {
+    if (socket.connected) socket.emit("roomAway", document.hidden);
+});
+
 socket.on("users", list => {
-    $("userCount").textContent = `${list.length} online`;
+    $("userCount").textContent = list.length + " online";
     $("online").title = list.map(u => `${u.isAdmin ? "👑 " : ""}${u.name}${u.status ? ` (${u.status})` : ""}`).join(", ");
     const shown = list.slice(0, 5).map(u => avatar(u.status ? `${u.name} · ${u.status}` : u.name, u.avatar));
     if (list.length > 5) shown.push(el("div", { className: "avatar" }, `+${list.length - 5}`));
@@ -1933,7 +2005,9 @@ socket.on("garden", view => {
         diaryPick = diaryLoadedFor;
         calMonth = diaryPick.slice(0, 7);
     }
+    const partnerChanged = gardenState?.planet?.partner !== view.planet?.partner;
     gardenState = view;
+    if (activityDialog.open && partnerChanged) refreshInvite();
     if (testsChanged && !$("tab-admin").hidden) renderAdmin();
     $("gardenDot").hidden = !myAccount || view.checkedIn;
     renderCheckin({ justWatered, grew });
@@ -3518,6 +3592,7 @@ socket.on("planetState", planet => {
     if (!gardenState || !myAccount) return;
     const previous = gardenState.planet;
     gardenState.planet = planet;
+    if (activityDialog.open && previous?.partner !== planet.partner) refreshInvite();
     if (planet.candidates?.some(c => c.waiting) && !previous?.candidates?.some(c => c.waiting))
         toast("🪐 Có người chờ ghép đôi ở Điểm danh → Hành tinh");
     if (ckTab === "planet") renderCheckin();

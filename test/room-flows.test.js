@@ -36,7 +36,8 @@ function fixture(options={}) {
 }
 
 test('duplicate account tabs keep one presence, one arrival and one departure', async()=>{
-    const {a,b,user}=fixture();
+    let finish;
+    const {a,b,user}=fixture({scheduleLeave(fn, ms) { assert.equal(ms,8000); finish=fn; return {}; }});
     assert.equal(a.inbox.notice, 'bob vừa vào phòng');
     assert.equal(a.inbox.noticeInfo.kind, 'join');
     assert.ok(Number.isFinite(a.inbox.noticeInfo.at));
@@ -52,6 +53,10 @@ test('duplicate account tabs keep one presence, one arrival and one departure', 
     assert.equal(b.inbox.notice,previous);
     a.events.disconnect();
     assert.equal(b.inbox.users.length,1);
+    assert.equal(b.inbox.notice,previous);
+    assert.equal(b.inbox.roomActivity.people[0].state,'reconnecting');
+    finish();
+    assert.equal(b.inbox.roomActivity.people.length,1);
     assert.equal(b.inbox.notice, 'alice đã rời phòng');
     assert.equal(b.inbox.noticeInfo.kind, 'leave');
     assert.ok(Number.isFinite(b.inbox.noticeInfo.at));
@@ -187,4 +192,63 @@ test('store queues the right chat id and a snapshot of likes for the guarded wri
     await Promise.all([first,store.updateMessage(msg,-2)]);
     assert.deepEqual(calls.map(c=>[c[0],c[4],c[5],JSON.parse(c[6]).likes.length]),
         [['EVAL',-2,'item',1],['EVAL',-2,'item',0]]);
+});
+
+test('refresh preserves the session and log, visibility follows all tabs', async () => {
+    let time = 100000, finish, log;
+    const {a,b,user} = fixture({now:()=>time, savePresence:rows=>log=rows,
+        scheduleLeave(fn) { finish=fn; return {}; }});
+    await a.events.roomAway(true);
+    assert.equal(b.inbox.roomActivity.people[0].state,'away');
+    a.events.disconnect();
+    time += 3000;
+    const back = user('reloaded',false,a);
+    finish();
+    assert.equal(b.inbox.notice,undefined);
+    assert.equal(b.inbox.roomActivity.people[0].since,100000);
+    assert.equal(b.inbox.roomActivity.people[0].state,'online');
+    assert.deepEqual(back.inbox.roomActivityLog,log);
+    assert.equal(log.length,2);
+    const tab = user('tab',false,a);
+    await tab.events.roomAway(true);
+    assert.equal(b.inbox.roomActivity.people[0].state,'online');
+    await back.events.roomAway(true);
+    assert.equal(b.inbox.roomActivity.people[0].state,'away');
+});
+
+test('only a paired offline partner gets an invitation, rate limited across tabs', async () => {
+    let finish, time=100000;
+    const sent=[];
+    const {a,b,user}=fixture({now:()=>time, scheduleLeave(fn){finish=fn;return {};},
+        push:{accounts:()=>['alice','bob'],send:async (...args)=>{sent.push(args);return [true];}}});
+    await a.events.invitePartner();
+    assert.match(a.inbox.inviteResult,/Ghép đôi/);
+    await a.events.planetAction({action:'pair',id:'bob'});
+    await b.events.planetAction({action:'pair',id:'alice'});
+    await a.events.invitePartner();
+    assert.match(a.inbox.inviteResult,/trong phòng/);
+    b.events.disconnect();
+    await a.events.invitePartner();
+    assert.equal(sent.length,0);
+    time+=8000;
+    finish();
+    await a.events.invitePartner({to:'alice'});
+    assert.equal(sent[0][0],'bob');
+    assert.equal(sent[0][2],300);
+    assert.match(a.inbox.inviteResult,/Đã gửi/);
+    const tab=user('other',false,a);
+    await tab.events.invitePartner();
+    assert.equal(sent.length,1);
+    time+=300000;
+    await tab.events.invitePartner();
+    assert.equal(sent.length,2);
+});
+
+test('room log restores at most 50 public events', () => {
+    const savedPresence=Array.from({length:50},(_,at)=>({name:'An',kind:'leave',at}));
+    const {b}=fixture({savedPresence});
+    const rows=b.inbox.roomActivityLog;
+    assert.equal(rows.length,50);
+    assert.equal(rows[0].at,2);
+    assert.deepEqual(Object.keys(rows.at(-1)).sort(),['at','kind','name']);
 });

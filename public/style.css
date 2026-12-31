@@ -2030,3 +2030,29 @@ body.draw-open .pet-yard *, body.draw-open .eq span { animation-play-state: paus
 #replyText { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #cancelReply { flex: none; width: 34px; height: 34px; }
 @media (pointer: coarse) { #messages .msg-act { min-height: 38px; min-width: 38px; } }
+
+/* Danh sách người trong phòng và lịch sử ra vào */
+#userCount { color: var(--text); background: var(--accent-soft); border: 1px solid var(--line); border-radius: 20px; padding: 7px 10px; cursor: pointer; font: inherit; font-size: 13px; white-space: nowrap; }
+#userCount::after { content: " ⌄"; }
+#activityDialog {
+    width: min(430px, 94vw); max-height: 84dvh; margin: auto; padding: 20px;
+    background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 22px; box-shadow: 0 24px 90px #0005; overflow-wrap: anywhere;
+}
+#activityDialog::backdrop { background: #090a1aba; }
+.activity-heading, .activity-person, .activity-event { display: flex; align-items: center; gap: 12px; }
+.activity-heading { justify-content: space-between; margin-bottom: 12px; }
+.activity-heading h2 { font-size: 20px; margin: 0; }
+#activityDialog h3 { font-size: 15px; margin: 20px 0 6px; }
+.activity-person { padding: 9px 0; font-size: 14px; }
+.activity-person .muted, #inviteFeedback { font-size: 13px; margin: 4px 0 0; line-height: 1.5; }
+.activity-person .avatar { flex-shrink: 0; outline: 2px solid #37c99e; outline-offset: 2px; }
+.activity-person.state-away .avatar { outline-color: var(--muted); }
+.activity-person.state-reconnecting .avatar { outline-color: #f6ac57; }
+#invitePartner { margin: 14px 0 4px; width: 100%; white-space: normal; }
+#invitePartner:disabled { opacity: .6; }
+#activityLog { max-height: 32dvh; overflow-y: auto; }
+.activity-event { padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; gap: 8px; }
+.activity-event time { margin-left: auto; white-space: nowrap; font-size: 12px; }
+.activity-event .entered, .activity-event .departed { font-size: 18px; text-align: center; background: #29243e; width: 26px; flex-shrink: 0; border-radius: 8px; color: #63ebc0; }
+.activity-event .departed { color: #ffbc85; }
