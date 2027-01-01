@@ -19,7 +19,7 @@ function fixture(options={}) {
             saved[saved.length + offset] = structuredClone(m);
         },
         saveMessage:m => saved.push(structuredClone(m)), replaceMessages:ms => { saved = structuredClone(ms); } });
-    function user(id, admin = false, existing) {
+    function user(id, admin = false, existing, waiting = false) {
         const events = {}, inbox = {};
         const s = { id, on(k,f) { events[k]=f; }, join(){ this.inRoom=true; }, to: k=>broadcast(k,id),
             emit(k,v,info){ inbox[k]=structuredClone(v); if (k === 'notice') inbox.noticeInfo = info; } };
@@ -28,7 +28,7 @@ function fixture(options={}) {
         if (!existing) events.register({ username:id, password:'local-pass' });
         const token = existing?.token || inbox.authResult.token;
         events.join({ token, clientId:id, adminPassword:admin?'local-admin':'' });
-        assert.equal(inbox.joined.account.username,existing?.inbox.joined.account.username || id);
+        if (!waiting) assert.equal(inbox.joined.account.username,existing?.inbox.joined.account.username || id);
         return { events, inbox, token };
     }
     const a=user('alice',true), b=user('bob');
@@ -381,4 +381,158 @@ test('friends mode filters old pages and photos, only admin can share and restor
     assert.deepEqual(c.inbox.garden.diary,[]);
     assert.deepEqual(b.inbox.garden.diary.map(e=>e.note),['Bob']);
     assert.deepEqual(a.inbox.garden.diary.map(e=>e.note),['Alice','old']);
+});
+
+test('owner controls the gate and switches while a helper can admit but cannot promote or edit balances',async()=>{
+    const {a,b,user}=fixture();
+    await a.events.adminPromote({sid:'bob',on:true});
+    const c=user('carol');
+    await b.events.adminPromote({sid:'carol',on:true});
+    assert.equal(c.inbox.adminRole,undefined);
+    await b.events.adminKick({sid:'alice'});
+    assert.equal(a.inbox.kicked,undefined);
+    await b.events.adminGive({to:'bob',coins:200});
+    await b.events.pro({action:'asset',kind:'coins',key:'bob',previous:0,value:200});
+    assert.equal(b.inbox.garden.wallet.coins,0);
+    assert.equal(b.inbox.proState.accounts,undefined);
+    await a.events.pro({action:'options',key:'gate',value:true});
+    const d=user('dan',false,null,true);
+    assert.equal(d.inbox.joined,undefined);
+    assert.equal(d.inbox.garden,undefined);
+    assert.ok(d.inbox.waitingApproval);
+    await c.events.pro({action:'admit',sid:'dan',ok:true});
+    assert.equal(d.inbox.joined,undefined);
+    await b.events.pro({action:'admit',sid:'dan',ok:true});
+    assert.equal(d.inbox.joined.account.username,'dan');
+    assert.equal(d.inbox.joined.owner,false);
+    for(const [key,event] of [['diary','diarySave'],['chat','chat'],['game','gameCreate'],['draw','drawGet']]){
+        await a.events.pro({action:'options',key,value:false});
+        await c.events[event]({});
+        assert.match(c.inbox.problem,/tắt/);
+    }
+    await a.events.pro({action:'undo',id:a.inbox.proState.log[0].id});
+    assert.equal(b.inbox.roomOptions.draw,true);
+});
+
+test('admin purchase rollback checks conflicts and restores only affected assets',async()=>{
+    const {a,b}=fixture();
+    await a.events.adminGive({to:'bob',coins:400});
+    await b.events.shopBuy({item:'cat',name:'Miu'});
+    const purchase=a.inbox.proState.log[0];
+    assert.equal(purchase.canUndo,true);
+    const pet=a.inbox.proState.accounts.find(x=>x.key==='bob').pets[0];
+    assert.equal(pet.name,'Miu');
+    const extra={action:'asset',key:'bob',pet:pet.id};
+    await a.events.pro({...extra,kind:'level',value:2});
+    const level=a.inbox.proState.log[0];
+    await a.events.pro({...extra,kind:'wear',item:'hat',add:true});
+    const hat=a.inbox.proState.log[0];
+    await a.events.pro({action:'undo',id:purchase.id});
+    assert.match(a.inbox.problem,/đã đổi/);
+    for(const id of [hat.id,level.id,purchase.id]) await a.events.pro({action:'undo',id});
+    assert.equal(b.inbox.garden.pets.length,0);
+    assert.equal(b.inbox.garden.wallet.coins,400);
+    await a.events.pro({action:'asset',kind:'coins',key:'bob',previous:400,value:254});
+    assert.equal(b.inbox.garden.wallet.coins,254);
+    await a.events.pro({action:'asset',kind:'coins',key:'bob',previous:400,value:0});
+    assert.equal(b.inbox.garden.wallet.coins,254);
+});
+
+test('backups swap board and garden separately without rolling back diaries',async()=>{
+    let stored;
+    const {a,b}=fixture({saveBackup:s=>stored=structuredClone(s)});
+    const backup=type=>a.events.pro({action:'backup',type});
+    const restore=type=>a.events.pro({action:'restore',type,id:stored[type].id,current:a.inbox.proState.current[type]});
+    await a.events.adminGive({to:'bob',coins:254});
+    await backup('assets');
+    await b.events.diarySave({note:'new diary'});
+    await a.events.adminGive({to:'bob',coins:100});
+    await restore('assets');
+    assert.equal(b.inbox.garden.wallet.coins,254);
+    assert.equal(b.inbox.garden.diary[0].note,'new diary');
+    assert.equal(stored.assets.data.diary,undefined);
+    await restore('assets');
+    assert.equal(b.inbox.garden.wallet.coins,354);
+    await b.events.drawGet();
+    const stroke={id:'manual_001',c:'#123456',w:2,p:[1,2,3,4]};
+    await b.events.drawStart(stroke);
+    await backup('board');
+    await b.events.drawStart({...stroke,id:'manual_002'});
+    await a.events.pro({action:'stroke',id:stroke.id});
+    assert.equal(b.inbox.drawState.strokes[0].id,'manual_002');
+    await a.events.pro({action:'undo',id:a.inbox.proState.log[0].id});
+    assert.equal(b.inbox.drawState.strokes.length,2);
+    await restore('board');
+    assert.equal(b.inbox.drawState.strokes.length,1);
+    assert.equal(b.inbox.drawState.strokes[0].id,stroke.id);
+    await restore('board');
+    assert.equal(b.inbox.drawState.strokes.length,2);
+});
+
+test('timed party, gift codes and boosts use server time and pay once across sessions',async()=>{
+    let time=Date.now();
+    const {a,b,user}=fixture({now:()=>time});
+    const tab=user('bob2',false,b);
+    await a.events.pro({action:'code',code:'music',amount:20,limit:2});
+    await b.events.pro({action:'redeem',code:'music'});
+    await tab.events.pro({action:'redeem',code:'music'});
+    assert.equal(b.inbox.garden.wallet.coins,20);
+    await a.events.pro({action:'show',kind:'party',amount:10,delay:5,effect:'fireworks'});
+    const {id}=b.inbox.roomOptions.live;
+    assert.equal(a.inbox.roomOptions.live.id,id);
+    await b.events.pro({action:'claim',id});
+    assert.equal(b.inbox.garden.wallet.coins,20);
+    time+=6000;
+    await b.events.pro({action:'claim',id});
+    const coins=b.inbox.garden.wallet.coins;
+    assert.ok(coins>20 && coins<=30);
+    await tab.events.pro({action:'claim',id});
+    assert.equal(b.inbox.garden.wallet.coins,coins);
+    await a.events.pro({action:'options',key:'double',value:1});
+    await b.events.checkIn();
+    await a.events.adminRipen();
+    await b.events.harvest();
+    assert.equal(b.inbox.garden.wallet.coins,coins+50);
+    time+=86400001;
+    await a.events.pro({action:'claim',id});
+    await a.events.pro({action:'redeem',code:'MUSIC'});
+    assert.equal(a.inbox.garden.wallet.coins,0);
+});
+
+test('planet construction can be granted, revoked and refunded by rolling back a purchase',async()=>{
+    const {a,b}=fixture();
+    await a.events.adminRoomMode({mode:'couple'});
+    await a.events.planetAction({action:'pair',id:'bob'});
+    await b.events.planetAction({action:'pair',id:'alice'});
+    const asset={action:'asset',kind:'building',item:'castle',key:'bob'};
+    const built=()=>a.inbox.proState.accounts.find(x=>x.key==='bob').built;
+    await a.events.pro({...asset,add:true});
+    assert.ok(built().includes('castle'));
+    await a.events.pro({...asset,add:false});
+    assert.ok(!built().includes('castle'));
+    await a.events.adminGive({to:'bob',coins:400});
+    await b.events.planetAction({action:'fund',id:'lux',amount:300,before:0,remaining:300});
+    assert.ok(built().includes('lux'));
+    assert.equal(b.inbox.garden.wallet.coins,100);
+    await a.events.pro({action:'undo',id:a.inbox.proState.log[0].id});
+    assert.equal(b.inbox.garden.wallet.coins,400);
+    assert.ok(!built().includes('lux'));
+});
+
+test('restore a cleared queue and keep room options across restart',async()=>{
+    let savedPro;
+    const {room,a}=fixture({savePro:s=>savedPro=structuredClone(s)});
+    for(const id of ['aaaaaaaaaaa','bbbbbbbbbbb']) await a.events.add({id});
+    await a.events.adminClearQueue();
+    assert.equal(room.queue.length,0);
+    await a.events.pro({action:'undo',id:a.inbox.proState.log[0].id});
+    assert.equal(room.queue[0].id,'bbbbbbbbbbb');
+    await a.events.pro({action:'options',key:'style',title:'Coffee',accent:'#aaaabb',background:''});
+    await a.events.pro({action:'options',key:'chat',value:false});
+    const {a:next,b}=fixture({savedPro});
+    assert.equal(b.inbox.roomOptions.title,'Coffee');
+    assert.equal(b.inbox.roomOptions.chat,false);
+    await next.events.pro({action:'undo',id:next.inbox.proState.log[0].id});
+    assert.equal(b.inbox.roomOptions.chat,true);
+    assert.equal(b.inbox.proState,undefined);
 });

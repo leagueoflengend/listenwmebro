@@ -60,6 +60,7 @@ function limiter(limit, windowMs) {
 }
 
 function attachHandlers({ io, room, youtube, hasKey, password = '', adminPassword = '', loveSince = '', gifSearch = null,
+    savedPro, savedBackup, savePro = () => {}, saveBackup = () => {},
     savedPresence = [], savePresence = () => {}, scheduleLeave = (fn, ms) => setTimeout(fn, ms).unref(),
     savedMessages = [], savedFavorites = [], saveMessage = () => {}, updateMessage, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {},
     savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), shots = createPhotos(), push = null, savedBoard = null, saveBoard = () => {}, now = Date.now }) {
@@ -71,6 +72,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const modeState = () => ({ mode: room.mode, loveSince: friends() ? '' : clean(loveSince, 20) });
     // Keep one history. Filter before building calendars, pages and yearly highlights.
     function journalFor(user) {
+        if (!pro.settings.diary) return { ...garden, diary: {} };
         if (!friends()) return garden;
         const key = user?.account;
         const diary = {};
@@ -141,7 +143,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const adminView = () => ({
         locked,
         users: [...users].map(([sid, u]) => ({
-            sid, name: u.name, avatar: u.avatar, account: u.account,
+            sid, name: u.name, avatar: u.avatar, account: u.account, owner: u.owner,
             ...(u.isAdmin ? { isAdmin: true } : {}), ...(muted.has(userKey(u)) ? { muted: true } : {})
         })),
         bans: [...bans].map(([key, name]) => ({ key, name })),
@@ -481,6 +483,33 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
     }
 
+    let chatEnabled = savedPro?.settings?.chat ?? true;
+    const pro = require('./admin-pro').createPro({
+        garden, now, accounts, users, io, joined, board, friends, saved: savedPro, save: savePro, savedBackup, saveBackup,
+        controls: {
+            adminClearQueue: { read: () => room.queue, write(value) { room.queue = value; sendQueue(); } },
+            adminTheme: { read: () => room.theme, write: setRoomTheme },
+            adminLock: { read: () => locked, write(value) { locked = value; joined().emit('roomLock', locked); sendAdmin(); } }
+        },
+        isGuessing: () => Boolean(guessing),
+        redraw() { boardDirty = true; flushBoard(); toDrawers('drawState', board.view()); },
+        refresh(restored) {
+            if (restored) { planets.resetSessions(); syncPlanets(); sendAdmin(); }
+            saveGarden(garden);
+            sendGarden();
+        },
+        onFlags(options) {
+            if (!options.game || !options.draw) stopGuess();
+            if (options.chat && !chatEnabled) for (const [sid,u] of users) {
+                io.to(sid).emit('history', history.map(m => forViewer(m, u.clientId)));
+                io.to(sid).emit('pinnedMessage', pinnedMessage);
+            }
+            if (!options.draw) for (const id of drawers) leaveBoard(id);
+            chatEnabled = options.chat;
+            sendGarden();
+        }
+    });
+
     io.on('connection', socket => {
         sockets.set(socket.id, socket);
         const chatLimit = limiter(5, 3000);
@@ -510,7 +539,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const on = (event, handler) => socket.on(event, async (payload) => {
             const user = users.get(socket.id);
             if (!user) return;
-            try { await handler(payload ?? {}, user.name, user); }
+            if (!pro.allowed(event, user)) return socket.emit('problem', pro.ownerOnly.has(event) ? 'Chỉ Admin có quyền Chủ phòng mới dùng được.' : 'Tính năng đang tắt.');
+            try { await pro.around(event, payload, user, () => handler(payload ?? {}, user.name, user)); }
             catch (e) { console.error(`Lỗi sự kiện ${event}:`, e); }
         });
 
@@ -525,6 +555,13 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             return null;
         };
 
+        const proLimit = limiter(24, 10000);
+        on('pro', (raw, _, user) => {
+            if (proLimit.full()) return socket.emit('problem', 'Thử lại sau vài giây.');
+            proLimit.hit();
+            const error = pro.command(raw, user, socket);
+            if (error) socket.emit('problem', error);
+        });
         socket.on('register', raw => {
             const blocked = authGate(raw);
             if (blocked) return socket.emit('authError', blocked);
@@ -559,7 +596,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             accounts.logout(token);
         });
 
-        socket.on('join', raw => {
+        socket.on('join', raw => enter(raw));
+        function enter(raw, approved = false) {
             const isNew = !users.has(socket.id);
             const account = raw?.token ? accounts.fromToken(raw.token) : null;
             if (raw?.token && !account) return socket.emit('sessionExpired', 'Phiên đăng nhập đã hết, đăng nhập lại nhé');
@@ -585,13 +623,18 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const name = account ? account.displayName : clean(raw?.name, 24) || 'Khách';
             const clientId = clean(raw?.clientId, 64) || socket.id;
             const avatar = account ? account.avatar : cleanAvatar(raw?.avatar);
-            const user = { name, clientId, avatar, status: clean(raw?.status, 24), isAdmin, account: account?.username || null };
+            const user = { name, clientId, avatar, status: clean(raw?.status, 24), isAdmin, owner: isAdmin, account: account?.username || null };
             if (!isAdmin && bans.has(userKey(user))) {
                 users.delete(socket.id);
                 syncPlanets(true);
                 return socket.emit('joinError', 'Bạn đã bị Admin chặn khỏi phòng ⛔');
             }
             const previous = users.get(socket.id);
+            if (!isAdmin && !approved && pro.settings.gate && (!previous || previous.account !== user.account || previous.clientId !== user.clientId)) {
+                pro.wait(socket.id, {name, account:user.account, accept:()=>enter(raw,true)});
+                return socket.emit('waitingApproval', 'Đang chờ Admin duyệt vào phòng…');
+            }
+            pro.leave(socket.id);
             if (previous && userKey(previous) !== userKey(user)) {
                 users.delete(socket.id);
                 if (![...users.values()].some(u => userKey(u) === userKey(previous))) presence.leave(userKey(previous), previous, true);
@@ -600,7 +643,9 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (user.account && firstSession && now() - (lastSeen.get(user.account) ?? -Infinity) > 5 * 60 * 1000) arrivals.set(user.account, now());
             users.set(socket.id, user);
             socket.join('room');
-            socket.emit('joined', { isAdmin, account });
+            socket.emit('joined', { isAdmin, account, owner: user.owner });
+            socket.emit('roomOptions', pro.state());
+            pro.send(socket.id, user);
             if (isAdmin) socket.emit('adminDrawGuides', drawGuides);
             socket.emit('roomActivityLog', presence.history);
             socket.emit('roomMode', modeState());
@@ -613,13 +658,13 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('recent', room.recent);
             socket.emit('favorites', favorites);
             socket.emit('sleepTimer', sleepTimer);
-            socket.emit('pinnedMessage', pinnedMessage);
-            socket.emit('history', history.map(m => forViewer(m, clientId)));
+            socket.emit('pinnedMessage', pro.settings.chat ? pinnedMessage : null);
+            socket.emit('history', pro.settings.chat ? history.map(m => forViewer(m, clientId)) : []);
             socket.emit('game', games.viewGame(game, clientId));
             socket.emit('drawPeople', drawPeople());
             if (petAsk) socket.emit('petAsk', { petId: petAsk.petId, name: petAsk.name, song: petAsk.song });
             if (firstSession) socket.to('room').emit('notice', `${name} vừa vào phòng`, firstSession);
-        });
+        }
 
         // ---------- Bảng vẽ chung ----------
         on('drawGet', (_, name, user) => {
@@ -1106,7 +1151,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         on('diarySave', async (raw, name, user) => {
             if (!user.account) return socket.emit('problem', 'Tạo tài khoản để viết nhật ký nhé 📝');
             const mode = room.mode;
-            const changed = () => mode !== room.mode || (raw.mode !== undefined && raw.mode !== mode);
+            const changed = () => !pro.settings.diary || mode !== room.mode || (raw.mode !== undefined && raw.mode !== mode);
             if (changed()) return socket.emit('problem', 'Chế độ phòng đã đổi. Hãy mở lại nhật ký.');
             if (diaryLimit.full()) return socket.emit('problem', 'Lưu chậm thôi nhé, thử lại sau ít phút');
             let song;                                   // undefined = giữ lựa chọn cũ
@@ -1209,7 +1254,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
 
         on('harvest', (_, name, user) => {
             if (!needAccount(user) || petBusy()) return;
-            const result = petsLib.harvest(garden, now());
+            const result = petsLib.harvest(garden, now(), pro.double());
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
             for (const [id, u] of users) {
@@ -1249,7 +1294,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 socket.emit('petCared', { id: raw.id, action: raw.action, grew: tried.grew || tried.stars > 0, found: 0 });
                 return sendGarden();
             }
-            const result = petsLib.care(garden, user.account, raw.id, raw.action, now());
+            const result = petsLib.care(garden, user.account, raw.id, raw.action, now(), pro.double());
             if (!result.error) planets.mark(user.account,'care',now());
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
@@ -1309,6 +1354,10 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         on('flowerPick', (raw, name, user) => {
             if (!needAccount(user) || petBusy()) return;
             const result = flowersLib.pick(garden, raw.id, now());
+            if (!result.error && pro.double() === 2) {
+                garden.wallets[result.owner].coins += result.reward;
+                result.reward *= 2;
+            }
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
             for (const [id, u] of users) {
@@ -1346,6 +1395,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         on('adminAccounts', (_, __, user) => {
             if (!needAdmin(user)) return;
             socket.emit('adminAccounts', accounts.list());
+            pro.send(socket.id, user);
         });
         on('adminGive', (raw, name, user) => {
             if (!needAdmin(user) || petBusy()) return;
@@ -1408,6 +1458,10 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const u = users.get(sid);
             if (!u) { socket.emit('problem', 'Người này không còn trong phòng'); return null; }
             if (sid === socket.id) { socket.emit('problem', 'Không tự làm với chính mình được'); return null; }
+            if (u.owner || (u.isAdmin && !actor.owner)) {
+                socket.emit('problem', 'Không thể quản lý vai trò này.');
+                return null;
+            }
             return { sid, u };
         };
         const kickSocket = (sid, reason) => {
@@ -1474,6 +1528,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (t.u.isAdmin === on) return;
             t.u.isAdmin = on;
             io.to(t.sid).emit('adminRole', on);
+            if (on) pro.send(t.sid, t.u);
             if (on) {
                 muted.delete(userKey(t.u));
                 io.to(t.sid).emit('adminDrawGuides', drawGuides);
@@ -1659,6 +1714,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
 
         socket.on('disconnect', () => {
+            pro.leave(socket.id);
             sockets.delete(socket.id);
             leaveBoard(socket.id);
             const user = users.get(socket.id);

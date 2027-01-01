@@ -83,6 +83,10 @@ async function start() {
     });
     attachHandlers({
         io, room, youtube, hasKey: Boolean(key), password, adminPassword, loveSince, gifSearch,
+        savedPro: store ? await store.loadJson('adminPro') : null,
+        savedBackup: store ? await store.loadJson('adminBackup') : null,
+        savePro: data => store?.saveJson('adminPro', data),
+        saveBackup: data => store?.saveJson('adminBackup', data),
         savedPresence: store ? await store.loadJson('presence') : [],
         savePresence: rows => store?.saveJson('presence', rows),
         savedMessages: store ? await store.load() : [],

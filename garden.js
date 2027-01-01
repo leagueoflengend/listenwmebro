@@ -18,6 +18,7 @@ const dayDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000)
 
 function createGarden(saved) {
     return {
+        gifts: Array.isArray(saved?.gifts) ? saved.gifts : [],
         growth: Number.isFinite(saved?.growth) ? saved.growth : 0,
         people: saved?.people && typeof saved.people === 'object' ? saved.people : {},
         days: saved?.days && typeof saved.days === 'object' ? saved.days : {},

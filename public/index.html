@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="planet.css">
+    <link rel="stylesheet" href="admin-pro.css">
 </head>
 <body>
     <div id="backdrop" aria-hidden="true"></div>
@@ -47,7 +48,7 @@
     <div class="app">
         <header>
             <div class="brand-wrap">
-                <div class="brand"><i class="fas fa-headphones"></i> Listen With Me</div>
+                <div class="brand"><i class="fas fa-headphones"></i> <span id="roomBrand">Listen With Me</span></div>
                 <span id="loveBadge" class="love-badge" hidden></span>
             </div>
             <div class="header-right">
@@ -58,6 +59,7 @@
                     <div id="moodChips" class="mood-chips"></div>
                 </div>
                 <button id="myAvatarBtn" class="my-avatar" type="button" title="Đổi avatar" aria-label="Đổi avatar"></button>
+                <button id="giftBtn" class="icon-btn" title="Nhập mã quà tặng" aria-label="Nhập mã quà tặng" type="button">🎁</button>
                 <button id="gardenBtn" class="icon-btn garden-btn" type="button" title="Điểm danh tưới cây" aria-label="Điểm danh"><i class="fas fa-seedling"></i><span id="gardenDot" class="dot" hidden></span></button>
                 <div class="popover-wrap">
                     <button id="statusBtn" class="icon-btn" type="button" title="Trạng thái tâm trạng" aria-label="Trạng thái tâm trạng" aria-expanded="false"><i class="fas fa-face-smile"></i></button>
@@ -331,5 +333,6 @@
     <script src="trace-math.js"></script>
     <script src="draw.js"></script>
     <script src="guess.js"></script>
+    <script src="admin-pro.js"></script>
 </body>
 </html>

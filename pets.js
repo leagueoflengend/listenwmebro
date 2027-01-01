@@ -106,12 +106,12 @@ function harvestReady(garden) {
 }
 
 // Ai bấm cũng được, xu chia cho mọi người đã góp công tưới từ lần thu hoạch trước
-function harvest(garden, time = Date.now()) {
+function harvest(garden, time = Date.now(), multiplier = 1) {
     if (!harvestReady(garden)) return { error: 'Cây chưa có trái để hái, tưới thêm nhé 🌱' };
     const rewards = {};
     for (const [username, count] of Object.entries(garden.cycle)) {
         if (!count) continue;
-        rewards[username] = HARVEST_BONUS + COINS_PER_WATER * count;
+        rewards[username] = (HARVEST_BONUS + COINS_PER_WATER * count) * multiplier;
         wallet(garden, username).coins += rewards[username];
     }
     garden.cycle = {};
@@ -283,7 +283,7 @@ function viewBonds(garden) {
 }
 
 // action: 'feed' | 'treat' | 'play'
-function care(garden, username, petId, action, time = Date.now()) {
+function care(garden, username, petId, action, time = Date.now(), multiplier = 1) {
     const pet = findPet(garden, petId);
     if (!pet) return { error: 'Không tìm thấy bé này' };
     const w = wallet(garden, username);
@@ -313,6 +313,7 @@ function care(garden, username, petId, action, time = Date.now()) {
         if (w.playDay !== vnDate(time)) { w.playDay = vnDate(time); w.playCoins = 0; }
         found = Math.min(10 - w.playCoins, Math.max(0, levelBefore - ADULT));
         w.playCoins += found;        // bé cấp cao đi chơi nhặt được xu
+        found *= multiplier;
         w.coins += found;
     } else {
         return { error: 'Không hiểu thao tác' };
@@ -322,6 +323,7 @@ function care(garden, username, petId, action, time = Date.now()) {
     let gift = newStars * STAR_GIFT;
     for (let i = levelBefore + 1; i <= level; i++) gift += LEVELS[i].gift;
     // Quà lên cấp chia cho cả nhà: chủ của bé và những ai từng chơi với bé
+    gift *= multiplier;
     if (gift) for (const who of new Set([username, pet.owner, ...Object.keys(pet.played)])) wallet(garden, who).coins += gift;
     return { pet, grew: level > levelBefore, levelName: LEVELS[level].name, stars: newStars > 0 ? starsOf(pet.xp) : 0, gift, found };
 }

@@ -65,6 +65,24 @@ function createBoard(saved) {
             total -= gone.p.length;
             return gone.id;
         },
+        remove(id) {
+            const index = strokes.findIndex(s => s.id === id);
+            if (index < 0) return null;
+            const [data] = strokes.splice(index, 1);
+            total -= data.p.length;
+            return { index, data };
+        },
+        insert({ index, data }) {
+            if (strokes.some(s => s.id === data.id) || total + data.p.length > MAX_NUMBERS) return false;
+            strokes.splice(index, 0, data);
+            total += data.p.length;
+            return true;
+        },
+        load(snapshot) {
+            strokes = structuredClone(snapshot.strokes);
+            total = count(strokes);
+            backup = [];
+        },
         clear() {
             if (!strokes.length) return false;
             backup = strokes;

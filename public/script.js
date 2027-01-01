@@ -1,6 +1,9 @@
 const socket = io();
 let roomMode = "friends";
+let roomOwner = false;
+let roomOptions = { title:"Listen With Me", diary:true, draw:true, chat:true, game:true };
 const friendsMode = () => roomMode === "friends";
+const rewardCoins = coins => roomOptions.doubleUntil > Date.now() ? 2 * coins : coins;
 const $ = id => document.getElementById(id);
 const thumb = id => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 
@@ -427,13 +430,14 @@ function applyRoomMode({ mode, loveSince }) {
     $("floaters").replaceChildren();
     entryCache.clear();
     $("checkin").replaceChildren();
-    if (myAccount && ckTab === "recap") socket.emit("recapGet", {});
+    if (roomOptions.diary && myAccount && ckTab === "recap") socket.emit("recapGet", {});
     document.dispatchEvent(new Event("roommodechange"));
     if (myName) toast(friends ? "Đã chuyển sang Bạn bè" : "Đã chuyển sang Cặp đôi · Nhật ký đang xem chung");
 }
 socket.on("joined", data => {
     setJoining(false);
     isAdmin = Boolean(data?.isAdmin);
+    roomOwner = Boolean(data?.owner);
     if (myAccount?.username !== data?.account?.username) {
         diaryDirty = diarySaving = false;
         diaryLoadedFor = diaryPick = recapData = buying = gardenState = null;
@@ -701,7 +705,7 @@ function renderNow() {
     $("nowCover").hidden = !current;
     if (current) $("nowCover").src = thumb(current.id);
     paintBackdrop(current?.id);
-    baseTitle = current ? `♪ ${current.title}` : "Listen With Me";
+    baseTitle = current ? `♪ ${current.title}` : roomOptions.title;
     updateTitle();
 }
 
@@ -1469,7 +1473,7 @@ document.querySelectorAll(".tab").forEach(tab => {
         $("tab-chat").hidden = tab.dataset.tab !== "chat";
         $("tab-game").hidden = tab.dataset.tab !== "game";
         $("tab-admin").hidden = tab.dataset.tab !== "admin";
-        if (tab.dataset.tab === "admin") renderAdmin();
+        if (tab.dataset.tab === "admin") { renderAdmin(); socket.emit("pro", {action:"get"}); }
         if (gameOpen()) $("gameDot").hidden = true;
         if (chatOpen()) {
             setUnread(0);
@@ -1994,7 +1998,7 @@ function syncCheckinPage() {
     document.body.classList.toggle("checkin-open", open);
     if (open) {
         renderCheckin();                // trang đóng thì không dựng, mở ra mới dựng theo dữ liệu mới nhất
-        if (myAccount && ckTab === "recap") socket.emit("recapGet", {});
+        if (roomOptions.diary && myAccount && ckTab === "recap") socket.emit("recapGet", {});
         socket.emit("gardenGet");       // qua nửa đêm thì lấy lại trạng thái "hôm nay"
         $("checkinPage").scrollTop = 0;
     }
@@ -2079,7 +2083,7 @@ function renderCalendar(g) {
         if (key > g.date) cls.push("future");
         if (noted.has(key)) cls.push("has-note");
         if (key === diaryDay()) cls.push("selected");
-        const pickable = key <= g.date;
+        const pickable = roomOptions.diary && key <= g.date;
         const cell = el(pickable ? "button" : "span", { className: cls.join(" ") }, el("b", {}, String(day)), el("i", {}, mark));
         if (pickable) {
             cell.type = "button";
@@ -2118,6 +2122,7 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
     if (ckTab === "pets") return $("checkin").replaceChildren(tabs, ...renderPets(g));
     if (ckTab === "shop") return $("checkin").replaceChildren(tabs, ...renderShop(g));
     if (ckTab === "flowers") return $("checkin").replaceChildren(tabs, ...renderFlowers(g));
+    if (!roomOptions.diary && ckTab === "recap") ckTab = "garden";
     if (ckTab === "recap") return $("checkin").replaceChildren(tabs, ...renderRecap());
 
     // Cảnh vườn: trời, mây, cây vẽ SVG
@@ -2280,7 +2285,7 @@ function renderFlowers(g) {
         fill.style.width = `${Math.round((f.waters / f.need) * 100)}%`;
         const mins = Math.ceil(f.waterIn / 60000);
         const action = f.stage === 3
-            ? el("button", { type: "button", className: "btn primary ck-care", disabled: f.wait, onclick: () => socket.emit("flowerPick", { id: f.id }) }, f.wait ? "Mai hái nhé" : `💐 Hái · +${f.reward} xu`)
+            ? el("button", { type: "button", className: "btn primary ck-care", disabled: f.wait, onclick: () => socket.emit("flowerPick", { id: f.id }) }, f.wait ? "Mai hái nhé" : `💐 Hái · +${rewardCoins(f.reward)} xu`)
             : el("button", { type: "button", className: "btn ck-care", disabled: f.waterIn > 0, onclick: () => socket.emit("flowerWater", { id: f.id }) },
                 f.waterIn > 0 ? `💧 ${mins >= 60 ? `${Math.ceil(mins / 60)} giờ` : `${mins}p`}` : "💧 Tưới");
         return card("ck-flower",
@@ -2299,7 +2304,7 @@ function harvestBox(g) {
         return el("div", { className: "ck-harvest ready" },
             el("div", {}, el("strong", {}, "Cây có trái rồi! 🍎"),
                 el("div", { className: "muted small" }, myAccount
-                    ? `Phần của bạn: ${g.myShare} xu (tưới ${g.myWaters} lần)`
+                    ? `Phần của bạn: ${rewardCoins(g.myShare)} xu (tưới ${g.myWaters} lần)`
                     : "Ai góp công tưới đều được chia xu")),
             el("button", { type: "button", className: "ck-harvest-btn", disabled: !myAccount, onclick: () => socket.emit("harvest") }, "Thu hoạch"));
     }
@@ -2520,7 +2525,7 @@ socket.on("adminAccounts", list => {
 socket.on("adminDone", text => toast(text));
 
 function adminCard() {
-    if (!isAdmin) return null;
+    if (!roomOwner) return null;
     const who = el("select", { className: "ck-admin-input", onchange: e => { adminForm.to = e.target.value; } },
         ...adminAccounts.map(a => {
             const o = el("option", { value: a.username }, `${a.displayName} (@${a.username})`);
@@ -3423,7 +3428,7 @@ function applyAdminRole() {
     if (!isAdmin && typeof removeDrawAssist === "function") removeDrawAssist();
     $("themeBtn").hidden = $("ambienceBtn").hidden = !isAdmin;
     if (!isAdmin && sceneDialog.open) sceneDialog.close();
-    $("clearChatBtn").hidden = !isAdmin;
+    $("clearChatBtn").hidden = !roomOwner;
     $("unpinBtn").hidden = !isAdmin;
     $("adminTab").hidden = !isAdmin;
     if (isAdmin) socket.emit("adminAccounts");
@@ -3451,6 +3456,7 @@ socket.on("roomLock", on => {
 
 socket.on("adminRole", on => {
     isAdmin = Boolean(on);
+    roomOwner = false;
     toast(isAdmin ? "Bạn vừa được trao quyền Admin 👑" : "Quyền Admin của bạn đã bị thu lại");
     applyAdminRole();
     renderCheckin();
@@ -3490,6 +3496,11 @@ $("announceClose").onclick = () => { $("announce").hidden = true; };
 function adminSection(title, ...children) {
     return el("section", { className: "admin-section" }, el("h4", {}, title), ...children);
 }
+function adminGroup(group, ...args) {
+    const node = adminSection(...args);
+    node.dataset.group = group;
+    return node;
+}
 
 function adminInput(key, props = {}) {
     const input = el("input", { className: "admin-input", value: adminTools[key], ...props });
@@ -3520,7 +3531,7 @@ function adminTestPets() {
     const art = el("div", { className: "admin-pet-art" });
     art.innerHTML = petSvg(kind.pet, adminTools.petColor, level, "happy");     // SVG từ số liệu cố định trong pet-art.js
     const out = g.pets.filter(p => p.test).length;
-    return adminSection("🧪 Thả bé thử nghiệm",
+    return adminGroup("Tài sản", "🧪 Thả bé thử nghiệm",
         el("div", { className: "admin-row" }, art, el("div", { className: "admin-stack admin-pet-form" },
             choose("petKind", "Loại bé", kinds.map(i => option(i.pet, i.name, i === kind))),
             choose("petColor", "Màu", kind.colors.map(c => option(c, `Màu ${PET_COLORS[kind.pet][c].label.toLowerCase()}`, c === adminTools.petColor))),
@@ -3550,16 +3561,16 @@ function renderAdmin() {
             avatar(u.name, u.avatar),
             el("div", { className: "admin-user-info" },
                 el("div", { className: "track-title" }, `${u.isAdmin ? "👑 " : ""}${u.name}${me ? " (bạn)" : ""}`),
-                el("div", { className: "muted small" }, [u.account ? `@${u.account}` : "Khách", u.muted ? "🔇 cấm chat" : ""].filter(Boolean).join(" · "))),
-            me ? null : el("div", { className: "admin-user-acts" },
+                el("div", { className: "muted small" }, [u.owner ? "Chủ phòng" : u.isAdmin ? "Admin phụ" : "Thành viên", u.account ? `@${u.account}` : "Khách", u.muted ? "🔇 cấm chat" : ""].filter(Boolean).join(" · "))),
+            me || u.owner || (!roomOwner && u.isAdmin) ? null : el("div", { className: "admin-user-acts" },
                 iconButton(u.muted ? "volume-high" : "comment-slash", u.muted ? "Cho chat lại" : "Cấm chat",
                     () => socket.emit("adminMute", { sid: u.sid, on: !u.muted })),
-                iconButton("crown", u.isAdmin ? "Thu quyền Admin" : "Trao quyền Admin",
-                    confirmThen(u.isAdmin ? `Thu quyền Admin của ${u.name}?` : `Trao quyền Admin cho ${u.name}?`,
+                !roomOwner ? null : iconButton("crown", u.isAdmin ? "Thu quyền Admin" : "Trao quyền Admin",
+                    confirmThen(u.isAdmin ? `Thu quyền Admin của ${u.name}?` : `Trao quyền Admin phụ cho ${u.name} đến khi rời phòng?`,
                         () => socket.emit("adminPromote", { sid: u.sid, on: !u.isAdmin })), u.isAdmin ? "on" : ""),
                 iconButton("door-open", "Mời ra khỏi phòng",
                     confirmThen(`Mời ${u.name} ra khỏi phòng?`, () => socket.emit("adminKick", { sid: u.sid })), "danger"),
-                iconButton("ban", "Chặn khỏi phòng",
+                !roomOwner ? null : iconButton("ban", "Chặn khỏi phòng",
                     confirmThen(`Chặn ${u.name}? Người này sẽ không vào lại được cho tới khi bạn bỏ chặn (hoặc server khởi động lại).`,
                         () => socket.emit("adminBan", { sid: u.sid })), "danger")));
     });
@@ -3578,7 +3589,7 @@ function renderAdmin() {
         el("div", { className: "admin-hero" }, el("b", {}, "👑 Bảng điều khiển Admin"),
             el("span", { className: "muted small" }, `${users.length} người online · ${bans.length} bị chặn`)),
 
-        adminSection("Chế độ phòng",
+        !roomOwner ? null : adminSection("Chế độ phòng",
             el("div", { className: "admin-row wrap" },
                 ...[["friends", "Bạn bè"], ["couple", "Cặp đôi"]].map(([mode, label]) => {
                     const active = roomMode === mode;
@@ -3594,7 +3605,7 @@ function renderAdmin() {
                 ? "Mỗi người xem nhật ký của mình. Chuyển sang Cặp đôi để xem chung cả những trang cũ."
                 : "Nhật ký đang xem chung. Chuyển sang Bạn bè để mỗi người chỉ xem trang của mình.")),
 
-        adminSection("✎ Hỗ trợ vẽ riêng",
+        adminGroup("Bảng vẽ", "✎ Hỗ trợ vẽ riêng",
             el("p", {className:"small muted"}, "Ảnh và nét phác chỉ hiện trên máy bạn. Người trong phòng thấy nét bạn tự vẽ."),
             adminBtn("Mở bảng vẽ và chọn mẫu", () => {
                 if (!isAdmin || !$("traceOn")) return;
@@ -3606,23 +3617,23 @@ function renderAdmin() {
         adminSection("📢 Thông báo toàn phòng",
             el("div", { className: "admin-row" }, announce, adminBtn("Gửi", sendAnnounce, "primary"))),
 
-        adminSection("🎵 Điều khiển nhạc",
+        adminGroup("Nhạc", "🎵 Điều khiển nhạc",
             el("div", { className: "admin-row wrap" },
                 adminBtn(locked ? "🔓 Mở khoá điều khiển" : "🔒 Khoá: chỉ Admin đổi bài", () => socket.emit("adminLock", { on: !locked }), locked ? "active" : ""),
                 adminBtn("🧹 Xoá hết hàng đợi", confirmThen("Xoá toàn bộ bài trong hàng đợi?", () => socket.emit("adminClearQueue")), "danger-text"),
-                adminBtn("💬 Dọn sạch chat", confirmThen("Dọn sạch lịch sử chat?", () => socket.emit("clearChat")), "danger-text")),
+                !roomOwner ? null : adminBtn("💬 Dọn sạch chat", confirmThen("Dọn sạch lịch sử chat?", () => socket.emit("clearChat")), "danger-text")),
             el("p", { className: "muted small admin-note" }, "Khi khoá, người khác vẫn nghe và chat nhưng không thêm / bỏ qua / tua / xếp bài được. Bấm ⚡ ở hàng đợi để phát ngay một bài.")),
 
-        adminSection(`👥 Trong phòng (${users.length})`,
+        adminGroup("Thành viên", `👥 Trong phòng (${users.length})`,
             el("ul", { className: "admin-users" }, ...people)),
 
-        bans.length ? adminSection(`⛔ Đang chặn (${bans.length})`,
+        roomOwner && bans.length ? adminGroup("Thành viên", `⛔ Đang chặn (${bans.length})`,
             el("ul", { className: "admin-users" }, ...bans.map(b => el("li", { className: "admin-user" },
                 el("div", { className: "admin-user-info" }, el("div", { className: "track-title" }, b.name),
                     el("div", { className: "muted small" }, b.key.startsWith("acc:") ? `@${b.key.slice(4)}` : "Khách")),
                 adminBtn("Bỏ chặn", () => socket.emit("adminUnban", { key: b.key })))))) : null,
 
-        adminSection("🔑 Tài khoản",
+        !roomOwner ? null : adminGroup("Thành viên", "🔑 Tài khoản",
             adminAccounts.length ? el("div", { className: "admin-stack" },
                 pick,
                 el("div", { className: "admin-row" },
@@ -3642,7 +3653,7 @@ function renderAdmin() {
                     () => socket.emit("adminLogoutAccount", { username: acc() })), "danger-text"))
                 : el("p", { className: "muted small" }, "Chưa có tài khoản nào.")),
 
-        !friendsMode() && adminState.pairs?.length ? adminSection("🪐 Hành tinh đôi",
+        roomOwner && !friendsMode() && adminState.pairs?.length ? adminGroup("Tài sản", "🪐 Hành tinh đôi",
             el("ul", { className: "admin-users" }, ...adminState.pairs.map(({ pair, energy }) => {
                 const names = pair.map(p => p.name).join(" & ");
                 return el("li", { className: "admin-user" },
@@ -3655,9 +3666,10 @@ function renderAdmin() {
 
         adminTestPets(),
 
-        adminSection("🌳 Vườn",
+        !roomOwner ? null : adminGroup("Tài sản", "🌳 Vườn",
             el("div", { className: "admin-row wrap" }, adminBtn("🍎 Cho cây ra trái ngay", () => socket.emit("adminRipen"))))
     ].filter(Boolean));
+    window.mountAdminPro?.();
 }
 
 socket.on("planetNote", text => toast(text));
