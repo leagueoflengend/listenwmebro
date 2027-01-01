@@ -66,8 +66,22 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
     const accounts = createAccounts(savedAccounts, { onChange: saveAccounts, now });
     const garden = gardenLib.createGarden(savedGarden);
+    const friends = () => room.mode === 'friends';
+    const coupleAccessories = new Set(['hearts', 'balloon']);
+    const modeState = () => ({ mode: room.mode, loveSince: friends() ? '' : clean(loveSince, 20) });
+    // Keep one history. Filter before building calendars, pages and yearly highlights.
+    function journalFor(user) {
+        if (!friends()) return garden;
+        const key = user?.account;
+        const diary = {};
+        if (key) for (const [date, entries] of Object.entries(garden.diary)) {
+            if (Object.hasOwn(entries, key)) diary[date] = { [key]: entries[key] };
+        }
+        return { ...garden, diary };
+    }
     const planets = require('./planet').createPlanets(garden, accounts.displayName);
     const sendPlanets = () => {
+        if (friends()) return;
         for (const [id, u] of users) if (u.account) io.to(id).emit('planetState', planets.view(u.account, now(), users));
     };
     let planetDirty = false, planetSaved = now();
@@ -131,7 +145,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             ...(u.isAdmin ? { isAdmin: true } : {}), ...(muted.has(userKey(u)) ? { muted: true } : {})
         })),
         bans: [...bans].map(([key, name]) => ({ key, name })),
-        pairs: planets.list()
+        pairs: friends() ? [] : planets.list()
     });
     const refreshAdminAccounts = () => {
         const list = accounts.list();
@@ -208,8 +222,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     const gardenView = user => {
         const time = now();
         const view = {
-            planet: planets.view(user?.account, time, users),
-            ...gardenLib.viewGarden(garden, user?.account, accounts.displayName, time, accounts.avatarOf),
+            planet: friends() ? null : planets.view(user?.account, time, users),
+            ...gardenLib.viewGarden(journalFor(user), user?.account, accounts.displayName, time, accounts.avatarOf),
             ...petsLib.viewPets(petsLib.withTestPets(garden, lab), user?.account, accounts.displayName, time)
         };
         // Bài hát của ngày trên từng trang nhật ký
@@ -217,6 +231,14 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (entry.songPick === 'none') continue;            // người viết chọn ẩn
             const song = entry.songPick ? { ...entry.songPick, picked: true } : listeningLib.songOfDay(listening, entry.date);
             if (song) entry.song = song;
+        }
+        if (friends()) {
+            const visible = slot => !coupleAccessories.has(slot);
+            view.shop = view.shop.filter(item => visible(item.wear));
+            for (const pet of view.pets) {
+                pet.owned = pet.owned.filter(visible);
+                for (const slot of coupleAccessories) delete pet.wear[slot];
+            }
         }
         view.pets.forEach((p, i) => {
             const test = lab.pets[i - garden.pets.length];
@@ -410,7 +432,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         if (online.size >= 2 && garden.pets.length >= 2) {
             const closer = petsLib.growBonds(garden, seconds);
             bondsDirty = true;
-            for (const c of closer) notice(`💞 ${c.a} và ${c.b} giờ là ${c.name}`);
+            for (const c of closer) notice(`🐾 ${c.a} và ${c.b} giờ là ${c.name}`);
             if (closer.length) sendGarden();
         }
         if (bondsDirty && (online.size < 2 || time - bondsSaved >= SAVE_LISTENING_MS)) {
@@ -479,7 +501,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         socket.emit('config', {
             needPassword: Boolean(password),
             hasAdmin: Boolean(adminPassword),
-            loveSince: clean(loveSince, 20),
+            ...modeState(),
             gifSearch: Boolean(gifSearch),
             pushKey: push?.publicKey || null
         });
@@ -581,6 +603,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('joined', { isAdmin, account });
             if (isAdmin) socket.emit('adminDrawGuides', drawGuides);
             socket.emit('roomActivityLog', presence.history);
+            socket.emit('roomMode', modeState());
             socket.emit('roomTheme', room.theme);
             socket.emit('roomLock', locked);
             socket.emit('garden', gardenView(user));
@@ -667,7 +690,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         on('guessStart', (raw, name) => {
             if (!drawers.has(socket.id) || (guessing && guessing.game.phase !== 'end')) return;
             const people = guessPlayers();
-            if (people.length < 2) return socket.emit('problem', 'Cần ít nhất 2 người ở bảng vẽ, rủ người kia vào đã nhé 🎨');
+            if (people.length < 2) return socket.emit('problem', 'Cần ít nhất 2 người ở bảng vẽ, rủ thêm bạn vào đã nhé 🎨');
             const first = Math.floor(Math.random() * people.length);
             guessing = { game: createGuess([...people.slice(first), ...people.slice(0, first)], Number(raw?.rounds), { now, seen: guessedWords }), board: createBoard() };
             clearInterval(guessTimer);
@@ -900,7 +923,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 notice(`${name} đã bỏ "${removed.title}" khỏi yêu thích`);
             } else {
                 favorites = [{ id, title, addedBy: name }, ...favorites].slice(0, MAX_FAVORITES);
-                notice(`${name} đã lưu "${title}" vào yêu thích ❤️`);
+                notice(`${name} đã lưu "${title}" vào yêu thích ⭐`);
             }
             sendFavorites();
         });
@@ -1073,7 +1096,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             saveGarden(garden);
             sendGarden();
             notice(`💧 ${name} đã tưới cây${result.streak > 1 ? ` · chuỗi ${result.streak} ngày 🔥` : ''}`);
-            if (result.together) notice('🌿 Hôm nay cả hai cùng tưới, cây lớn gấp đôi!');
+            if (result.together) notice('🌿 Hôm nay mọi người cùng tưới, cây lớn gấp đôi!');
             const after = gardenView(user).stage;
             if (after.index > before) notice(`🎉 Cây đã lớn lên: ${after.emoji} ${after.name}!`);
             if (!readyBefore && petsLib.harvestReady(garden)) notice('🍎 Cây có trái rồi! Vào Điểm danh bấm Thu hoạch để nhận xu 🪙');
@@ -1082,6 +1105,9 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         // Nhật ký điểm danh: ghi chú + 1 ảnh cho mỗi người mỗi ngày
         on('diarySave', async (raw, name, user) => {
             if (!user.account) return socket.emit('problem', 'Tạo tài khoản để viết nhật ký nhé 📝');
+            const mode = room.mode;
+            const changed = () => mode !== room.mode || (raw.mode !== undefined && raw.mode !== mode);
+            if (changed()) return socket.emit('problem', 'Chế độ phòng đã đổi. Hãy mở lại nhật ký.');
             if (diaryLimit.full()) return socket.emit('problem', 'Lưu chậm thôi nhé, thử lại sau ít phút');
             let song;                                   // undefined = giữ lựa chọn cũ
             if (raw.song === null || raw.song === 'none') song = raw.song;
@@ -1092,6 +1118,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 if (title === null) return socket.emit('problem', 'Không tìm thấy bài hát này');
                 song = { id, title };
             }
+            if (changed()) return socket.emit('problem', 'Chế độ phòng đã đổi. Hãy mở lại nhật ký.');
             let photo;                                  // undefined = giữ ảnh cũ
             if (raw.photo === null) photo = null;
             else if (raw.photo !== undefined) {
@@ -1104,17 +1131,18 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 if (photo) photos.remove(photo);
                 return socket.emit('problem', result.error);
             }
-            planets.mark(user.account,'diary',now());
+            if (!friends()) planets.mark(user.account,'diary',now());
             diaryLimit.hit();
             if (result.removedPhoto) photos.remove(result.removedPhoto);
             saveGarden(garden);
             socket.emit('diarySaved', { removed: result.removed });
             sendGarden();
-            if (result.created) notice(`📝 ${name} vừa viết nhật ký điểm danh`);
+            if (!friends() && result.created) notice(`📝 ${name} vừa viết nhật ký điểm danh`);
         });
 
         // Thả cảm xúc vào trang nhật ký: like, tim, haha, buồn, wow
         on('diaryReact', (raw, _, user) => {
+            if (friends()) return;
             if (!user.account) return socket.emit('problem', 'Tạo tài khoản để thả cảm xúc nhé 💬');
             if (diaryReactLimit.full()) return socket.emit('problem', 'Từ từ thôi nhé 😄');
             diaryReactLimit.hit();
@@ -1142,6 +1170,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             sendActivity();
         });
         on('invitePartner', async (_, name, user) => {
+            if (friends()) return;
             if (!needAccount(user)) return;
             const to = planets.partnerOf(user.account);
             const reply = text => socket.emit('inviteResult', text);
@@ -1163,6 +1192,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
 
         on('planetAction', (raw, _, user) => {
+            if (friends()) return;
             if (!needAccount(user) || petBusy()) return;
             syncPlanets();
             const result = planets.act(user.account, raw, now(), users);
@@ -1192,6 +1222,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
 
         on('shopBuy', (raw, name, user) => {
+            if (friends() && coupleAccessories.has(raw.item)) return;
             if (!needAccount(user) || petBusy()) return;
             const result = petsLib.buy(garden, user.account, raw.item,
                 { name: raw.name, color: raw.color, petId: raw.petId }, now());
@@ -1261,7 +1292,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         // ---------- Tổng kết năm ----------
         on('recapGet', (raw, _, user) => {
             if (!user.account) return socket.emit('problem', 'Tạo tài khoản để xem tổng kết nhé 🎁');
-            socket.emit('recap', listeningLib.recap(listening, garden, String(raw.year || ''), accounts.displayName, now()));
+            socket.emit('recap', listeningLib.recap(listening, journalFor(user), String(raw.year || ''), accounts.displayName, now()));
         });
 
         // ---------- Vườn hoa: ai cũng tưới / hái được, xu về người gieo ----------
@@ -1293,6 +1324,14 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('problem', 'Chỉ Admin mới làm được việc này');
             return false;
         };
+        on('adminRoomMode', ({ mode }, _, user) => {
+            if (!needAdmin(user) || !['friends', 'couple'].includes(mode) || mode === room.mode) return;
+            room.mode = mode;
+            saveRoom(room.snapshot());
+            joined().emit('roomMode', modeState());
+            sendGarden();
+            sendAdmin();
+        });
         on('adminTheme', (change, _, user) => {
             if (!needAdmin(user)) return;
             const current = room.theme;
@@ -1332,6 +1371,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
 
         on('adminUnpair', (raw, _, user) => {
+            if (friends()) return;
             if (!needAdmin(user) || petBusy()) return;
             syncPlanets();
             const result = planets.unpair(raw?.pair, now());
@@ -1547,6 +1587,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
 
         on('petWear', (raw, _, user) => {
+            if (friends() && coupleAccessories.has(raw.slot)) return;
             if (!needAccount(user) || petBusy()) return;
             const test = petsLib.isTest(lab, raw.id);
             const result = petsLib.wear(test ? lab : garden, raw.id, raw.slot, Boolean(raw.on));
@@ -1612,7 +1653,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
 
         on('react', (emoji, name) => {
-            if (!REACTIONS.includes(emoji) || reactLimit.full()) return;
+            if (!(friends() ? ['👍', '🎉', '😂', '🔥', '😢'] : REACTIONS).includes(emoji) || reactLimit.full()) return;
             reactLimit.hit();
             joined().emit('reaction', { emoji, name });
         });

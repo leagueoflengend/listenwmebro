@@ -39,7 +39,6 @@ function createGarden(saved) {
 }
 
 const NOTE_MAX = 500;
-const DIARY_SHOW_DAYS = 62;     // nhật ký gửi kèm trang điểm danh: khoảng 2 tháng gần nhất
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // Viết / sửa nhật ký của mình cho một ngày (hôm nay hoặc trước đó).
@@ -136,7 +135,6 @@ function viewGarden(garden, viewer, displayName = u => u, time = Date.now(), ava
     }
     const diary = [];
     for (const [day, entries] of Object.entries(garden.diary)) {
-        if (dayDiff(day, today) >= DIARY_SHOW_DAYS) continue;
         for (const [username, e] of Object.entries(entries)) {
             const reactions = Object.entries(e.reactions || {})
                 .filter(([, type]) => REACTIONS.includes(type))

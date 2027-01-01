@@ -14,9 +14,9 @@ cái ghế, cái bàn, cái giường, cái tủ lạnh, máy giặt, tivi, đi�
 xe máy, xe đạp, ô tô, xe buýt, tàu hỏa, máy bay, trực thăng, tên lửa, thuyền buồm, tàu ngầm, xe cứu thương, máy xúc, khinh khí cầu, đèn giao thông, cột điện, cây cầu, trạm xăng,
 mặt trời, mặt trăng, ngôi sao, đám mây, cầu vồng, tia sét, cơn mưa, người tuyết, núi lửa, thác nước, bãi biển, hòn đảo, sa mạc, lâu đài, ngôi nhà, cái lều, kim tự tháp, tháp Eiffel, chùa một cột, cánh đồng, trái đất, người ngoài hành tinh, đĩa bay,
 hoa hồng, hoa mai, hoa sen, hướng dương, xương rồng, cây thông, cây tre, cây nấm, cỏ bốn lá,
-trái tim, con mắt, cái mũi, bàn tay, bàn chân, cái răng, bộ râu, bộ xương, mái tóc dài,
+kính thiên văn, con mắt, cái mũi, bàn tay, bàn chân, cái răng, bộ râu, bộ xương, mái tóc dài,
 bác sĩ, cảnh sát, đầu bếp, ca sĩ, cô giáo, lính cứu hỏa, cướp biển, công chúa, siêu nhân, phù thủy, con ma, nàng tiên cá, ông già Noel, tuần lộc, chú hề, ninja, em bé, cô dâu, ông bụt, thiên thần, robot,
-đi ngủ, tắm mưa, câu cá, đá bóng, bơi lội, nhảy dây, thả diều, nấu ăn, hôn nhau, ôm nhau, nắm tay, cầu hôn, hát karaoke, chụp ảnh tự sướng, trốn tìm, cắm trại, đánh răng, leo núi, trượt tuyết, chơi game, khóc nhè, ngáp, ngủ gật, gội đầu, đấm lưng, bắt tay, kéo co,
+đi ngủ, tắm mưa, câu cá, đá bóng, bơi lội, nhảy dây, thả diều, nấu ăn, đập tay, nhảy dây đôi, đi bộ, tặng quà, hát karaoke, chụp ảnh tự sướng, trốn tìm, cắm trại, đánh răng, leo núi, trượt tuyết, chơi game, khóc nhè, ngáp, ngủ gật, gội đầu, đấm lưng, bắt tay, kéo co,
 bao lì xì, pháo hoa, đèn lồng, múa lân, mâm ngũ quả, bánh trung thu, hộp quà, thiệp mời, bóng bay, diều giấy, gấu bông, búp bê, con xúc xắc, bộ bài, cờ vua, rubik, quả bóng rổ, cúp vàng, kho báu, bản đồ, quả bom, thanh kiếm, cung tên, cây đũa thần, đồng tiền, lá thư, cái bẫy chuột, wifi`
     .split(',').map(w => w.trim().normalize('NFC')).filter(Boolean);
 

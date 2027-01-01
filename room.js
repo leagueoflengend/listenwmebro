@@ -12,6 +12,7 @@ const RoomTheme = require('./public/room-theme');
 class Room {
     constructor(now = Date.now) {
         this.now = now;
+        this.mode = 'friends';
         this.theme = RoomTheme.restore();
         this.queue = [];
         this.current = null;
@@ -40,12 +41,13 @@ class Room {
     // Những gì cần lưu để khôi phục sau khi server khởi động lại
     snapshot() {
         const { queue, current, loop, turn, nextUid, recent } = this;
-        return { queue, current, loop, turn, nextUid, recent, theme: this.theme, time: Math.max(0, this.position()) };
+        return { queue, current, loop, turn, nextUid, recent, mode: this.mode, theme: this.theme, time: Math.max(0, this.position()) };
     }
 
     // Khôi phục ở trạng thái tạm dừng, để nhạc không tự chạy khi chưa ai nghe
     restore(saved) {
         if (!Array.isArray(saved?.queue)) return;
+        this.mode = saved.mode === 'couple' ? 'couple' : 'friends';
         this.theme = RoomTheme.restore(saved.theme);
         this.queue = saved.queue.slice(0, MAX_QUEUE);
         this.current = saved.current || null;

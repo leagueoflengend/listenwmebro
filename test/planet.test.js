@@ -100,7 +100,7 @@ test('room integration: two accounts, real play/pause, duplicate tab, disconnect
     const { Room } = require('../room');
     let time = start, connect, saved;
     const now = () => time;
-    const room = new Room(now);
+    const room = Object.assign(new Room(now), { mode: 'couple' });
     const sockets = new Map();
     const io = {
         on(event, fn) { if (event === 'connection') connect = fn; },
@@ -167,7 +167,7 @@ test('admin unpair: admin only, exact pair, refunds, archive and re-pair', async
         } }; }
     };
     const now = () => start;
-    attachHandlers({ io, room:new Room(now), now, adminPassword:'local-admin', saveGarden: g => { saved = structuredClone(g); },
+    attachHandlers({ io, room:Object.assign(new Room(now), { mode: 'couple' }), now, adminPassword:'local-admin', saveGarden: g => { saved = structuredClone(g); },
         savedGarden: { wallets:{ an:{coins:5,food:0,treats:0} }, planets:[
             { pair:['test','an'], ms:180000, built:['lux'], trip:null, flowers:[null,null], gifts:[null,null], funds:{ lux:[100,200], fountain:[7,20] } },
             { pair:['x','y'], ms:0, built:[], trip:null, flowers:[null,null], gifts:[null,null] }] } });

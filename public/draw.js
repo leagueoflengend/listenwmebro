@@ -185,8 +185,8 @@ socket.on("drawState", ({ strokes, canRestore }) => {
     updateDrawTools();
 });
 socket.on("drawPeople", names => {
-    $("drawPeople").textContent = names.length > 1 ? `${names.join(", ")} đang vẽ` : names.length ? "Đang chờ người kia vào vẽ…" : "";
-    $("drawEntryText").textContent = names.length ? `${names.join(", ")} đang ở bảng vẽ, vào vẽ chung nào!` : "Hai đứa vẽ cùng lúc trên một bảng, hoặc chơi vẽ đoán";
+    $("drawPeople").textContent = names.length > 1 ? `${names.join(", ")} đang vẽ` : names.length ? "Đang chờ thêm bạn vào vẽ…" : "";
+    $("drawEntryText").textContent = names.length ? `${names.join(", ")} đang ở bảng vẽ, vào vẽ chung nào!` : "Cùng vẽ cùng lúc trên một bảng, hoặc chơi vẽ đoán";
     $("drawEntry").classList.toggle("hot", names.length > 0);
 });
 
@@ -217,7 +217,7 @@ const drawUndo = iconButton("rotate-left", "Hoàn tác nét hoặc cả ảnh v�
 });
 const drawClear = iconButton("trash", "Dọn sạch bảng", () => {
     if (draw.canRestore) return socket.emit("drawRestore");
-    if (confirm("Dọn sạch bảng vẽ của cả hai? Chưa vẽ nét mới thì vẫn lấy lại được.")) socket.emit("drawClear");
+    if (confirm("Dọn sạch bảng vẽ của cả phòng? Chưa vẽ nét mới thì vẫn lấy lại được.")) socket.emit("drawClear");
 });
 const drawDownload = iconButton("download", "Tải tranh về máy", async () => {
     const link = el("a", { href: URL.createObjectURL(await drawingBlob("image/png")), download: `tranh-${gardenState?.date || "chung"}.png` });
@@ -259,9 +259,11 @@ function drawingBlob(type) {
 // Đưa tranh vào khung viết nhật ký hôm nay, người vẽ viết thêm vài chữ rồi tự bấm lưu
 async function saveDrawing() {
     if (!myAccount) return toast("Đăng nhập để lưu tranh vào nhật ký nhé", "error");
+    const startMode = roomMode;
     let photo;
     try { photo = await compressPhoto(await drawingBlob("image/png")); }
     catch { return toast("Chưa lưu được tranh, thử lại nhé", "error"); }
+    if (startMode !== roomMode) return toast("Phòng đã đổi chế độ. Hãy chọn lưu tranh lại nhé.");
     if (diaryPick) {
         pickDiaryDay(null);
         if (diaryPick) return;                      // đang viết dở ngày khác và không muốn bỏ
@@ -325,6 +327,7 @@ function removeDrawAssist() {
     snapTrace = null;
 }
 socket.on("disconnect", removeDrawAssist);
+document.addEventListener("roommodechange", () => syncTrace?.(guessActive()));
 socket.on("adminDrawGuides", paths => {
     if (isAdmin && !syncTrace) syncTrace = installDrawAssist(paths);
 });
@@ -569,6 +572,9 @@ function installDrawAssist(tracePaths) {
         $("traceHint").textContent = on ? "Kéo khung đến chỗ muốn vẽ, rồi bấm Xong." : "Chỉ bạn thấy mẫu. Vẽ theo những nét bạn thích.";
     }
     function sync(playing) {
+        const select = $("traceStyle");
+        select.options[0].hidden = select.options[3].hidden = friendsMode();
+        if (friendsMode() && [0, 3].includes(select.selectedIndex)) select.selectedIndex = 1;
         if (job) {
             if (playing) finish();
             return;

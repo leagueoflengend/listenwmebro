@@ -25,7 +25,7 @@
         <form id="joinForm" class="card join-card">
             <div id="joinAvatar" class="avatar big"><i class="fas fa-headphones"></i></div>
             <h1>Listen With Me</h1>
-            <p class="muted">Cùng nghe một bài, cùng một lúc.</p>
+            <p class="muted">Bật nhạc, rủ bạn vào nghe cùng.</p>
             <div id="authTabs" class="auth-tabs" role="tablist" aria-label="Cách vào phòng">
                 <button type="button" role="tab" data-mode="guest" class="active">Khách</button>
                 <button type="button" role="tab" data-mode="login">Đăng nhập</button>
@@ -54,7 +54,7 @@
                 <div id="offline" class="offline" hidden>Đang kết nối lại…</div>
                 <div class="online" id="online">
                     <div id="avatars" class="avatars"></div>
-                    <button id="userCount" type="button" aria-haspopup="dialog" aria-controls="activityDialog" title="Xem hoạt động và mời người ấy">0 online</button>
+                    <button id="userCount" type="button" aria-haspopup="dialog" aria-controls="activityDialog" title="Xem hoạt động phòng">0 online</button>
                     <div id="moodChips" class="mood-chips"></div>
                 </div>
                 <button id="myAvatarBtn" class="my-avatar" type="button" title="Đổi avatar" aria-label="Đổi avatar"></button>
@@ -108,7 +108,7 @@
 
                 <div class="reactions-row">
                     <div id="reactions" class="reactions" aria-label="Thả cảm xúc"></div>
-                    <button id="nudgeBtn" class="btn ghost small nudge-btn" type="button" title="Gửi một cái ôm & rung nhẹ màn hình">🫂 Gửi ôm</button>
+                    <button id="nudgeBtn" class="btn ghost small nudge-btn" type="button" title="Đập tay với mọi người">🙌 Đập tay</button>
                 </div>
 
                 <div class="card now studio-now">
@@ -123,7 +123,7 @@
                             <div id="nowNote" class="now-note" hidden></div>
                         </div>
                         <div class="now-quick">
-                            <button id="favBtn" class="icon-btn" title="Lưu vào bài yêu thích" aria-label="Lưu vào bài yêu thích" aria-pressed="false" disabled><i class="fas fa-heart"></i></button>
+                            <button id="favBtn" class="icon-btn" title="Lưu vào bài yêu thích" aria-label="Lưu vào bài yêu thích" aria-pressed="false" disabled><i class="fas fa-star"></i></button>
                             <div class="popover-wrap">
                                 <button id="sleepBtn" class="icon-btn" title="Hẹn giờ tắt nhạc" aria-label="Hẹn giờ tắt nhạc" aria-pressed="false"><i class="fas fa-moon"></i><span id="sleepBadge" class="mini-badge" hidden></span></button>
                                 <div id="sleepMenu" class="card popover" hidden></div>
@@ -186,7 +186,7 @@
                 <div id="tab-saved" class="tab-body saved-body" hidden>
                     <div class="saved-section">
                         <div class="saved-head saved-head-row">
-                            <span><i class="fas fa-heart" style="color:var(--danger)"></i> Bài đã thích</span>
+                            <span><i class="fas fa-star" data-favorite style="color:var(--danger)"></i> Bài đã thích</span>
                             <button id="gachaBtn" class="btn ghost small" type="button" title="Chọn ngẫu nhiên 1 bài đã thích">🎲 Ngẫu nhiên</button>
                         </div>
                         <ul id="favorites" class="queue saved-list"></ul>
@@ -238,7 +238,7 @@
                 <div id="tab-game" class="tab-body game-body" hidden>
                     <button id="drawEntry" type="button" class="game-card draw-entry">
                         <span class="game-card-icon">🎨</span>
-                        <span class="game-card-info"><span class="game-card-name">Vẽ chung · Vẽ đoán</span><span id="drawEntryText" class="muted small">Hai đứa vẽ cùng lúc trên một bảng, hoặc chơi vẽ đoán</span></span>
+                        <span class="game-card-info"><span class="game-card-name">Vẽ chung · Vẽ đoán</span><span id="drawEntryText" class="muted small">Cùng vẽ cùng lúc trên một bảng, hoặc chơi vẽ đoán</span></span>
                         <i class="fas fa-chevron-right"></i>
                     </button>
                     <div id="game" class="game"></div>
@@ -287,7 +287,7 @@
                         <ul id="guessLog" class="guess-log" aria-live="polite"></ul>
                     </div>
                     <div id="guessLobby" class="draw-tools">
-                        <div><b>🎯 Chơi vẽ đoán</b><div class="muted small">Một người chọn từ rồi vẽ trong 90 giây, người kia gõ đoán. Đoán càng nhanh càng nhiều điểm.</div></div>
+                        <div><b>🎯 Chơi vẽ đoán</b><div class="muted small">Một người chọn từ rồi vẽ trong 90 giây, mọi người gõ đoán. Đoán càng nhanh càng nhiều điểm.</div></div>
                         <div id="guessRounds" class="draw-row"></div>
                         <button id="guessStart" type="button" class="btn primary">Bắt đầu</button>
                     </div>
@@ -309,8 +309,8 @@
             <form method="dialog"><button class="icon-btn" aria-label="Đóng" autofocus>✕</button></form>
         </div>
         <div id="activityPeople"></div>
-        <button type="button" class="btn primary" id="invitePartner">Mời người ấy nghe nhạc</button>
-        <p id="inviteFeedback" class="muted" role="status"></p>
+        <button type="button" class="btn primary" id="invitePartner" hidden>Mời người ấy nghe nhạc</button>
+        <p id="inviteFeedback" hidden class="muted" role="status"></p>
         <h3>Ra vào gần đây</h3>
         <div id="activityLog"></div>
     </dialog>

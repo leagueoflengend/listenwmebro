@@ -74,7 +74,7 @@ function guessOverlay() {
     const winners = guess.players.filter(p => p.score === top);
     return [
         el("span", { className: "guess-emoji" }, "🏆"),
-        el("b", {}, !top ? "Chưa ai ghi điểm" : winners.length > 1 ? "Hoà rồi, hợp nhau ghê 💞" : `${winners[0].name} thắng!`),
+        el("b", {}, !top ? "Chưa ai ghi điểm" : winners.length > 1 ? "Hoà rồi, ngang tài ngang sức 🤝" : `${winners[0].name} thắng!`),
         guessScores(guess.players),
         el("button", { type: "button", className: "btn primary", onclick: () => $("guessStart").click() }, "Chơi ván nữa"),
         el("button", { type: "button", className: "btn ghost", onclick: () => socket.emit("guessStop") }, "Về bảng vẽ chung")];

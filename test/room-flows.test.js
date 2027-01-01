@@ -152,6 +152,7 @@ test('admin gift goes to selected wallet, adoption and plant are shared, care an
 
 test('diary, reaction, recap and check-in across two accounts', async()=>{
     const {a,b}=fixture();
+    await a.events.adminRoomMode({mode:'couple'});
     await b.events.checkIn();
     assert.equal(b.inbox.garden.checkedIn,true);
     const date=b.inbox.garden.date;
@@ -221,6 +222,7 @@ test('only a paired offline partner gets an invitation, rate limited across tabs
     const sent=[];
     const {a,b,user}=fixture({now:()=>time, scheduleLeave(fn){finish=fn;return {};},
         push:{accounts:()=>['alice','bob'],send:async (...args)=>{sent.push(args);return [true];}}});
+    await a.events.adminRoomMode({mode:'couple'});
     await a.events.invitePartner();
     assert.match(a.inbox.inviteResult,/Ghép đôi/);
     await a.events.planetAction({action:'pair',id:'bob'});
@@ -340,4 +342,43 @@ test('photo strokes require an admin on the shared board and are echoed without 
     await a.events.guessStart({rounds:2});
     await a.events.drawStart({...raw,id:'photo_002'});
     assert.equal(b.inbox.drawStroke.id,raw.id);
+});
+
+test('friends mode filters old pages and photos, only admin can share and restore history', async () => {
+    let snapshot;
+    const old = '2023-01-02';
+    const savedGarden = { diary: { [old]: { alice: { note: 'old', photo: 'old-photo', at: 100 } } } };
+    const {a,b,room,user} = fixture({savedGarden, loveSince:'2022-03-04', saveRoom:s=>snapshot=structuredClone(s)});
+    assert.equal(room.mode,'friends');
+    assert.equal(b.inbox.roomMode.loveSince,'');
+    assert.equal(a.inbox.garden.diary[0].note,'old');
+    assert.deepEqual(b.inbox.garden.diary,[]);
+    assert.equal(b.inbox.garden.planet,null);
+    assert.ok(!b.inbox.garden.shop.some(i=>i.wear==='hearts'));
+    await b.events.recapGet({year:'2023'});
+    assert.ok(!JSON.stringify(b.inbox.recap).includes('old-photo'));
+    await b.events.adminRoomMode({mode:'couple'});
+    await a.events.adminRoomMode({mode:'oops'});
+    assert.equal(room.mode,'friends');
+    await b.events.diarySave({mode:'friends',note:'Bob'});
+    assert.equal(a.inbox.garden.calendar[a.inbox.garden.date]?.note,undefined);
+    await a.events.diarySave({mode:'friends',note:'Alice'});
+    assert.deepEqual(b.inbox.garden.diary.map(e=>e.note),['Bob']);
+    await a.events.adminRoomMode({mode:'couple'});
+    assert.equal(b.inbox.roomMode.loveSince,'2022-03-04');
+    assert.deepEqual(b.inbox.garden.diary.map(e=>e.note).sort(),['Alice','Bob','old']);
+    await b.events.recapGet({year:'2023'});
+    assert.ok(JSON.stringify(b.inbox.recap).includes('old-photo'));
+    const restored = new Room();
+    restored.restore(snapshot);
+    assert.equal(restored.mode,'couple');
+    const c = user('carol');
+    assert.equal(c.inbox.roomMode.mode,'couple');
+    assert.equal(c.inbox.garden.diary.length,3);
+    await a.events.adminRoomMode({mode:'friends'});
+    await b.events.diarySave({mode:'couple',note:'stale'});
+    assert.equal(snapshot.mode,'friends');
+    assert.deepEqual(c.inbox.garden.diary,[]);
+    assert.deepEqual(b.inbox.garden.diary.map(e=>e.note),['Bob']);
+    assert.deepEqual(a.inbox.garden.diary.map(e=>e.note),['Alice','old']);
 });

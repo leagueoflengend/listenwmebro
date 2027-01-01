@@ -1,4 +1,6 @@
 const socket = io();
+let roomMode = "friends";
+const friendsMode = () => roomMode === "friends";
 const $ = id => document.getElementById(id);
 const thumb = id => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 
@@ -291,7 +293,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("mess
 function pushCard() {
     if (!myAccount || !pushKey) return null;
     const on = pushOn();
-    let text = on ? "Đang bật trên máy này" : "Nhận lời mời nghe nhạc, báo khi người kia vào phòng và nhắc tưới cây";
+    let text = on ? "Đang bật trên máy này" : "Nhận lời mời nghe nhạc, báo khi có bạn vào phòng và nhắc tưới cây";
     let action = el("button", { type: "button", className: `btn ${on ? "ghost" : "primary"} small`, onclick: togglePush }, on ? "Tắt" : "Bật");
     if (!pushReady()) {
         action = null;
@@ -383,7 +385,7 @@ socket.on("sessionExpired", text => {
 });
 
 let roomHasAdmin = false;
-socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch, pushKey: key }) => {
+socket.on("config", ({ needPassword, hasAdmin, mode, loveSince, gifSearch, pushKey: key }) => {
     pushKey = key || "";
     roomHasAdmin = Boolean(hasAdmin);
     $("passInput").hidden = !needPassword;
@@ -393,7 +395,16 @@ socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch, pushKey: ke
     refreshJoinHint();
     $("adminToggle").hidden = !hasAdmin;
     $("adminInput").hidden = !(hasAdmin && adminPassword);
-    if (loveSince) {
+    applyRoomMode({ mode, loveSince });
+    setupGifPanel(gifSearch);
+});
+socket.on("roomMode", applyRoomMode);
+function applyRoomMode({ mode, loveSince }) {
+    const changed = roomMode !== mode;
+    roomMode = mode;
+    const friends = friendsMode();
+    $("loveBadge").hidden = true;
+    if (!friends && loveSince) {
         const start = Date.parse(loveSince);
         if (Number.isFinite(start)) {
             const days = Math.max(1, Math.floor((Date.now() - start) / 86400000) + 1);
@@ -401,8 +412,25 @@ socket.on("config", ({ needPassword, hasAdmin, loveSince, gifSearch, pushKey: ke
             $("loveBadge").hidden = false;
         }
     }
-    setupGifPanel(gifSearch);
-});
+    for (const icon of document.querySelectorAll("#favBtn i, [data-favorite]")) {
+        icon.classList.toggle("fa-star", friends);
+        icon.classList.toggle("fa-heart", !friends);
+    }
+    $("nudgeBtn").textContent = friends ? "🙌 Đập tay" : "🫂 Gửi ôm";
+    $("nudgeBtn").title = friends ? "Đập tay với mọi người" : "Gửi một cái ôm";
+    $("invitePartner").hidden = $("inviteFeedback").hidden = friends;
+    renderSocialButtons();
+    if (friends && ckTab === "planet") ckTab = "garden";
+    if (!changed) return;
+    recapData = gardenState = buying = null;
+    document.querySelectorAll(".ck-lightbox").forEach(box => box.remove());
+    $("floaters").replaceChildren();
+    entryCache.clear();
+    $("checkin").replaceChildren();
+    if (myAccount && ckTab === "recap") socket.emit("recapGet", {});
+    document.dispatchEvent(new Event("roommodechange"));
+    if (myName) toast(friends ? "Đã chuyển sang Bạn bè" : "Đã chuyển sang Cặp đôi · Nhật ký đang xem chung");
+}
 socket.on("joined", data => {
     setJoining(false);
     isAdmin = Boolean(data?.isAdmin);
@@ -665,7 +693,7 @@ function renderNow() {
     $("nowTitle").title = current ? current.title : "";
     $("nowBy").textContent = current ? `Thêm bởi ${current.addedBy}` : "—";
     $("nowNote").hidden = !current?.note;
-    $("nowNote").textContent = current?.note ? `💌 ${current.note}` : "";
+    $("nowNote").textContent = current?.note ? `📝 ${current.note}` : "";
     $("vinylCover").src = current ? thumb(current.id) : "";
     $("skipBtn").disabled = $("dropBtn").disabled = $("playPauseBtn").disabled = $("rewindBtn").disabled = $("forwardBtn").disabled = !current || lockedForMe();
     updateFavButton();
@@ -752,7 +780,7 @@ function renderQueue() {
             el("img", { src: thumb(v.id), alt: "" }),
             el("div", { className: "track-info" },
                 el("div", { className: "track-title", title: v.title }, v.title),
-                v.note ? el("div", { className: "track-note", title: v.note }, `💌 ${v.note}`) : null,
+                v.note ? el("div", { className: "track-note", title: v.note }, `📝 ${v.note}`) : null,
                 el("div", { className: "muted small" }, v.addedBy)),
             isAdmin ? iconButton("bolt", "Phát ngay (Admin)", () => socket.emit("adminPlayNow", { uid: v.uid }), "admin-act") : null,
             i > 0 ? iconButton("arrow-up", "Phát tiếp theo", () => socket.emit("move", { uid: v.uid, to: 0 })) : null,
@@ -972,7 +1000,7 @@ $("chatForm").onsubmit = e => {
     e.preventDefault();
     let message = $("chatInput").value.trim();
     if (!message && !pendingShot) return;
-    for (const [code, emoji] of [[":D", "😄"], [":)", "🙂"], ["<3", "❤️"]]) message = message.replaceAll(code, emoji);
+    for (const [code, emoji] of [[":D", "😄"], [":)", "🙂"], ...(friendsMode() ? [] : [["<3", "❤️"]])]) message = message.replaceAll(code, emoji);
     clearTimeout(typingTimer);
     socket.emit("typing", false);
     if (pendingShot) {
@@ -1092,9 +1120,9 @@ function renderMessage(data) {
     const likeBtn = el("button", {
         type: "button",
         className: `msg-act ${likedByMe ? "liked" : ""}`,
-        title: likedBy.length ? `Đã thích: ${likedBy.join(", ")}` : "Thả tim",
+        title: likedBy.length ? `Đã thích: ${likedBy.join(", ")}` : "Thích",
         onclick: () => id && socket.emit("likeMessage", id)
-    }, likeCount ? `❤️ ${likeCount}` : "❤️");
+    }, likeCount ? `👍 ${likeCount}` : "👍");
 
     const replyBtn = el("button", {
         type: "button",
@@ -1148,8 +1176,8 @@ socket.on("messageLiked", ({ id, likeCount, likedByMe, likedBy }) => {
     const likeBtn = actions?.querySelector(".msg-act");
     if (!likeBtn) return;
     likeBtn.className = `msg-act ${likedByMe ? "liked" : ""}`;
-    likeBtn.textContent = likeCount ? `❤️ ${likeCount}` : "❤️";
-    likeBtn.title = likedBy.length ? `Đã thích: ${likedBy.join(", ")}` : "Thả tim";
+    likeBtn.textContent = likeCount ? `👍 ${likeCount}` : "👍";
+    likeBtn.title = likedBy.length ? `Đã thích: ${likedBy.join(", ")}` : "Thích";
     actions.classList.toggle("has-likes", likeCount > 0);
 });
 
@@ -1206,19 +1234,25 @@ const CHAT_EMOJIS = [
     "🎧", "🎵", "🎶", "☕", "🌙", "⭐", "🌸", "🍓"
 ];
 
-$("emojiPanel").replaceChildren(...CHAT_EMOJIS.map(emoji => el("button", {
-    type: "button",
-    className: "emoji-item",
-    onclick: () => {
-        const input = $("chatInput");
-        const start = input.selectionStart ?? input.value.length;
-        const end = input.selectionEnd ?? input.value.length;
-        input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
-        input.focus();
-        input.setSelectionRange(start + emoji.length, start + emoji.length);
-        input.dispatchEvent(new Event("input"));
-    }
-}, emoji)));
+function renderSocialButtons() {
+    const emojis = friendsMode()
+        ? ["👍", "🙌", "🤝", "🤩", "😎", "🤪", "👋", "🥺", ...CHAT_EMOJIS.slice(8).map(e => e === "🫶" ? "✌️" : e)]
+        : CHAT_EMOJIS;
+    $("emojiPanel").replaceChildren(...emojis.map(emoji => el("button", {
+        type: "button",
+        className: "emoji-item",
+        onclick: () => {
+            const input = $("chatInput");
+            const start = input.selectionStart ?? input.value.length;
+            const end = input.selectionEnd ?? input.value.length;
+            input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
+            input.focus();
+            input.setSelectionRange(start + emoji.length, start + emoji.length);
+            input.dispatchEvent(new Event("input"));
+        }
+    }, emoji)));
+    renderReactions();
+}
 
 $("emojiBtn").onclick = () => toggleEmojiPanel($("emojiPanel").hidden);
 
@@ -1278,13 +1312,16 @@ function spawnFloater(emoji, label) {
     while ($("floaters").children.length > 40) $("floaters").firstChild.remove();
 }
 
-$("reactions").replaceChildren(...["❤️", "🥰", "😂", "🔥", "😢"].map(emoji => {
-    const button = el("button", { type: "button", className: "reaction", title: emoji, onclick: () => socket.emit("react", emoji) },
-        notoImg(emoji, false, "reaction-emoji"));
-    button.setAttribute("aria-label", `Thả ${emoji}`);
-    animateOnHover(button, emoji);
-    return button;
-}));
+function renderReactions() {
+    const reactions = friendsMode() ? ["👍", "🎉", "😂", "🔥", "😢"] : ["❤️", "🥰", "😂", "🔥", "😢"];
+    $("reactions").replaceChildren(...reactions.map(emoji => {
+        const button = el("button", { type: "button", className: "reaction", title: emoji, onclick: () => socket.emit("react", emoji) },
+            notoImg(emoji, false, "reaction-emoji"));
+        button.setAttribute("aria-label", `Thả ${emoji}`);
+        animateOnHover(button, emoji);
+        return button;
+    }));
+}
 
 $("nudgeBtn").onclick = () => socket.emit("nudge");
 
@@ -1296,11 +1333,11 @@ socket.on("nudge", ({ name }) => {
     void app.offsetWidth;
     app.classList.add("nudged");
     setTimeout(() => app.classList.remove("nudged"), 600);
-    ["🫂", "❤️", "💖", "✨", "🥰"].forEach((em, i) => {
+    (friendsMode() ? ["🙌", "🎉", "🙌", "✨", "👏"] : ["🫂", "❤️", "💖", "✨", "🥰"]).forEach((em, i) => {
         setTimeout(() => spawnFloater(em, i === 0 ? name : ""), i * 70);
     });
     playChime();
-    toast(`${name} vừa gửi một cái ôm 🫂`);
+    toast(friendsMode() ? `${name} vừa đập tay với cả phòng 🙌` : `${name} vừa gửi một cái ôm 🫂`);
 });
 
 // Chỉ tính thời gian hiển thị khi người dùng đang xem phòng.
@@ -1370,6 +1407,7 @@ function renderRoomLog() {
     }));
 }
 function refreshInvite() {
+    if (friendsMode()) return;
     const partner = gardenState?.planet?.partner;
     $("invitePartner").disabled = !partner || !socket.connected;
     $("invitePartner").textContent = partner ? "Mời " + partner + " nghe nhạc" : "Mời người ấy nghe nhạc";
@@ -2034,7 +2072,7 @@ function renderCalendar(g) {
         const info = g.calendar[key];
         const cls = ["ck-day"];
         let mark = "";
-        if (info?.count >= 2) { cls.push("both"); mark = "💞"; }
+        if (info?.count >= 2) { cls.push("both"); mark = "🌱"; }
         else if (info?.me) { cls.push("mine"); mark = "💧"; }
         else if (info?.count) { cls.push("other"); mark = "·"; }
         if (key === g.date) cls.push("today");
@@ -2059,7 +2097,7 @@ function renderCalendar(g) {
         el("div", { className: "ck-grid ck-weekdays" }, ...WEEKDAYS.map(w => el("span", {}, w))),
         el("div", { className: "ck-grid" }, ...cells),
         el("div", { className: "ck-legend muted small" },
-            el("span", {}, "💧 Bạn tưới"), el("span", {}, "💞 Cả hai cùng tưới"), el("span", {}, "· Người khác tưới"),
+            el("span", {}, "💧 Bạn tưới"), el("span", {}, "🌱 Cùng tưới"), el("span", {}, "· Người khác tưới"),
             el("span", { className: "ck-legend-note" }, "Có nhật ký")),
         el("p", { className: "muted small ck-calendar-hint" }, "Bấm ngày nào thì hiện nhật ký ngày đó, chưa có thì viết bù được"));
 }
@@ -2105,7 +2143,7 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
         el("div", { className: "ck-progress" }, fill),
         el("div", { className: "muted small" }, g.next
             ? `Còn ${g.next.left} điểm nữa để lên ${g.next.name}`
-            : "Cây đã kết trái rồi, hai bạn giỏi quá! 🎉"),
+            : "Cây đã kết trái rồi, mọi người giỏi quá! 🎉"),
         g.thirsty ? el("div", { className: "ck-warn" }, "Mấy ngày rồi chưa ai tưới, cây đang khát nước 🥀") : null,
         harvestBox(g));
 
@@ -2147,7 +2185,7 @@ function renderCheckin({ justWatered = false, grew = false } = {}) {
         el("h3", {}, "Luật chơi"),
         el("ul", {},
             el("li", {}, "Mỗi người điểm danh 1 lần mỗi ngày (giờ Việt Nam), mỗi lần +1 điểm cho cây."),
-            el("li", {}, "Hai người cùng tưới trong một ngày: cây được ×2."),
+            el("li", {}, "Từ hai người cùng tưới trong ngày, cây được ×2."),
             el("li", {}, "Tròn mỗi 7 ngày liên tiếp: thưởng thêm +2."),
             el("li", {}, "Quá 3 ngày không ai tưới cây sẽ héo, nhưng không bị mất cấp."),
             el("li", {}, "Cây kết trái thì bấm Thu hoạch: ai góp công tưới cũng được 20 xu + 5 xu mỗi lần tưới. Hái xong cây về Ra hoa, tưới tiếp để có trái lại."),
@@ -2217,7 +2255,7 @@ function renderCheckinTabs(g) {
     const hungry = g.pets.filter(p => !p.test && (p.mood === "hungry" || p.mood === "sad")).length;
     return el("div", { className: "ck-tabs" },
         tab("garden", "🌱 Vườn", g.harvestReady ? "🍎" : ""),
-        tab("planet", "🪐 Hành tinh", g.planet?.candidates?.some(c => c.waiting) ? "!" : ""),
+        friendsMode() ? null : tab("planet", "🪐 Hành tinh", g.planet?.candidates?.some(c => c.waiting) ? "!" : ""),
         tab("pets", "🐾 Thú cưng", hungry ? String(hungry) : ""),
         tab("flowers", "🌷 Hoa", g.flowers.some(f => f.stage === 3) ? "💐" : ""),
         tab("shop", "🛍️ Shop", ""));
@@ -2295,7 +2333,7 @@ function statBar(label, value, cls) {
         el("span", { className: "small muted" }, String(value)));
 }
 
-const MOOD_TEXT = { happy: "Đang rất vui 💕", ok: "Bình thường", sad: "Hơi buồn, chơi với bé nhé", hungry: "Đói bụng rồi 🥺" };
+const MOOD_TEXT = { happy: "Đang rất vui 🤩", ok: "Bình thường", sad: "Hơi buồn, chơi với bé nhé", hungry: "Đói bụng rồi 🥺" };
 
 function renderPets(g) {
     if (!myAccount) return [needAccountCard("Tạo tài khoản để nuôi thú cưng cùng nhau nhé 🐾")];
@@ -2338,7 +2376,7 @@ function renderPets(g) {
             p.taste ? el("div", { className: "ck-taste-why muted small" },
                 p.taste.song ? el("span", {}, `${p.owner} hay chọn: ${p.taste.song}`) : null,
                 el("button", { type: "button", className: "link-btn", onclick: () => {
-                    if (confirm(`Xoá gu nhạc của ${p.name}? Bé sẽ làm quen lại từ đầu, lịch sử nghe của hai đứa vẫn còn.`)) socket.emit("petTasteReset", { id: p.id });
+                    if (confirm(`Xoá gu nhạc của ${p.name}? Bé sẽ làm quen lại từ đầu, lịch sử nghe của phòng vẫn còn.`)) socket.emit("petTasteReset", { id: p.id });
                 } }, "Xoá gu nhạc")) : null,
             el("div", { className: "ck-progress" }, fill),
             el("div", { className: "muted small" }, `Cấp ${p.level + 1}/${p.levelCount} · còn ${p.next.xp} điểm lên ${p.next.name}${p.test ? "" : ` (+${p.next.gift} xu)`}`),
@@ -2383,12 +2421,12 @@ function bondCard(g) {
         const fill = el("div", { className: "ck-progress-fill pet" });
         fill.style.width = `${Math.round(b.progress * 100)}%`;
         return el("div", { className: "ck-bond" }, faces, el("div", { className: "ck-bond-info" },
-            el("div", { className: "ck-pet-head" }, el("strong", {}, `${x.name} & ${y.name}`), el("span", { className: "ck-level" }, `${"💗".repeat(b.level) || "🤝"} ${b.name}`)),
+            el("div", { className: "ck-pet-head" }, el("strong", {}, `${x.name} & ${y.name}`), el("span", { className: "ck-level" }, `${"⭐".repeat(b.level) || "🤝"} ${b.name}`)),
             el("div", { className: "ck-progress" }, fill),
             el("div", { className: "muted small" }, b.next ? `Còn ${listenTime(b.next.minutes)} nữa thành ${b.next.name}` : "Thân hết cỡ rồi, đi đâu cũng có nhau")));
     });
     return card("ck-bonds", el("h3", {}, "Tình bạn của các bé"),
-        el("p", { className: "muted small" }, "Hai bạn cùng ở trong phòng thì các bé thân nhau dần, và có thêm trò để chơi với nhau."), ...rows);
+        el("p", { className: "muted small" }, "Mọi người cùng ở trong phòng thì các bé thân nhau dần, và có thêm trò để chơi với nhau."), ...rows);
 }
 
 // Các cấp của bé: cấp chưa tới chỉ hiện bóng đen để ngóng
@@ -2751,11 +2789,11 @@ function wander(entry) {
 
 // ---------- Các bé chơi với nhau ----------
 const PALS = {
-    hello: [["Chào bạn nha! 👋", "Hi hi, chơi hông? 😆"], ["Bạn đi đâu đó? 👀", "Đi kiếm bạn nè 💗"]],
+    hello: [["Chào bạn nha! 👋", "Hi hi, chơi hông? 😆"], ["Bạn đi đâu đó? 👀", "Đi kiếm bạn nè 🐾"]],
     chase: [["Đố bắt được mình! 💨", "Đứng lại đóoo! 😝"], ["Rượt mình đi! 🏃", "Tới liền! 💨"]],
     ball: [["Chụp nè! 🎾", "Bắt được rồi! 🙌"]],
     dance: [["Nhảy với mình nha 💃", "Một hai ba, lên! 🕺"]],
-    cuddle: [["Ngồi đây với mình nha 🥰", "Thương bạn nhất 💞"]],
+    cuddle: [["Ngồi đây với mình nha 😄", "Bạn thân mà 🤝"]],
     nap: [["Ngủ chung cho ấm nha 😴", "Ngủ ngon nha 💤"]]
 };
 const later = ms => new Promise(done => setTimeout(done, ms));
@@ -2835,7 +2873,7 @@ function petLines(p) {
     if (p.mood === "hungry") return ["Đói bụng quá 🍖"];
     if (p.mood === "sad") return ["Chơi với mình đi 🥺"];
     if (petBedtime()) return ["Buồn ngủ quá à… 😴", "Khuya rồi, ngủ thôi 💤", "Oáp… 🥱"];
-    if (isJam(p)) return ["Bài tủ của mình nè! 💃", `${p.taste.artist} kìa! 😍`];
+    if (isJam(p)) return ["Bài tủ của mình nè! 💃", `${p.taste.artist} kìa! 🤩`];
     return [...(SAYS[p.kind] || SAYS.dog), ...(p.taste ? [`Mê ${p.taste.artist} lắm luôn 🎧`] : [])];
 }
 
@@ -2860,7 +2898,7 @@ function say(entry, text) {
 
 function hearts(entry, count) {
     for (let i = 0; i < count; i++) {
-        const h = el("span", { className: "yard-heart" }, "💗");
+        const h = el("span", { className: "yard-heart" }, friendsMode() ? "⭐" : "💗");
         h.style.setProperty("--hx", `${(i - (count - 1) / 2) * 18}px`);
         h.style.animationDelay = `${i * 0.12}s`;
         entry.btn.append(h);
@@ -2912,7 +2950,7 @@ const shortDate = day => { const [y, m, d] = day.split("-"); return `${d}/${m}/$
 const diaryUi = (() => {
     const title = el("h3", {}, "Nhật ký");
     const day = el("span", { className: "muted small" });
-    const text = el("textarea", { className: "ck-note", rows: 4, maxLength: NOTE_MAX, placeholder: "Hôm nay thế nào? Viết vài dòng cho nhau nhé…" });
+    const text = el("textarea", { className: "ck-note", rows: 4, maxLength: NOTE_MAX, placeholder: "Hôm nay thế nào? Ghi lại vài điều đáng nhớ nhé…" });
     const count = el("span", { className: "muted small" });
     const img = el("img", { alt: "Ảnh nhật ký" });
     const removeImg = el("button", { type: "button", className: "ck-photo-remove", title: "Bỏ ảnh" }, icon("xmark"));
@@ -2928,6 +2966,7 @@ const diaryUi = (() => {
     songLink.setAttribute("aria-label", "Link YouTube của bài hát");
     const card = el("div", { className: "ck-card ck-diary" },
         el("div", { className: "ck-card-head" }, title, day),
+        el("div", { className: "small muted", id: "diaryAudience" }),
         text,
         el("div", { className: "ck-note-foot" }, status, count),
         preview,
@@ -2990,7 +3029,10 @@ function syncDiaryEditor(force = false) {
 function diaryCard() {
     const u = diaryUi;
     const isToday = diaryDay() === gardenState.date;
-    u.title.textContent = isToday ? "Nhật ký hôm nay" : "Nhật ký";
+    u.card.querySelector("#diaryAudience").textContent = friendsMode()
+        ? "Bạn đang xem trang của mình. Khi Admin bật xem chung, cả phòng sẽ thấy cả bài cũ và ảnh."
+        : "Cả phòng xem được các trang và ảnh, kể cả những ngày trước.";
+    u.title.textContent = friendsMode() ? "Nhật ký của bạn" : isToday ? "Nhật ký hôm nay" : "Nhật ký";
     u.day.textContent = shortDate(diaryDay());
     if (!myAccount) {
         return el("div", { className: "ck-card ck-diary" },
@@ -3058,7 +3100,7 @@ diaryUi.save.onclick = () => {
     if (!socket.connected) return toast("Mất kết nối. Bản nháp vẫn còn, hãy lưu lại khi có mạng.", "error");
     diarySaving = true;
     updateDiaryControls();
-    const payload = { date: diaryDay(), note: diaryUi.text.value };
+    const payload = { mode: roomMode, date: diaryDay(), note: diaryUi.text.value };
     if (diaryPhoto !== undefined) payload.photo = diaryPhoto;
     if (diarySong !== undefined) payload.song = diarySong === "link" ? diaryUi.songLink.value.trim() : diarySong;
     socket.emit("diarySave", payload);
@@ -3067,7 +3109,7 @@ diaryUi.del.onclick = () => {
     if (!confirm(`Xoá nhật ký ngày ${shortDate(diaryDay())} (cả ghi chú và ảnh)?`)) return;
     diarySaving = true;
     updateDiaryControls();
-    socket.emit("diarySave", { date: diaryDay(), note: "", photo: null });
+    socket.emit("diarySave", { mode: roomMode, date: diaryDay(), note: "", photo: null });
 };
 socket.on("disconnect", () => {
     if (!diarySaving) return;
@@ -3234,9 +3276,9 @@ function songRow(song, detail, className = "") {
             el("div", { className: "muted small" }, detail)),
         iconButton("play", "Nghe lại (thêm vào hàng đợi)", () => socket.emit("add", song.id)));
 }
-const daySong = song => songRow(song, song.picked ? "💜 Bài hát mình chọn" : `🎵 Bài hát của ngày · ${listenTime(song.minutes)}`, "day");
+const daySong = song => songRow(song, song.picked ? "🎧 Bài hát mình chọn" : `🎵 Bài hát của ngày · ${listenTime(song.minutes)}`, "day");
 
-// ---------- Tổng kết năm của hai đứa ----------
+// ---------- Tổng kết năm ----------
 let recapData = null;
 let recapFresh = false;         // vừa mở: số giờ chạy từ 0 lên
 socket.on("recap", data => {
@@ -3261,13 +3303,13 @@ function recapBanner(g) {
     if (!myAccount) return null;
     return el("button", { type: "button", className: "ck-card ck-recap-banner", onclick: () => setCkTab("recap") },
         el("span", { className: "ck-recap-icon" }, "🎁"),
-        el("span", {}, el("strong", {}, `Tổng kết ${g.date.slice(0, 4)} của hai đứa`),
+        el("span", {}, el("strong", {}, `Tổng kết nghe nhạc ${g.date.slice(0, 4)}`),
             el("span", { className: "muted small" }, "Giờ nghe chung, bài ruột, đêm khuya nhất, ảnh đẹp nhất")),
         icon("chevron-right"));
 }
 
 function renderRecap() {
-    if (!myAccount) return [needAccountCard("Tạo tài khoản để xem tổng kết của hai đứa nhé 🎁")];
+    if (!myAccount) return [needAccountCard("Tạo tài khoản để xem tổng kết nghe nhạc nhé 🎁")];
     const back = el("button", { type: "button", className: "btn ghost ck-recap-back", onclick: () => setCkTab("garden") }, icon("arrow-left"), " Về vườn");
     const r = recapData;
     if (!r) socket.emit("recapGet", {});       // tải lại trang ngay ở mục này
@@ -3283,22 +3325,22 @@ function renderRecap() {
     recapFresh = false;
     const hero = card("ck-recap-hero",
         r.topSongs.length ? el("div", { className: "ck-recap-covers" }, ...r.topSongs.slice(0, 3).map(s => el("img", { src: thumb(s.id), alt: "" }))) : null,
-        el("span", {}, `Năm ${r.year}, hai đứa đã nghe chung`),
+        el("span", {}, `Năm ${r.year}, cả phòng đã nghe chung`),
         total,
         el("span", {}, r.days ? `trong ${r.days} ngày, ${r.songCount} bài hát` : "Mở nhạc cùng nhau để có số đầu tiên nhé"),
-        r.since.startsWith(r.year) ? el("small", {}, `Tính từ ngày ${shortDate(r.since)}, khi cả hai đăng nhập và cùng ở trong phòng`) : null);
+        r.since.startsWith(r.year) ? el("small", {}, `Tính từ ngày ${shortDate(r.since)}, khi có người đăng nhập nghe cùng nhau`) : null);
 
     const parts = [];
     if (r.topSongs.length) parts.push(card("ck-recap-list songs", el("h3", {}, "💿 Bài ruột"),
         ...r.topSongs.map((s, i) => songRow(s, `${["🥇", "🥈", "🥉"][i] || `#${i + 1}`} nghe chung ${listenTime(s.minutes)}`))));
-    if (r.topArtists.length) parts.push(card("ck-recap-list", el("h3", {}, "🎤 Ca sĩ của hai đứa"),
+    if (r.topArtists.length) parts.push(card("ck-recap-list", el("h3", {}, "🎤 Ca sĩ nghe nhiều nhất"),
         el("ol", { className: "ck-recap-artists" }, ...r.topArtists.map(a => el("li", {}, el("b", {}, a.artist), el("span", { className: "muted small" }, listenTime(a.minutes)))))));
     if (r.latest) {
         // Luôn hiện theo giờ Việt Nam, giống lịch điểm danh
         const [date, clock] = new Date(r.latest.at + 7 * 3600 * 1000).toISOString().split("T");
         parts.push(card("ck-recap-list night", el("h3", {}, "🌙 Khuya nhất"),
             el("p", { className: "ck-recap-big" }, `${clock.slice(0, 5)} · ${shortDate(date)}`),
-            songRow(r.latest.song, "Lúc đó hai đứa đang nghe bài này")));
+            songRow(r.latest.song, "Lúc đó cả phòng đang nghe bài này")));
     }
     if (r.longest) parts.push(card("ck-recap-list warm", el("h3", {}, "🔥 Ngày nghe nhiều nhất"),
         el("p", { className: "ck-recap-big" }, `${shortDate(r.longest.date)} · ${listenTime(r.longest.minutes)}`)));
@@ -3308,7 +3350,7 @@ function renderRecap() {
             const label = `Ảnh của ${p.name}, ${shortDate(p.date)}`;
             return el("button", { type: "button", title: label, onclick: () => openPhoto(photoUrl(p.photo)) },
                 el("img", { src: photoUrl(p.photo), alt: label, loading: "lazy" }),
-                el("span", {}, `${shortDate(p.date).slice(0, 5)}${p.hearts ? ` · 💗 ${p.hearts}` : ""}`));
+                el("span", {}, `${shortDate(p.date).slice(0, 5)}${p.hearts ? ` · 👍 ${p.hearts}` : ""}`));
         })) : null));
     return [back, years, hero, ...parts].filter(Boolean);
 }
@@ -3319,20 +3361,20 @@ function renderJournal(g) {
     const toggle = el("button", { type: "button", className: "link-btn small", onclick: () => { journalAll = !journalAll; renderCheckin(); } },
         journalAll ? "Xem theo ngày" : `Xem tất cả (${g.diary.length})`);
     const when = day === g.date ? "hôm nay" : shortDate(day).slice(0, 5);
-    const head = el("div", { className: "ck-card-head" }, el("h3", {}, journalAll ? "Tất cả nhật ký" : `Nhật ký của hai đứa ${when}`),
+    const head = el("div", { className: "ck-card-head" }, el("h3", {}, journalAll ? "Tất cả nhật ký" : friendsMode() ? `Trang của bạn · ${when}` : `Nhật ký của hai đứa ${when}`),
         g.diary.length ? toggle : null);
     if (!g.diary.length) {
         return card("ck-journal", head, el("p", { className: "muted small" }, "Chưa có trang nhật ký nào. Viết trang đầu tiên ở trên nhé ✍️"));
     }
     if (!list.length) {
         return card("ck-journal", head, el("p", { className: "muted small" }, day === g.date
-            ? "Hôm nay chưa ai viết gì. Bấm ngày có dấu hồng trên lịch để đọc lại trang cũ nhé 📖"
-            : "Ngày này chưa ai viết nhật ký."));
+            ? "Hôm nay chưa có ghi chú. Bấm ngày có dấu hồng trên lịch để đọc lại trang cũ nhé 📖"
+            : "Ngày này chưa có ghi chú."));
     }
     // Trang nào không đổi thì dùng lại khung cũ, thả một cảm xúc không phải dựng lại cả cuốn nhật ký
     const kept = new Map();
     const items = list.map(e => {
-        const id = `${e.date}|${e.at}`;
+        const id = `${e.date}|${e.at}|${e.name}|${e.mine}`;
         const look = JSON.stringify([e, e.date === g.date, e.date === diaryDay(), Boolean(myAccount)]);
         const old = entryCache.get(id);
         const node = old?.look === look ? old.node : renderEntry(e, g);
@@ -3366,7 +3408,7 @@ function renderEntry(e, g) {
             e.note ? el("p", { className: "ck-entry-note" }, e.note) : null,
             photo,
             e.song ? daySong(e.song) : null,
-            diaryReactions(e));
+            friendsMode() ? null : diaryReactions(e));
 }
 
 renderGame();
@@ -3536,6 +3578,22 @@ function renderAdmin() {
         el("div", { className: "admin-hero" }, el("b", {}, "👑 Bảng điều khiển Admin"),
             el("span", { className: "muted small" }, `${users.length} người online · ${bans.length} bị chặn`)),
 
+        adminSection("Chế độ phòng",
+            el("div", { className: "admin-row wrap" },
+                ...[["friends", "Bạn bè"], ["couple", "Cặp đôi"]].map(([mode, label]) => {
+                    const active = roomMode === mode;
+                    const button = adminBtn(active ? "✓ " + label : label, () => {
+                        if (mode === "couple" && !confirm("Chuyển sang Cặp đôi? Cả phòng sẽ xem được mọi trang nhật ký và ảnh, kể cả bài cũ.")) return;
+                        socket.emit("adminRoomMode", { mode });
+                    }, active ? "active" : "");
+                    button.disabled = active;
+                    button.setAttribute("aria-pressed", String(active));
+                    return button;
+                })),
+            el("p", { className: "muted small admin-note" }, friendsMode()
+                ? "Mỗi người xem nhật ký của mình. Chuyển sang Cặp đôi để xem chung cả những trang cũ."
+                : "Nhật ký đang xem chung. Chuyển sang Bạn bè để mỗi người chỉ xem trang của mình.")),
+
         adminSection("✎ Hỗ trợ vẽ riêng",
             el("p", {className:"small muted"}, "Ảnh và nét phác chỉ hiện trên máy bạn. Người trong phòng thấy nét bạn tự vẽ."),
             adminBtn("Mở bảng vẽ và chọn mẫu", () => {
@@ -3584,7 +3642,7 @@ function renderAdmin() {
                     () => socket.emit("adminLogoutAccount", { username: acc() })), "danger-text"))
                 : el("p", { className: "muted small" }, "Chưa có tài khoản nào.")),
 
-        adminState.pairs?.length ? adminSection("🪐 Hành tinh đôi",
+        !friendsMode() && adminState.pairs?.length ? adminSection("🪐 Hành tinh đôi",
             el("ul", { className: "admin-users" }, ...adminState.pairs.map(({ pair, energy }) => {
                 const names = pair.map(p => p.name).join(" & ");
                 return el("li", { className: "admin-user" },

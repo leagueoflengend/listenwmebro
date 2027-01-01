@@ -513,7 +513,7 @@ test('admin ghim tin nhắn, dọn chat và config có loveSince', () => {
     const { io, log, connect } = fakeServer();
     let replaced = null;
     attachHandlers({
-        io, room: new Room(), hasKey: false,
+        io, room: Object.assign(new Room(), { mode: 'couple' }), hasKey: false,
         adminPassword: 'adm', loveSince: '2024-02-14',
         replaceMessages: list => { replaced = [...list]; }
     });
@@ -1010,7 +1010,7 @@ test('nhật ký qua socket: cần tài khoản, ảnh lỗi bị từ chối, �
     const removed = [];
     const store = new Map();
     const photos = createPhotos({ save: (id, b64) => store.set(id, b64), remove: id => { removed.push(id); store.delete(id); } });
-    attachHandlers({ io, room: new Room(), youtube: {}, hasKey: false, now: () => noon, photos });
+    attachHandlers({ io, room: Object.assign(new Room(), { mode: 'couple' }), youtube: {}, hasKey: false, now: () => noon, photos });
     const last = (event, target) => log.findLast(e => e.event === event && (!target || e.target === target))?.data;
 
     const a = connect('a');
@@ -1352,6 +1352,7 @@ test('nghe chung qua socket: cần 2 tài khoản, bé xin bài và được chi
     let time = noon;
     const saves = [];
     const room = new Room(() => time);
+    room.mode = 'couple';
     const { tick } = attachHandlers({ io, room, youtube: {}, hasKey: false, now: () => time,
         savedGarden: { pets: [{ id: 'be1', kind: 'dog', color: 'vang', name: 'Cún', owner: 'an', born: noon, xp: 0, full: 80, fullAt: noon, happy: 50, happyAt: noon, played: {} }] },
         saveListening: d => saves.push(JSON.parse(JSON.stringify(d))) });

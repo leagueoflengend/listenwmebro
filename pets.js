@@ -58,7 +58,7 @@ const SHOP = [
     { id: 'glasses', name: 'Kính tròn', price: 35, wear: 'glasses', note: 'Bé đeo kính trông rất trí thức' },
     { id: 'collar', name: 'Vòng cổ chuông', price: 25, wear: 'collar', note: 'Vòng cổ có chuông leng keng' },
     { id: 'sprout', name: 'Mầm cây', price: 25, wear: 'sprout', note: 'Mầm non mọc trên đầu, lắc lư theo bé' },
-    { id: 'bowtie', name: 'Nơ cổ chấm bi', price: 30, wear: 'bowtie', note: 'Lịch sự như sắp đi hẹn hò' },
+    { id: 'bowtie', name: 'Nơ cổ chấm bi', price: 30, wear: 'bowtie', note: 'Lịch sự như sắp đi dự tiệc' },
     { id: 'beret', name: 'Mũ nồi', price: 45, wear: 'beret', note: 'Bé hoá hoạ sĩ, hợp với bảng Vẽ chung' },
     { id: 'hearts', name: 'Kính trái tim', price: 45, wear: 'hearts', note: 'Nhìn đâu cũng thấy yêu' },
     { id: 'scarf', name: 'Khăn len', price: 50, wear: 'scarf', note: 'Ấm cổ những ngày lạnh' },
@@ -66,7 +66,7 @@ const SHOP = [
     { id: 'wreath', name: 'Vòng hoa', price: 60, wear: 'wreath', note: 'Vòng hoa kết đủ màu' },
     { id: 'berry', name: 'Mũ dâu tây', price: 60, wear: 'berry', note: 'Bé biến thành trái dâu chín mọng' },
     { id: 'balloon', name: 'Bóng bay trái tim', price: 60, wear: 'balloon', note: 'Bé cầm bóng đi khắp sân' },
-    { id: 'phones', name: 'Tai nghe', price: 80, wear: 'phones', note: 'Cho bé mê nhạc như hai bạn' },
+    { id: 'phones', name: 'Tai nghe', price: 80, wear: 'phones', note: 'Cho bé nghe nhạc cùng cả phòng' },
     { id: 'cape', name: 'Áo choàng', price: 90, wear: 'cape', note: 'Siêu nhân nhí ra sân' },
     // Hạt hoa: mua là gieo luôn vào vườn hoa
     ...Object.entries(flowersLib.FLOWER_KINDS).map(([kind, f]) => ({
