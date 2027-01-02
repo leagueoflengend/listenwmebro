@@ -295,12 +295,12 @@ function care(garden, username, petId, action, time = Date.now(), multiplier = 1
         if (fullnessOf(pet, time) >= 90) return { error: `${pet.name} no căng bụng rồi 😋` };
         w.food--;
         pet.full = 100; pet.fullAt = time;
-        pet.xp += 10;
+        pet.xp += 10 * (garden.world?.pet ? 5 : 1);
     } else if (action === 'treat') {
         if (w.treats < 1) return { error: 'Hết bánh thưởng rồi, ghé Shop mua thêm nhé 🛍️' };
         w.treats--;
         pet.happy = clamp(happinessOf(pet, time) + 40); pet.happyAt = time;
-        pet.xp += 8;
+        pet.xp += 8 * (garden.world?.pet ? 5 : 1);
     } else if (action === 'play') {
         const last = pet.played[username] || 0;
         if (time - last < PLAY_COOLDOWN) {
@@ -309,7 +309,7 @@ function care(garden, username, petId, action, time = Date.now(), multiplier = 1
         }
         pet.played[username] = time;
         pet.happy = clamp(happinessOf(pet, time) + 25); pet.happyAt = time;
-        pet.xp += 5;
+        pet.xp += 5 * (garden.world?.pet ? 5 : 1);
         if (w.playDay !== vnDate(time)) { w.playDay = vnDate(time); w.playCoins = 0; }
         found = Math.min(10 - w.playCoins, Math.max(0, levelBefore - ADULT));
         w.playCoins += found;        // bé cấp cao đi chơi nhặt được xu

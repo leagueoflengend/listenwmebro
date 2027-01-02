@@ -63,10 +63,12 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
     savedPro, savedBackup, savePro = () => {}, saveBackup = () => {},
     savedPresence = [], savePresence = () => {}, scheduleLeave = (fn, ms) => setTimeout(fn, ms).unref(),
     savedMessages = [], savedFavorites = [], saveMessage = () => {}, updateMessage, replaceMessages = () => {}, saveRoom = () => {}, saveFavorites = () => {},
-    savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden = () => {}, photos = createPhotos(), shots = createPhotos(), push = null, savedBoard = null, saveBoard = () => {}, now = Date.now }) {
+    savedAccounts = null, savedGarden = null, savedListening = null, saveListening = () => {}, saveAccounts = () => {}, saveGarden: storeGarden = () => {}, photos = createPhotos(), shots = createPhotos(), push = null, savedBoard = null, saveBoard = () => {}, now = Date.now }) {
     const users = new Map();        // socket.id -> { name, clientId, avatar, status, isAdmin, account }
     const accounts = createAccounts(savedAccounts, { onChange: saveAccounts, now });
     const garden = gardenLib.createGarden(savedGarden);
+    let world;
+    const saveGarden = data => { world?.money(); return storeGarden(data); };
     const friends = () => room.mode === 'friends';
     const coupleAccessories = new Set(['hearts', 'balloon']);
     const modeState = () => ({ mode: room.mode, loveSince: friends() ? '' : clean(loveSince, 20) });
@@ -182,7 +184,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const key = userKey(u), prior = roster.get(key);
             const status = u.status || prior?.status;
             roster.set(key, {
-                name: u.name, avatar: u.avatar, ...(status ? { status } : {}),
+                name: u.name, avatar: u.avatar, ...(world.profile(u.account) ? {profile:world.profile(u.account)} : {}), ...(status ? { status } : {}),
                 ...(u.isAdmin || prior?.isAdmin ? { isAdmin: true } : {}),
                 ...(muted.has(key) ? { muted: true } : {})
             });
@@ -226,7 +228,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const view = {
             planet: friends() ? null : planets.view(user?.account, time, users),
             ...gardenLib.viewGarden(journalFor(user), user?.account, accounts.displayName, time, accounts.avatarOf),
-            ...petsLib.viewPets(petsLib.withTestPets(garden, lab), user?.account, accounts.displayName, time)
+            ...petsLib.viewPets(petsLib.withTestPets(garden, lab), user?.account, accounts.displayName, world?.w.frozen || time)
         };
         // Bài hát của ngày trên từng trang nhật ký
         for (const entry of view.diary) {
@@ -431,7 +433,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         if (time - boardSaved >= SAVE_LISTENING_MS) flushBoard();
         if (push) { sendArrivals(time); sendReminders(time); }
         // Hai người cùng ở trong phòng thì các bé thân nhau dần
-        if (online.size >= 2 && garden.pets.length >= 2) {
+        if (!world.w.frozen && online.size >= 2 && garden.pets.length >= 2) {
             const closer = petsLib.growBonds(garden, seconds);
             bondsDirty = true;
             for (const c of closer) notice(`🐾 ${c.a} và ${c.b} giờ là ${c.name}`);
@@ -446,8 +448,9 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const { id, title, artist } = room.current;
             listeningLib.record(listening, { id, title, artist, by: pickerOf(room.current) }, seconds, online.size >= 2, time);
             unsaved = true;
+            world.listen(online, seconds);
             playedSinceAsk += seconds;
-            if (!petAsk && playedSinceAsk >= ASK_EVERY) askForSong(time);
+            if (!world.w.frozen && !petAsk && playedSinceAsk >= ASK_EVERY) askForSong(time);
         }
         if (unsaved && (!active || time - lastSaved >= SAVE_LISTENING_MS)) {
             saveListening(listening);
@@ -510,6 +513,9 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         }
     });
 
+    world = require('./world').createWorld({ garden, users, room, io, joined, accounts, now, save:saveGarden, sendGarden, sendUsers, pro });
+    const gardenActions = new Set(['checkIn','petCare','petWear','petAskGrant','shopBuy','harvest','flowerWater','flowerPick','adminRipen']);
+    setInterval(world.tick, 2000).unref();
     io.on('connection', socket => {
         sockets.set(socket.id, socket);
         const chatLimit = limiter(5, 3000);
@@ -539,6 +545,8 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         const on = (event, handler) => socket.on(event, async (payload) => {
             const user = users.get(socket.id);
             if (!user) return;
+            if (world.w.frozen && (gardenActions.has(event) || (event==='pro' && (payload?.action==='asset' || (payload?.action==='restore' && payload.type==='assets')))))
+                return socket.emit('problem','Vườn đang đóng băng. Chủ phòng có thể mở lại trong Studio.');
             if (!pro.allowed(event, user)) return socket.emit('problem', pro.ownerOnly.has(event) ? 'Chỉ Admin có quyền Chủ phòng mới dùng được.' : 'Tính năng đang tắt.');
             try { await pro.around(event, payload, user, () => handler(payload ?? {}, user.name, user)); }
             catch (e) { console.error(`Lỗi sự kiện ${event}:`, e); }
@@ -556,6 +564,12 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         };
 
         const proLimit = limiter(24, 10000);
+        on('worldCommand', (raw, _, user) => {
+            if (proLimit.full()) return socket.emit('problem','Thử lại sau vài giây.');
+            proLimit.hit();
+            const error=world.command(raw,user,socket);
+            if(error)socket.emit('problem',error);
+        });
         on('pro', (raw, _, user) => {
             if (proLimit.full()) return socket.emit('problem', 'Thử lại sau vài giây.');
             proLimit.hit();
@@ -646,6 +660,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             socket.emit('joined', { isAdmin, account, owner: user.owner });
             socket.emit('roomOptions', pro.state());
             pro.send(socket.id, user);
+            world.join(socket.id,user,firstSession);
             if (isAdmin) socket.emit('adminDrawGuides', drawGuides);
             socket.emit('roomActivityLog', presence.history);
             socket.emit('roomMode', modeState());
@@ -1040,6 +1055,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
                 id: crypto.randomUUID(),
                 name,
                 owner: clientId,
+                ...(world.profile(user.account) ? {profile:world.profile(user.account)} : {}),
                 time: Date.now(),
                 likes: [],
                 ...(avatar ? { avatar } : {}),
@@ -1137,6 +1153,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const readyBefore = petsLib.harvestReady(garden);
             const result = gardenLib.checkIn(garden, user.account, now());
             if (!result.error) planets.mark(user.account,'water',now());
+            if (!result.error) world.progress(user.account,'checkIn');
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
             sendGarden();
@@ -1296,6 +1313,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             }
             const result = petsLib.care(garden, user.account, raw.id, raw.action, now(), pro.double());
             if (!result.error) planets.mark(user.account,'care',now());
+            if (!result.error) world.progress(user.account,'petCare');
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
             socket.emit('petCared', { id: result.pet.id, action: raw.action, grew: result.grew || result.stars > 0, found: result.found });
@@ -1346,6 +1364,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             const result = flowersLib.water(garden, raw.id, now());
             if (result.error) return socket.emit('problem', result.error);
             saveGarden(garden);
+            world.progress(user.account,'flowerWater');
             socket.emit('flowerWatered', { id: result.flower.id, bloomed: result.bloomed });
             sendGarden();
             if (result.bloomed) notice(`🌸 Chậu ${flowersLib.FLOWER_KINDS[result.flower.kind].name.toLowerCase()} của ${accounts.displayName(result.flower.owner)} đã nở!`);
@@ -1528,7 +1547,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
             if (t.u.isAdmin === on) return;
             t.u.isAdmin = on;
             io.to(t.sid).emit('adminRole', on);
-            if (on) pro.send(t.sid, t.u);
+            if (on) { pro.send(t.sid, t.u); world.join(t.sid,t.u,false); }
             if (on) {
                 muted.delete(userKey(t.u));
                 io.to(t.sid).emit('adminDrawGuides', drawGuides);
@@ -1729,7 +1748,7 @@ function attachHandlers({ io, room, youtube, hasKey, password = '', adminPasswor
         });
     });
 
-    return { tick, guessTick };
+    return { tick, guessTick, worldTick:world.tick };
 }
 
 module.exports = { attachHandlers, decodeEntities, searchErrorCode, REACTIONS, AVATARS, HISTORY_SIZE, MAX_FAVORITES };

@@ -18,6 +18,7 @@ const dayDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000)
 
 function createGarden(saved) {
     return {
+        world: saved?.world || {},
         gifts: Array.isArray(saved?.gifts) ? saved.gifts : [],
         growth: Number.isFinite(saved?.growth) ? saved.growth : 0,
         people: saved?.people && typeof saved.people === 'object' ? saved.people : {},
@@ -112,6 +113,7 @@ function checkIn(garden, username, time = Date.now()) {
     const together = todayList.length === 2;        // người thứ hai trong ngày: cả hai cùng tưới
     if (together) gained += 1;
     if (person.streak % 7 === 0) gained += 2;       // tròn mỗi 7 ngày liên tiếp
+    if (garden.world?.plant) gained *= 10;
     garden.growth += gained;
     return { gained, together, streak: person.streak };
 }

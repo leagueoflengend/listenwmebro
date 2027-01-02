@@ -494,8 +494,24 @@
                             : null,
                         row(
                             button('Sao lưu', () => {
-                                if (!b || confirm('Thay bản sao trước?')) send('backup', { type });
+                                if (!b || confirm('Tạo bản sao mới? Giữ tối đa 3 mốc gần nhất.')) send('backup', { type });
                             }),
+                            ...(b?.previous || []).map((p) =>
+                                button(
+                                    '↶ ' + date(p.at),
+                                    confirmThen(
+                                        'Khôi phục ' +
+                                            name +
+                                            ' · ' +
+                                            date(p.at) +
+                                            '?\n' +
+                                            summary(current) +
+                                            ' → ' +
+                                            summary(p),
+                                        () => send('restore', { type, id: p.id, current })
+                                    )
+                                )
+                            ),
                             b
                                 ? button(
                                       'Khôi phục',
@@ -554,6 +570,8 @@
         hero.lastChild.append(
             el('span', { id: 'proWaiting' }, state.waiting.length ? ' · ' + state.waiting.length + ' chờ' : '')
         );
+        const studio = button('✦ Studio · Bảng lệnh', () => window.openWorldStudio?.(), 'primary');
+        hero.append(studio);
         const pages = [
             'Phòng',
             'Thành viên',

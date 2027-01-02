@@ -13,7 +13,7 @@ function fixture(options={}) {
         } };
     }
     const io = { on(k, f) { if (k === 'connection') connect = f; }, to: broadcast };
-    attachHandlers({ room, io, ...options, adminPassword:'local-admin',
+    const server=attachHandlers({ room, io, ...options, adminPassword:'local-admin',
         updateMessage:(m, offset) => {
             assert.equal(saved.at(offset).id, m.id);
             saved[saved.length + offset] = structuredClone(m);
@@ -32,7 +32,7 @@ function fixture(options={}) {
         return { events, inbox, token };
     }
     const a=user('alice',true), b=user('bob');
-    return {room,a,b,user,saved:()=>saved};
+    return {room,a,b,user,server,saved:()=>saved};
 }
 
 test('duplicate account tabs keep one presence, one arrival and one departure', async()=>{
@@ -535,4 +535,108 @@ test('restore a cleared queue and keep room options across restart',async()=>{
     await next.events.pro({action:'undo',id:next.inbox.proState.log[0].id});
     assert.equal(b.inbox.roomOptions.chat,true);
     assert.equal(b.inbox.proState,undefined);
+});
+
+test('Studio verifies roles and syncs sky, profile, effects and wallet charts',async()=>{
+    let time=Date.now();
+    const {a,b,user,server}=fixture({now:()=>time});
+    const scene={action:'scene',weather:'snow',sky:'day'};
+    await b.events.worldCommand(scene);
+    assert.equal(a.inbox.world.weather,'clear');
+    await a.events.worldCommand(scene);
+    assert.equal(b.inbox.world.weather,'snow');
+    await a.events.worldCommand({action:'effect',kind:'duck',duration:30,count:50});
+    const c=user('cara');
+    assert.equal(c.inbox.world.effect.count,50);
+    await a.events.adminPromote({sid:'cara',on:true});
+    await c.events.worldCommand({action:'switch',key:'pet',on:true});
+    assert.equal(a.inbox.world.pet,false);
+    await a.events.worldCommand({action:'profile',key:'bob',badge:'🏆',title:'DJ',color:'#cccccc',rare:'🔮'});
+    await b.events.chat({text:'Hi'});
+    assert.equal(a.inbox.chat.profile.title,'DJ');
+    await a.events.adminGive({to:'bob',coins:400});
+    await b.events.shopBuy({item:'cat',name:'Miu'});
+    time+=31000;server.worldTick();
+    assert.equal(c.inbox.worldStats.ledger,undefined);
+    assert.equal(b.inbox.worldStats,undefined);
+    assert.equal(a.inbox.worldStats.ledger.bob[0].income,400);
+    assert.equal(a.inbox.worldStats.ledger.bob[0].spent,400-b.inbox.garden.wallet.coins);
+    assert.equal(user('dave').inbox.world.effect,null);
+});
+
+test('freeze and growth settings affect garden actions, quests pay once per account per day',async()=>{
+    let time=Date.now(),saved;
+    const {a,b,user}=fixture({now:()=>time,saveGarden:g=>saved=structuredClone(g)});
+    const tab=user('bob2',false,b);
+    const toggle=(key,on)=>a.events.worldCommand({action:'switch',key,on});
+    await a.events.worldCommand({action:'task',kind:'checkIn',coins:15,goal:1});
+    await toggle('plant',true);
+    await toggle('frozen',true);
+    await b.events.checkIn();
+    assert.equal(b.inbox.garden.checkedIn,false);
+    await toggle('frozen',false);
+    await b.events.checkIn(); await tab.events.checkIn();
+    assert.equal(saved.growth,10);
+    assert.equal(tab.inbox.garden.wallet.coins,15);
+    time+=86400000;
+    await b.events.checkIn();
+    assert.equal(b.inbox.garden.wallet.coins,30);
+    await a.events.adminGive({to:'bob',coins:400});
+    await b.events.shopBuy({item:'cat',name:'Miu'});
+    const id=saved.pets[0].id;
+    await toggle('pet',true);
+    await b.events.petCare({id,action:'play'});
+    assert.equal(saved.pets[0].xp,25);
+    const previous=b.inbox.garden.pets[0].playIn;
+    await toggle('frozen',true);
+    time+=3600000;
+    await toggle('frozen',false);
+    assert.equal(b.inbox.garden.pets[0].playIn,previous);
+});
+
+test('scheduled events run once and expired events are skipped',async()=>{
+    let time=Date.now(),saved;
+    const {a,b,server}=fixture({now:()=>time,saveGarden:g=>saved=structuredClone(g)});
+    const schedule=()=>a.events.worldCommand({action:'schedule',kind:'party',amount:20,at:time+5000});
+    await schedule();
+    assert.equal(saved.world.jobs.length,1);
+    server.worldTick();
+    assert.equal(b.inbox.roomOptions.live,null);
+    time+=5001;
+    server.worldTick();
+    const first=b.inbox.roomOptions.live;
+    assert.equal(first.kind,'party');
+    assert.equal(saved.world.jobs.length,0);
+    await schedule();
+    time+=360000;
+    server.worldTick();
+    assert.equal(saved.world.jobs.length,0);
+    assert.equal(b.inbox.roomOptions.live.id,first.id);
+});
+
+test('each backup category retains three distinct points and allows picking an older one',async()=>{
+    const {a,b}=fixture();
+    const ids=[];
+    for(let i=1;i<=4;i++){
+        await a.events.adminGive({to:'bob',coins:1});
+        await a.events.pro({action:'backup',type:'assets'});
+        ids.push(a.inbox.proState.backups.assets.id);
+    }
+    const {backups,current}=a.inbox.proState;
+    assert.deepEqual(backups.assets.previous.map(p=>p.id),[ids[2],ids[1]]);
+    await a.events.pro({action:'restore',type:'assets',id:ids[1],current:current.assets});
+    assert.equal(b.inbox.garden.wallet.coins,2);
+});
+
+test('listening missions credit minutes once per account and survive a restart',async()=>{
+    let time=Date.now(),savedGarden;
+    const {a,b,user,server}=fixture({now:()=>time,saveGarden:g=>savedGarden=structuredClone(g)});
+    user('bob2',false,b);
+    await a.events.worldCommand({action:'task',kind:'listen',goal:1,coins:12});
+    await a.events.add({id:'aaaaaaaaaaa'});
+    for(let i=0;i<4;i++){time+=15000;server.tick();}
+    assert.equal(b.inbox.garden.wallet.coins,12);
+    const resumed=fixture({now:()=>time,savedGarden});
+    assert.equal(resumed.b.inbox.quests.tasks[0].value,1);
+    assert.equal(resumed.b.inbox.garden.wallet.coins,12);
 });

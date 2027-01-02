@@ -128,7 +128,9 @@ function createPro({
     const snap = (type) => (type === 'board' ? copy(board.snapshot()) : assets());
     const summary = (type, s) => (type === 'board' ? { strokes: s.strokes.length } : totals(s));
     const backup = (type, data) => {
-        backups[type] = { id: randomUUID(), at: now(), data };
+        const old = backups[type];
+        const previous = old ? [{ id: old.id, at: old.at, data: old.data }, ...(old.previous || [])].slice(0, 2) : [];
+        backups[type] = { previous, id: randomUUID(), at: now(), data };
         saveBackup(backups);
     };
     const send = (id, u) => {
@@ -141,7 +143,15 @@ function createPro({
         if (u.owner)
             Object.assign(view, {
                 backups: Object.fromEntries(
-                    Object.entries(backups).map(([k, v]) => [k, { id: v.id, at: v.at, ...summary(k, v.data) }])
+                    Object.entries(backups).map(([k, v]) => [
+                        k,
+                        {
+                            id: v.id,
+                            at: v.at,
+                            ...summary(k, v.data),
+                            previous: (v.previous || []).map((p) => ({ id: p.id, at: p.at, ...summary(k, p.data) }))
+                        }
+                    ])
                 ),
                 current: { assets: totals(g), board: { strokes: board.snapshot().strokes.length } },
                 accounts: accounts.list().map(({ username: key, displayName }) => {
@@ -526,7 +536,8 @@ function createPro({
             return;
         }
         if (action === 'restore') {
-            const b = backups[type];
+            const latest = backups[type];
+            const b = latest && [latest, ...(latest.previous || [])].find((v) => v.id === r.id);
             if (!b || b.id !== r.id || isGuessing()) return 'Kiểm tra lại bản sao hoặc kết thúc ván vẽ đoán.';
             const current = snap(type);
             if (!same(summary(type, current), r.current)) return 'Dữ liệu đã đổi. Làm mới để xem lại.';
@@ -548,6 +559,7 @@ function createPro({
     }
     return {
         command,
+        record,
         allowed,
         around,
         settings,

@@ -1115,7 +1115,7 @@ function renderMessage(data) {
     crown?.setAttribute("role", "img");
     crown?.setAttribute("aria-label", "Admin");
     const bubble = el("div", { className: `msg ${mine ? "me" : ""} ${admin ? "by-admin" : ""}` },
-        el("b", {}, crown, name),
+        el("b", {style:data.profile ? "color:"+data.profile.color : ""}, crown, data.profile ? [data.profile.badge,name,data.profile.rare,data.profile.title].filter(Boolean).join(" ") : name),
         rep ? makeQuote(rep) : null,
         ...(shot ? shotView(shot) : []),
         ...(gif ? [gifImage(gif)] : renderMessageText(message || "")),
@@ -1456,7 +1456,15 @@ document.addEventListener("visibilitychange", () => {
 socket.on("users", list => {
     $("userCount").textContent = list.length + " online";
     $("online").title = list.map(u => `${u.isAdmin ? "👑 " : ""}${u.name}${u.status ? ` (${u.status})` : ""}`).join(", ");
-    const shown = list.slice(0, 5).map(u => avatar(u.status ? `${u.name} · ${u.status}` : u.name, u.avatar));
+    const shown = list.slice(0, 5).map(u => {
+        const av=avatar(u.status ? `${u.name} · ${u.status}` : u.name, u.avatar);
+        if(u.profile) {
+            av.style.borderColor=u.profile.color;
+            av.title=[av.title,u.profile.title,u.profile.badge,u.profile.rare].filter(Boolean).join(" ");
+            av.dataset.medal=u.profile.rare||u.profile.badge;
+        }
+        return av;
+    });
     if (list.length > 5) shown.push(el("div", { className: "avatar" }, `+${list.length - 5}`));
     $("avatars").replaceChildren(...shown);
     $("moodChips").replaceChildren(...list

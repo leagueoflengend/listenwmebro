@@ -1,0 +1,330 @@
+.ws-dialog {
+    width: min(680px, 94vw);
+    max-height: 87dvh;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--text);
+    border-radius: 22px;
+    padding: 20px;
+    box-shadow: 0 16px 90px #0006;
+    margin: auto;
+    overflow: auto;
+}
+.ws-dialog::backdrop {
+    background: #040616ac;
+    backdrop-filter: blur(7px);
+}
+.ws-dialog strong {
+    font-size: 20px;
+}
+.ws-dialog :is(h3, p) {
+    margin: 0;
+}
+.ws-dialog h3 {
+    font-size: 16px;
+}
+.ws-row,
+.ws-nav {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+.ws-row > span,
+.ws-status {
+    flex: 1;
+}
+.ws-status {
+    font-size: 13px;
+    color: var(--muted);
+    text-align: center;
+}
+.ws-nav {
+    margin: 18px 0 12px;
+}
+.ws-body,
+#wsQuests {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr);
+}
+.ws-card,
+.ws-metrics > div {
+    background: var(--raised);
+    border: 1px solid var(--line);
+    padding: 16px;
+    border-radius: 16px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+.ws-dialog small {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.6;
+}
+.ws-grid,
+.ws-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(106px, 1fr));
+    gap: 8px;
+}
+.ws-btn,
+.ws-dialog :is(input, select) {
+    font: inherit;
+    font-size: 13px;
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--text);
+    border: 1px solid var(--line);
+    padding: 10px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+.ws-btn {
+    cursor: pointer;
+}
+.ws-btn:hover,
+.ws-on {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+.ws-dialog :is(input, select) {
+    background: var(--bg);
+    width: 100%;
+    flex: 1;
+    min-height: 40px;
+}
+.ws-dialog label {
+    display: grid;
+    gap: 4px;
+    flex: 1;
+    min-width: 86px;
+}
+.ws-preview {
+    max-width: 100%;
+    max-height: 96px;
+}
+.ws-dialog progress {
+    width: 100%;
+    accent-color: var(--accent);
+}
+.ws-day {
+    display: grid;
+    grid-template-columns: 88px 1fr;
+    align-items: center;
+}
+.ws-day b {
+    font-size: 12px;
+    min-width: 60px;
+}
+.ws-track {
+    flex: 1;
+    background: var(--line);
+    border-radius: 4px;
+}
+.ws-bar {
+    background: #65d8a3;
+    height: 7px;
+    border-radius: 4px;
+}
+.ws-bar.out {
+    background: #ff996c;
+}
+#wsJobs {
+    display: grid;
+    gap: 8px;
+    font-size: 14px;
+}
+.ws-sky,
+.ws-overlay {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+.ws-sky {
+    z-index: 0;
+}
+.ws-overlay {
+    z-index: 201;
+}
+.ws-sky canvas {
+    width: 100%;
+    height: 100%;
+}
+.ws-sky:before {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+.ws-sky[data-light='day'] {
+    background: linear-gradient(#83cffa94, #ffe59b66);
+}
+.ws-sky[data-light='night'] {
+    background: linear-gradient(#0b103ccc, #10102499);
+}
+.ws-sky[data-weather='aurora']:before {
+    background:
+        radial-gradient(ellipse at 31% 28%, #2efeb965, transparent 52%),
+        radial-gradient(ellipse at 70% 75%, #a581ff88, transparent 60%);
+    animation: ws-drift 13s ease-in-out infinite alternate;
+}
+.ws-sky[data-weather='galaxy']:before {
+    background: radial-gradient(ellipse, #feb8f38a, #673c9988 30%, #080826bb 70%);
+}
+.ws-sky[data-weather='eclipse']:before {
+    background: radial-gradient(circle at 73% 17%, #131224 0 7vmin, #ffca7a 7.3vmin, #ff8c4a66 8vmin, #161127b5 16vmin);
+}
+.ws-sky[data-weather='storm'] {
+    background: #17233aa8;
+}
+.ws-disco {
+    background: linear-gradient(115deg, #f006ce, transparent 40%, #00dffa);
+}
+.ws-arrival {
+    position: fixed;
+    top: 14vh;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 90vw;
+    width: max-content;
+    background: linear-gradient(130deg, #342049, #151228);
+    color: #ffe096;
+    padding: 16px 28px;
+    border-radius: 28px;
+    box-shadow: 0 0 40px #f5b34255;
+    border: 1px solid #f8de8c;
+    z-index: 290;
+    pointer-events: none;
+    animation: ws-welcome 3.4s both;
+}
+.ws-giant,
+.ws-duck,
+.ws-meme {
+    position: absolute;
+    will-change: transform;
+}
+.ws-giant {
+    top: 33%;
+    font-size: clamp(95px, 20vw, 290px);
+    animation: ws-run 9s linear infinite;
+}
+.ws-duck {
+    font-size: 32px;
+    top: var(--y);
+    animation: ws-run 7s linear infinite;
+}
+.ws-meme {
+    width: clamp(46px, 9vw, 110px);
+    left: var(--x);
+    border-radius: 10px;
+    animation: ws-rain 6s linear infinite;
+}
+#avatars .avatar[data-medal]:not([data-medal='']) {
+    position: relative;
+    overflow: visible;
+}
+#avatars .avatar[data-medal]::after {
+    content: attr(data-medal);
+    position: absolute;
+    bottom: -6px;
+    right: -5px;
+    font-size: 13px;
+}
+[data-ws-effect='cats'] .avatar {
+    font-size: 0 !important;
+    background: none !important;
+}
+[data-ws-effect='cats'] .avatar > * {
+    visibility: hidden;
+}
+[data-ws-effect='cats'] .avatar:before {
+    content: '🐱';
+    font-size: 24px;
+    position: absolute;
+}
+[data-ws-effect='orbit'] #avatars .avatar {
+    animation: ws-orbit 2.6s infinite linear;
+}
+[data-ws-effect='orbit'] #avatars .avatar:nth-child(even) {
+    animation-delay: -1.3s;
+}
+[data-ws-effect='quake'] .app {
+    animation: ws-quake 0.28s ease-in-out 6;
+}
+@keyframes ws-welcome {
+    0%,
+    100% {
+        opacity: 0;
+        translate: 0 -14px;
+    }
+    12%,
+    80% {
+        opacity: 1;
+        translate: 0;
+    }
+}
+@keyframes ws-quake {
+    25% {
+        translate: -2px 1px;
+    }
+    75% {
+        translate: 2px -1px;
+    }
+}
+@keyframes ws-orbit {
+    to {
+        transform: rotate(360deg) translateX(24px) rotate(-360deg);
+    }
+    from {
+        transform: rotate(0) translateX(24px) rotate(0);
+    }
+}
+@keyframes ws-run {
+    from {
+        transform: translateX(105vw);
+    }
+    to {
+        transform: translateX(-110%);
+    }
+}
+@keyframes ws-rain {
+    from {
+        transform: translateY(-120%) rotate(-10deg);
+    }
+    to {
+        transform: translateY(110vh) rotate(35deg);
+    }
+}
+@keyframes ws-drift {
+    from {
+        transform: scale(1.3) skewY(-12deg);
+    }
+    to {
+        transform: scale(1.7) skewY(18deg);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ws-arrival,
+    .ws-sky:before {
+        animation: none !important;
+    }
+}
+.ws-giant svg {
+    width: 1em;
+    height: 1em;
+    animation: ws-hop 0.85s ease-in-out infinite alternate;
+}
+@keyframes ws-hop {
+    to {
+        transform: translateY(-22px) rotate(6deg);
+    }
+}
+[data-ws-effect='orbit'] #myAvatarBtn .avatar {
+    animation: ws-orbit 3s infinite linear;
+}
+.ws-sky canvas {
+    position: relative;
+}
