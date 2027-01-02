@@ -16,9 +16,24 @@ const KEEP_DAYS = 40;       // đủ để vẽ lịch cả tháng
 const vnDate = time => new Date(time + 7 * 3600 * 1000).toISOString().slice(0, 10);
 const dayDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 
-function createGarden(saved) {
+function createGarden(saved, time = Date.now()) {
+    // Resume previously paused garden clocks once, without reactivating retired features.
+    const paused = saved?.world?.frozen;
+    if (Number.isFinite(paused) && paused > 0) {
+        const dt = Math.max(0, time - paused);
+        saved = { ...saved, pets: structuredClone(saved.pets || []), flowers: structuredClone(saved.flowers || []) };
+        for (const p of saved.pets) {
+            for (const k of ['born', 'fullAt', 'happyAt']) if (Number.isFinite(p[k])) p[k] += dt;
+            for (const k of Object.keys(p.played || {})) p.played[k] += dt;
+        }
+        for (const f of saved.flowers) {
+            if (f.wateredAt) f.wateredAt += dt;
+            f.planted += dt;
+        }
+    }
+    const archive = saved?.world || saved?.retiredWorld;
     return {
-        world: saved?.world || {},
+        ...(archive ? { retiredWorld: archive } : {}),
         gifts: Array.isArray(saved?.gifts) ? saved.gifts : [],
         growth: Number.isFinite(saved?.growth) ? saved.growth : 0,
         people: saved?.people && typeof saved.people === 'object' ? saved.people : {},
@@ -113,7 +128,6 @@ function checkIn(garden, username, time = Date.now()) {
     const together = todayList.length === 2;        // người thứ hai trong ngày: cả hai cùng tưới
     if (together) gained += 1;
     if (person.streak % 7 === 0) gained += 2;       // tròn mỗi 7 ngày liên tiếp
-    if (garden.world?.plant) gained *= 10;
     garden.growth += gained;
     return { gained, together, streak: person.streak };
 }

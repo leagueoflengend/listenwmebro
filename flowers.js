@@ -49,7 +49,7 @@ function water(garden, id, time = Date.now()) {
     if (!flower) return { error: 'Không tìm thấy chậu hoa này' };
     const name = FLOWER_KINDS[flower.kind].name;
     if (stageOf(flower) === 3) return { error: `${name} nở rồi, hái thôi 💐` };
-    const wait = WATER_COOLDOWN / (garden.world?.plant ? 10 : 1) - (time - flower.wateredAt);
+    const wait = WATER_COOLDOWN - (time - flower.wateredAt);
     if (wait > 0) return { error: `Chậu ${name} vừa được tưới, ${Math.ceil(wait / 60000)} phút nữa tưới tiếp nhé` };
     const before = stageOf(flower);
     flower.waters++;
@@ -90,7 +90,7 @@ function viewFlowers(garden, displayName = u => u, time = Date.now()) {
             waters: f.waters,
             need: kind.waters,
             reward, wait,
-            waterIn: stage === 3 ? 0 : Math.max(0, WATER_COOLDOWN / (garden.world?.plant ? 10 : 1) - (time - f.wateredAt))
+            waterIn: stage === 3 ? 0 : Math.max(0, WATER_COOLDOWN - (time - f.wateredAt))
         };
     });
 }

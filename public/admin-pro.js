@@ -69,18 +69,18 @@
             wall = el('div', { id: 'roomWall' });
             $('backdrop').after(wall);
         }
-        wall.style.backgroundImage = data.background ? 'url("' + data.background + '")' : '';
+        if (data.background !== prev.background) wall.style.backgroundImage = data.background ? 'url("' + data.background + '")' : '';
         for (const k of ['chat', 'draw', 'game', 'diary']) root.classList.toggle('off-' + k, !data[k]);
         drawSave.hidden = !data.diary;
         if (!data.draw && !$('drawPage').hidden) $('drawBack').click();
-        if (!data.diary) {
+        if (prev.diary && !data.diary) {
             recapData = null;
             entryCache.clear();
             if (ckTab === 'recap') setCkTab('garden');
             document.querySelectorAll('.ck-lightbox').forEach((b) => b.remove());
         }
         if (prev.diary !== data.diary) renderCheckin();
-        if (!data.chat) {
+        if (prev.chat && !data.chat) {
             $('chatInput').blur();
             $('messages').replaceChildren();
         }
@@ -95,15 +95,17 @@
         const code = prompt('Nhập mã quà tặng');
         if (code?.trim()) send('redeem', { code });
     };
+    let boostTimer;
     function boost() {
+        clearTimeout(boostTimer);
         const remaining = roomOptions.doubleUntil - clock();
         $('giftBtn').textContent = remaining > 0 ? '×2' : '🎁';
         $('giftBtn').title =
             remaining > 0
                 ? 'Xu vườn và thú cưng ×2 · Còn ' + Math.ceil(remaining / 60000) + ' phút · Nhập mã'
                 : 'Nhập mã quà tặng';
+        if (remaining > 0) boostTimer = setTimeout(boost, remaining % 60000 + 10);
     }
-    setInterval(boost, 15000);
     function settings() {
         const list = [
             ['gate', 'Duyệt người vào'],
@@ -494,24 +496,8 @@
                             : null,
                         row(
                             button('Sao lưu', () => {
-                                if (!b || confirm('Tạo bản sao mới? Giữ tối đa 3 mốc gần nhất.')) send('backup', { type });
+                                if (!b || confirm('Thay bản sao trước?')) send('backup', { type });
                             }),
-                            ...(b?.previous || []).map((p) =>
-                                button(
-                                    '↶ ' + date(p.at),
-                                    confirmThen(
-                                        'Khôi phục ' +
-                                            name +
-                                            ' · ' +
-                                            date(p.at) +
-                                            '?\n' +
-                                            summary(current) +
-                                            ' → ' +
-                                            summary(p),
-                                        () => send('restore', { type, id: p.id, current })
-                                    )
-                                )
-                            ),
                             b
                                 ? button(
                                       'Khôi phục',
@@ -570,8 +556,6 @@
         hero.lastChild.append(
             el('span', { id: 'proWaiting' }, state.waiting.length ? ' · ' + state.waiting.length + ' chờ' : '')
         );
-        const studio = button('✦ Studio · Bảng lệnh', () => window.openWorldStudio?.(), 'primary');
-        hero.append(studio);
         const pages = [
             'Phòng',
             'Thành viên',
@@ -613,14 +597,14 @@
         const canvas = el('canvas', { className: 'pro-fx' });
         document.body.append(canvas);
         const ctx = canvas.getContext('2d');
-        const scale = Math.min(1, 1280 / innerWidth);
+        const scale = Math.min(1, 1080 / innerWidth, 1080 / innerHeight);
         canvas.width = innerWidth * scale;
         canvas.height = innerHeight * scale;
         const w = canvas.width,
             h = canvas.height,
             start = performance.now();
         const colors = ['#fff6b1', '#70e5fa', '#ff8ac1', '#c7a7ff', '#87ffbf'];
-        const points = Array.from({ length: 210 }, (_, i) => {
+        const points = Array.from({ length: innerWidth < 600 ? 85 : 155 }, (_, i) => {
             const j = i % 5,
                 a = Math.random() * Math.PI * 2,
                 v = 35 + Math.random() * 130;
@@ -633,12 +617,16 @@
                 color: colors[i % colors.length]
             };
         });
+        let lastPaint = -Infinity;
         function draw(time) {
+            if (!canvas.isConnected || document.hidden) return canvas.remove();
+            if (time - lastPaint < 1000 / 60 - 1) return requestAnimationFrame(draw);
+            lastPaint = time;
             const t = (time - start) / 1000;
             ctx.clearRect(0, 0, w, h);
             for (const p of points) {
                 const a = t - p.delay;
-                if (a < 0 || a > 3) continue;
+                if (a < 0 || a > (effect === 'fireworks' ? 1.65 : 3)) continue;
                 ctx.fillStyle = p.color;
                 ctx.globalAlpha = Math.max(0, 1 - a / (effect === 'fireworks' ? 1.65 : 3));
                 const x = p.x + p.dx * a,
@@ -648,33 +636,34 @@
                     ctx.fillText('✦', x, y);
                 } else ctx.fillRect(x, y, 4, effect === 'confetti' ? 9 : 4);
             }
-            if (t < 4.8 && canvas.isConnected) requestAnimationFrame(draw);
+            if (t < (effect === 'fireworks' ? 3.45 : 4.8) && canvas.isConnected) requestAnimationFrame(draw);
             else canvas.remove();
         }
         requestAnimationFrame(draw);
     }
     function showEvent(live) {
         if (live && eventId === live.id) return;
-        clearInterval(timer);
+        clearTimeout(timer);
         document.querySelectorAll('.pro-event,.pro-fx').forEach((x) => x.remove());
         eventId = live?.id;
         if (!live) return;
         const box = el('div', { className: 'pro-event', role: 'status' });
         document.body.append(box);
-        let started = false;
         const frame = () => {
             const time = clock();
             if (time >= live.end) {
                 box.remove();
-                clearInterval(timer);
+                clearTimeout(timer);
                 return;
             }
             if (time < live.start) {
-                box.textContent = '⏳ ' + Math.ceil((live.start - time) / 1000);
+                const seconds = Math.ceil((live.start - time) / 1000);
+                box.textContent = '⏳ ' + seconds;
+                timer = setTimeout(frame, live.start - time - (seconds - 1) * 1000 + 2);
                 return;
             }
-            if (started) return;
-            started = true;
+            timer = setTimeout(() => box.remove(), live.end - time);
+            box.replaceChildren();
             if (time - live.start < 2000) confetti(live.effect);
             if (!live.amount) {
                 box.textContent = '🎉 Bắt đầu!';
@@ -707,7 +696,7 @@
                 button('✕', () => box.remove())
             );
             if (['rain', 'party'].includes(live.kind) && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                for (let i = 0; i < 24; i++) {
+                for (let i = 0; i < (innerWidth < 600 ? 10 : 18); i++) {
                     const coin = button('🪙', () => take.click(), 'pro-coin');
                     coin.style.left = Math.random() * 92 + 'vw';
                     coin.style.animationDelay = -Math.random() * 5 + 's';
@@ -715,7 +704,6 @@
                 }
             }
         };
-        timer = setInterval(frame, 150);
         frame();
     }
     socket.on('prize', ({ amount, wheel, unit, liveId }) => {

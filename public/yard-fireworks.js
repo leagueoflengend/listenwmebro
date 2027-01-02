@@ -126,7 +126,7 @@ function startYardFireworks(yard, reduced, send) {
     function refresh() {
         cancelAnimationFrame(frame);
         button.disabled = reduced.matches;
-        if (!visible || document.hidden || !width || !height) return;
+        if (!visible || roomCovered() || !width || !height) return;
         button.title = reduced.matches ? "" : "Bắn pháo hoa";
         if (reduced.matches) {
             shots = [];
@@ -141,7 +141,7 @@ function startYardFireworks(yard, reduced, send) {
     const size = new ResizeObserver(() => {
         width = button.clientWidth;
         height = button.clientHeight;
-        const scale = Math.min(devicePixelRatio,1.5);
+        const scale = Math.min(devicePixelRatio, width < 540 ? 1 : 1.5);
         canvas.width = width*scale;
         canvas.height = height*scale;
         ctx.scale(scale,scale);
@@ -179,18 +179,16 @@ function startYardFireworks(yard, reduced, send) {
     };
     size.observe(button);
     view.observe(button);
-    document.addEventListener("visibilitychange",refresh);
     reduced.addEventListener("change",refresh);
     function fire(x, seed, age) {
-        if (visible && !document.hidden && !reduced.matches && width && height) launch(x*width, age, seed);
+        if (visible && !roomCovered() && !reduced.matches && width && height) launch(x*width, age, seed);
     }
     function stop() {
         cancelAnimationFrame(frame);
         size.disconnect();
         view.disconnect();
-        document.removeEventListener("visibilitychange",refresh);
         reduced.removeEventListener("change",refresh);
         button.remove();
     }
-    return { fire, stop };
+    return { fire, stop, refresh };
 }

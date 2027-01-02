@@ -651,11 +651,14 @@ function updateProgress() {
         return;
     }
     $("nowProgress").hidden = false;
-    $("nowElapsed").textContent = formatClock(cur);
-    $("nowDuration").textContent = formatClock(dur);
+    const elapsed = formatClock(cur), duration = formatClock(dur);
+    if ($("nowElapsed").textContent !== elapsed) $("nowElapsed").textContent = elapsed;
+    if ($("nowDuration").textContent !== duration) $("nowDuration").textContent = duration;
     $("nowBar").style.width = `${Math.min(100, Math.max(0, (cur / dur) * 100))}%`;
 }
-setInterval(updateProgress, 500);
+setInterval(() => {
+    if (!roomCovered() && remote?.current) updateProgress();
+}, 500);
 
 // Nền mờ theo ảnh bìa. Thu ảnh xuống vài chấm rồi phóng to lại là đã mờ sẵn, không cần filter blur
 // (blur toàn màn hình phải vẽ lại từng khung hình lúc đổi bài nên bị khựng). Hai lớp đổi nhau bằng độ trong suốt.
@@ -1115,7 +1118,7 @@ function renderMessage(data) {
     crown?.setAttribute("role", "img");
     crown?.setAttribute("aria-label", "Admin");
     const bubble = el("div", { className: `msg ${mine ? "me" : ""} ${admin ? "by-admin" : ""}` },
-        el("b", {style:data.profile ? "color:"+data.profile.color : ""}, crown, data.profile ? [data.profile.badge,name,data.profile.rare,data.profile.title].filter(Boolean).join(" ") : name),
+        el("b", {}, crown, name),
         rep ? makeQuote(rep) : null,
         ...(shot ? shotView(shot) : []),
         ...(gif ? [gifImage(gif)] : renderMessageText(message || "")),
@@ -1456,15 +1459,7 @@ document.addEventListener("visibilitychange", () => {
 socket.on("users", list => {
     $("userCount").textContent = list.length + " online";
     $("online").title = list.map(u => `${u.isAdmin ? "👑 " : ""}${u.name}${u.status ? ` (${u.status})` : ""}`).join(", ");
-    const shown = list.slice(0, 5).map(u => {
-        const av=avatar(u.status ? `${u.name} · ${u.status}` : u.name, u.avatar);
-        if(u.profile) {
-            av.style.borderColor=u.profile.color;
-            av.title=[av.title,u.profile.title,u.profile.badge,u.profile.rare].filter(Boolean).join(" ");
-            av.dataset.medal=u.profile.rare||u.profile.badge;
-        }
-        return av;
-    });
+    const shown = list.slice(0, 5).map(u => avatar(u.status ? `${u.name} · ${u.status}` : u.name, u.avatar));
     if (list.length > 5) shown.push(el("div", { className: "avatar" }, `+${list.length - 5}`));
     $("avatars").replaceChildren(...shown);
     $("moodChips").replaceChildren(...list
@@ -1672,7 +1667,23 @@ const AMBIENCES = RoomTheme.effects;
 const AMBIENCE_LABELS = { off: "Tắt hiệu ứng nền", snow: "Hiệu ứng: Tuyết rơi ❄️", rain: "Hiệu ứng: Mưa nhẹ 🌧️", stars: "Hiệu ứng: Sao lấp lánh ✨" };
 let particles = [];
 let ambienceRaf = null;
-let ambienceWait = null;        // đang chờ trang Điểm danh đóng lại
+let yardFireworks;
+let lastAmbience = 0;
+function roomCovered() {
+    return document.hidden || roomApp.inert || !$("checkinPage").hidden || !$("drawPage").hidden;
+}
+function refreshRoomMotion() {
+    cancelAnimationFrame(ambienceRaf);
+    ambienceRaf = null;
+    lastAmbience = 0;
+    if (!roomCovered() && ambienceMode !== "off") ambienceRaf = requestAnimationFrame(drawAmbience);
+    yardFireworks?.refresh?.();
+}
+const motionObserver = new MutationObserver(refreshRoomMotion);
+for (const page of [roomApp, $("checkinPage"), $("drawPage")]) {
+    motionObserver.observe(page, { attributes: true, attributeFilter: ["hidden", "inert"] });
+}
+document.addEventListener("visibilitychange", refreshRoomMotion);
 
 function initParticles(mode, w, h) {
     const count = mode === "rain" ? 75 : mode === "snow" ? 55 : 65;
@@ -1686,14 +1697,15 @@ function initParticles(mode, w, h) {
     }));
 }
 
-function drawAmbience() {
+function drawAmbience(time) {
+    if (roomCovered()) return;
+    ambienceRaf = requestAnimationFrame(drawAmbience);
+    const elapsed = lastAmbience ? time - lastAmbience : 1000 / 30;
+    if (elapsed < 1000 / 30 - 1) return;
+    lastAmbience = time;
+    const step = Math.min(4, elapsed * 0.06);
     const canvas = $("ambience");
     const ctx = canvas.getContext("2d");
-    if (ambienceMode === "off") {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ambienceRaf = null;
-        return;
-    }
     const w = window.innerWidth;
     const h = window.innerHeight;
     if (canvas.width !== w || canvas.height !== h) {
@@ -1702,20 +1714,13 @@ function drawAmbience() {
     }
     if (!particles.length) initParticles(ambienceMode, w, h);
 
-    // Trang Điểm danh che kín màn hình thì khỏi vẽ, chờ đóng lại rồi vẽ tiếp
-    if (!$("checkinPage").hidden || !$("drawPage").hidden) {
-        ambienceRaf = null;
-        ambienceWait = setTimeout(() => { ambienceWait = null; ambienceRaf = requestAnimationFrame(drawAmbience); }, 500);
-        return;
-    }
-
     ctx.clearRect(0, 0, w, h);
     const light = document.documentElement.classList.contains("light");
     const color = light ? "101, 82, 224" : "255, 255, 255";
 
     for (const p of particles) {
-        p.x += p.vx;
-        p.y += p.vy;
+        p.x += p.vx * step;
+        p.y += p.vy * step;
         if (p.y > h) { p.y = -8; p.x = Math.random() * w; }
         if (p.x > w) p.x = 0;
         if (p.x < 0) p.x = w;
@@ -1741,7 +1746,7 @@ function drawAmbience() {
     } else {
         ctx.fillStyle = `rgb(${color})`;
         for (const p of particles) {
-            p.phase += 0.03;
+            p.phase += 0.03 * step;
             ctx.globalAlpha = 0.15 + 0.5 * (0.5 + 0.5 * Math.sin(p.phase));
             ctx.beginPath();
             ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -1749,7 +1754,6 @@ function drawAmbience() {
         }
         ctx.globalAlpha = 1;
     }
-    ambienceRaf = requestAnimationFrame(drawAmbience);
 }
 
 function setAmbience(mode) {
@@ -1757,10 +1761,11 @@ function setAmbience(mode) {
     $("ambienceBtn").setAttribute("aria-pressed", ambienceMode !== "off");
     $("ambienceBtn").title = AMBIENCE_LABELS[ambienceMode];
     particles = [];
-    if (ambienceRaf) cancelAnimationFrame(ambienceRaf);
-    if (ambienceWait) clearTimeout(ambienceWait);
-    ambienceRaf = ambienceWait = null;
-    drawAmbience();
+    if (mode === "off") {
+        const canvas = $("ambience");
+        canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+    }
+    refreshRoomMotion();
 }
 
 let sharedTheme = RoomTheme.restore();
@@ -1791,7 +1796,8 @@ function applyScene() {
     else root.dataset.scene = key;
     root.classList.toggle("light", light);
     lightSwitch.textContent = light ? "Chuyển phòng sang nền tối" : "Chuyển phòng sang nền sáng";
-    setAmbience(reducedMotion.matches ? "off" : effect);
+    const nextEffect = reducedMotion.matches ? "off" : effect;
+    if (ambienceMode !== nextEffect || !$("ambienceBtn").hasAttribute("aria-pressed")) setAmbience(nextEffect);
     for (const button of sceneGrid.children) button.setAttribute("aria-pressed", button.dataset.key === choice);
     sceneHint.textContent = (choice === "auto"
         ? "Đang dùng " + label + ". Cả phòng theo tâm trạng của Admin."
@@ -2709,12 +2715,11 @@ function renderYard() {
     updateYardMusic();
     renderSeason();
 }
-setInterval(renderYard, 60000);     // tới giờ ngủ / giờ dậy thì đổi dáng
+setInterval(() => { if (!roomCovered() && yardPets.size) renderYard(); }, 60000);     // tới giờ ngủ / giờ dậy thì đổi dáng
 
 
 // Trang trí sân theo mùa, chỉ dựng lại khi sang mùa khác
 let yardSeason = "";
-let yardFireworks;
 socket.on("yardFirework", ({ x, seed, at }) => {
     const age = Math.max(0, Date.now() + roomClockOffset - at);
     if (age < 1000) yardFireworks?.fire(x, seed, age / 1000);
